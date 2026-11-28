@@ -316,11 +316,19 @@ html:has(.app-shell) {
   overflow: hidden;
 }
 
+/* 预览浮层挂载时锁定文档滚动：背景图库保持原滚动位置，关闭浮层后原位恢复。 */
+html:has(.preview-overlay) {
+  overflow: hidden;
+}
+
 /* 文档默认底色/文字（前台预览页沿用旧观感；字体由 @theme --font-sans（Inter）提供，
    后台 .app-shell 显式使用 Inter 栈，画廊 .public-shell 与预览页保留原字体栈） */
 :root {
   color: #2a3328;
   background: #f4f6ee;
+  /* radius 工具类经 @theme inline 映射为 var(--radius)，而该变量原本只在 .app-shell
+     作用域定义，公开页取不到值时所有圆角会退化为直角，这里补上全局默认值 */
+  --radius: 0.625rem;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }

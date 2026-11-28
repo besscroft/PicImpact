@@ -1,9 +1,9 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
-import { albumHref, exifField } from "../admin/shared";
+import { exifField } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
-import type { Album, PublicImage, PublicImagePage } from "../types";
+import type { PublicImage, PublicImagePage } from "../types";
 
 const galleryGap = 4;
 const skeletonRatios = [
@@ -12,7 +12,6 @@ const skeletonRatios = [
 ];
 
 export function PublicHome(props: { album: string }) {
-  const [albums, setAlbums] = createSignal<Album[]>([]);
   const [photos, setPhotos] = createSignal<PublicImage[]>([]);
   const [page, setPage] = createSignal(1);
   const [pages, setPages] = createSignal(0);
@@ -29,13 +28,9 @@ export function PublicHome(props: { album: string }) {
     }
     setError(null);
     try {
-      const [albumResponse, pageResponse] = await Promise.all([
-        getJson<{ data: Album[] }>("/api/public/albums"),
-        getJson<PublicImagePage>(
-          `/api/public/images?album=${encodeURIComponent(props.album)}&page=${reset ? 1 : page() + 1}&pageSize=60`,
-        ),
-      ]);
-      setAlbums(albumResponse.data);
+      const pageResponse = await getJson<PublicImagePage>(
+        `/api/public/images?album=${encodeURIComponent(props.album)}&page=${reset ? 1 : page() + 1}&pageSize=60`,
+      );
       setPhotos((current) => (reset ? pageResponse.data : [...current, ...pageResponse.data]));
       setPage(pageResponse.page);
       setPages(pageResponse.pages);
@@ -56,7 +51,7 @@ export function PublicHome(props: { album: string }) {
 
   return (
     <div class="public-shell">
-      <PublicNav albums={albums()} activeAlbum={props.album} />
+      <PublicNav />
       <main id="main-content" class="px-1 pt-14 pb-0 min-[640px]:px-2">
         <Show when={error()}>
           <div class="mb-5 rounded-lg border border-gallery-border px-3.5 py-2.5 text-sm text-[#c23f34]" role="alert">
@@ -90,51 +85,29 @@ export function PublicHome(props: { album: string }) {
   );
 }
 
-function PublicNav(props: { albums: Album[]; activeAlbum: string }) {
-  const isActive = (href: string) => props.activeAlbum === href ? "page" : undefined;
-
+function PublicNav() {
   return (
-    <header class="fixed inset-x-0 top-0 z-50 flex h-12 items-center justify-between border-b border-gallery-border/50 bg-gallery-bg/80 px-3 backdrop-blur-2xl min-[1024px]:px-4">
+    <header class="fixed inset-x-0 top-0 z-50 mx-auto flex h-12 w-full items-center justify-between border-b border-gallery-border/50 bg-gallery-bg/80 px-3 backdrop-blur-2xl min-[1024px]:px-4 md:max-w-[80%]">
       <a class="flex-none text-base font-semibold whitespace-nowrap no-underline transition-opacity hover:opacity-80" href="/">
         PicImpact
       </a>
-      <nav class="no-scrollbar mx-4 flex min-w-0 items-center gap-1 overflow-x-auto" aria-label="相册">
-        <a
-          aria-current={isActive("/")}
-          class="flex-none rounded-full px-3 py-1 text-sm whitespace-nowrap transition-colors hover:text-gallery-ink aria-[current=page]:bg-gallery-primary/10 aria-[current=page]:font-medium aria-[current=page]:text-gallery-ink"
-          href="/"
-        >
-          首页
-        </a>
-        <For each={props.albums}>
-          {(album) => (
-            <a
-              aria-current={isActive(albumHref(album.album_value))}
-              class="flex-none rounded-full px-3 py-1 text-sm whitespace-nowrap transition-colors hover:text-gallery-ink aria-[current=page]:bg-gallery-primary/10 aria-[current=page]:font-medium aria-[current=page]:text-gallery-ink"
-              href={albumHref(album.album_value)}
-            >
-              {album.name}
-            </a>
-          )}
-        </For>
-      </nav>
       <div class="flex flex-none items-center gap-1">
         <a
-          class="grid size-11 cursor-pointer place-items-center rounded-lg text-gallery-muted no-underline transition-colors hover:bg-gallery-accent hover:text-gallery-ink"
+          class="grid size-9 cursor-pointer place-items-center rounded-lg text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary"
           href="/map"
           aria-label="地图"
         >
           <GalleryIcon name="map" class="size-[18px]" />
         </a>
         <button
-          class="grid size-11 cursor-pointer place-items-center rounded-lg text-gallery-muted transition-colors hover:bg-gallery-accent hover:text-gallery-ink"
+          class="grid size-9 cursor-pointer place-items-center rounded-lg text-gallery-muted transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary"
           type="button"
           aria-label="搜索"
         >
           <GalleryIcon name="search" class="size-[18px]" />
         </button>
         <a
-          class="grid size-11 cursor-pointer place-items-center rounded-lg text-gallery-muted no-underline transition-colors hover:bg-gallery-accent hover:text-gallery-ink max-[760px]:hidden"
+          class="grid size-9 cursor-pointer place-items-center rounded-lg text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary max-[760px]:hidden"
           href="/admin"
           aria-label="管理"
         >
@@ -198,7 +171,7 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
   return (
     <div
       ref={setGrid}
-      class="relative [--gallery-columns:2] sm:[--gallery-columns:3] lg:[--gallery-columns:4] xl:[--gallery-columns:5]"
+      class="relative w-full md:w-[80%] md:mx-auto [--gallery-columns:2] sm:[--gallery-columns:3] lg:[--gallery-columns:4] xl:[--gallery-columns:5]"
       style={{ height: `${layout().height}px` }}
     >
       <For each={props.photos}>
@@ -276,7 +249,7 @@ function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
 function PublicGallerySkeleton() {
   return (
     <div
-      class="columns-2 gap-1 sm:columns-3 lg:columns-4 xl:columns-5"
+      class="w-full md:w-[80%] md:mx-auto columns-2 gap-1 sm:columns-3 lg:columns-4 xl:columns-5"
       aria-hidden="true"
     >
       <For each={skeletonRatios}>

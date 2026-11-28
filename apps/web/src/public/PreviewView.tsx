@@ -1,30 +1,55 @@
+import { animate } from "motion";
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 
-import { LoadingState, albumHref, exifField, labelsOf } from "../admin/shared";
+import { albumHref, exifField, labelsOf } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
-import type { Photo, PublicImageDetail } from "../types";
+import { closePreview, navigate } from "../router";
+import type { PublicImageDetail } from "../types";
 
 const accentCls = "text-[#6b8f1d]";
 const lineCls = "border-[rgba(42,51,40,0.14)]";
 const mutedCls = "text-[#6e7a68]";
 
-export function PublicPreview(props: { id: string }) {
+/* 头部固定三栏：加载期间左/右栏不因中栏内容增减而跳位 */
+const headerGridCls =
+  "grid min-h-12 grid-cols-[1fr_auto_1fr] items-center gap-3 px-[4vw] max-[760px]:px-[5vw]";
+/* 与正文 main 同构的栅格，加载骨架按最终布局占位，内容就绪后元素不再跳动 */
+const mainGridCls =
+  "grid min-h-[calc(100dvh-48px)] grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] max-[1100px]:grid-cols-[minmax(0,1fr)_320px] max-[760px]:block";
+const stageCls =
+  "relative grid min-h-[90vh] place-items-center px-[6vw] py-[34px] max-[760px]:min-h-[56dvh] max-[760px]:px-[5vw] max-[760px]:py-[18px]";
+const asideCls = `grid content-start gap-[22px] border-l px-[34px] pt-[58px] pb-12 ${lineCls} max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:px-[5vw] max-[760px]:pt-[30px] max-[760px]:pb-[52px]`;
+
+/* 图片高度与 48px 头部 + 34px 上下留白相加恰好占满一屏，页面不再溢出滚动 */
+const mediaCls = "block h-[calc(100dvh-116px)] w-full bg-[#e8ecdf] max-[760px]:h-[56dvh]";
+
+export function PublicPreview(props: { id: string; overlay: boolean }) {
   const [detail, setDetail] = createSignal<PublicImageDetail | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
   const [downloading, setDownloading] = createSignal(false);
   const [downloadError, setDownloadError] = createSignal<string | null>(null);
 
+  // 快速切换上一张/下一张时丢弃过期响应，避免旧数据覆盖新照片
+  let requestSeq = 0;
+
   async function load() {
+    const requestToken = ++requestSeq;
     setLoading(true);
     setError(null);
     try {
-      setDetail(await getJson<PublicImageDetail>(`/api/public/images/${encodeURIComponent(props.id)}`));
+      const response = await getJson<PublicImageDetail>(
+        `/api/public/images/${encodeURIComponent(props.id)}`,
+      );
+      // 快速切换上一张/下一张时丢弃过期响应，避免旧数据覆盖新照片
+      if (requestToken !== requestSeq) return;
+      setDetail(response);
     } catch (cause) {
+      if (requestToken !== requestSeq) return;
       setError(cause instanceof Error ? cause.message : "图片不存在");
     } finally {
-      setLoading(false);
+      if (requestToken === requestSeq) setLoading(false);
     }
   }
 
@@ -36,17 +61,30 @@ export function PublicPreview(props: { id: string }) {
   );
 
   createEffect(
+    () => true,
+    () => {
+      if (props.overlay) {
+        animate(".preview-overlay", { opacity: [0, 1] }, { duration: 0.25 });
+      }
+    },
+  );
+
+  createEffect(
     () => detail(),
     () => {
       const handleKeyDown = (event: KeyboardEvent) => {
         const current = detail();
         if (!current) return;
         if (event.key === "Escape") {
-          window.location.href = albumHref(current.data.album_value ?? "/");
+          if (props.overlay) {
+            closePreview();
+          } else {
+            navigate(albumHref(current.data.album_value ?? "/"));
+          }
         } else if (event.key === "ArrowLeft" && current.neighbors.previous) {
-          window.location.href = `/preview/${encodeURIComponent(current.neighbors.previous.id)}`;
+          navigate(`/preview/${encodeURIComponent(current.neighbors.previous.id)}`);
         } else if (event.key === "ArrowRight" && current.neighbors.next) {
-          window.location.href = `/preview/${encodeURIComponent(current.neighbors.next.id)}`;
+          navigate(`/preview/${encodeURIComponent(current.neighbors.next.id)}`);
         }
       };
       window.addEventListener("keydown", handleKeyDown);
@@ -135,45 +173,83 @@ export function PublicPreview(props: { id: string }) {
     }
   };
 
+  const backHref = () => albumHref(detail()?.data.album_value ?? "/");
+
   return (
-    <div class="min-h-dvh bg-[#f4f6ee] text-[#2a3328] [font-family:'LXGW_Neo_XiHei','Noto_Sans_SC',system-ui,sans-serif]">
-      <header
-        class={`flex min-h-12 items-center justify-between border-b ${lineCls} px-[4vw] ${mutedCls} max-[760px]:px-[5vw]`}
-      >
-        <a
-          class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] no-underline transition-colors hover:text-[#6b8f1d] ${accentCls}`}
-          href={albumHref(detail()?.data.album_value ?? "/")}
-          aria-label="返回图库"
-        >
-          <span class="text-[1.45rem] leading-none">× </span>
-          <span class="max-[760px]:hidden">返回图库</span>
-        </a>
-        <span class="max-w-[40vw] truncate text-[0.78rem] text-[#2a3328]">
-          {detail()?.data.album_name ?? "Photo"}
-        </span>
-        <Show when={detail()?.data.url}>
-          <button
-            class="cursor-pointer border-0 bg-none p-0 font-[inherit] text-[0.78rem] text-inherit transition-colors hover:text-[#6b8f1d] disabled:cursor-default disabled:opacity-60"
-            type="button"
-            disabled={downloading()}
-            onClick={() => void handleDownload()}
+    <div
+      class={`preview-shell ${
+        props.overlay
+          ? "preview-overlay fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[#f4f6ee] text-[#2a3328] [font-family:'LXGW_Neo_XiHei','Noto_Sans_SC',system-ui,sans-serif]"
+          : "min-h-dvh bg-[#f4f6ee] text-[#2a3328] [font-family:'LXGW_Neo_XiHei','Noto_Sans_SC',system-ui,sans-serif]"
+      }`}
+    >
+      <header class={`${headerGridCls} border-b ${lineCls} ${mutedCls}`}>
+        <div class="justify-self-start">
+          <Show
+            when={props.overlay}
+            fallback={
+              <a
+                class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] no-underline transition-colors hover:text-[#6b8f1d] ${accentCls}`}
+                href={backHref()}
+                aria-label="返回图库"
+              >
+                <span class="text-[1.45rem] leading-none">× </span>
+                <span class="max-[760px]:hidden">返回图库</span>
+              </a>
+            }
           >
-            {downloading() ? "下载中…" : "下载原图"}
-          </button>
-        </Show>
-        <Show when={downloadError()}>
-          <span class={`text-[0.74rem] ${accentCls}`} role="alert">
-            {downloadError()}
-          </span>
-        </Show>
-        <Show when={detail()?.data.album_license}>
-          {(license) => (
-            <span class="max-w-[40vw] truncate text-[0.72rem] text-[#6b7261]">{license()}</span>
-          )}
-        </Show>
+            <button
+              class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] transition-colors hover:text-[#6b8f1d] ${accentCls}`}
+              type="button"
+              onClick={closePreview}
+              aria-label="返回图库"
+            >
+              <span class="text-[1.45rem] leading-none">× </span>
+              <span class="max-[760px]:hidden">返回图库</span>
+            </button>
+          </Show>
+        </div>
+        <span class="max-w-[40vw] truncate text-[0.78rem] text-[#2a3328]">
+          {detail()?.data.album_name}
+        </span>
+        <div class="flex items-center justify-self-end gap-3">
+          <Show when={downloadError()}>
+            <span class={`text-[0.74rem] ${accentCls}`} role="alert">
+              {downloadError()}
+            </span>
+          </Show>
+          <Show when={detail()?.data.url}>
+            <button
+              class="cursor-pointer border-0 bg-none p-0 font-[inherit] text-[0.78rem] text-inherit transition-colors hover:text-[#6b8f1d] disabled:cursor-default disabled:opacity-60"
+              type="button"
+              disabled={downloading()}
+              onClick={() => void handleDownload()}
+            >
+              {downloading() ? "下载中…" : "下载原图"}
+            </button>
+          </Show>
+          <Show when={detail()?.data.album_license}>
+            {(license) => (
+              <span class="max-w-[40vw] truncate text-[0.72rem] text-[#6b7261]">{license()}</span>
+            )}
+          </Show>
+        </div>
       </header>
       <Show when={loading()}>
-        <LoadingState />
+        <div class={mainGridCls} aria-hidden="true">
+          <section class={stageCls}>
+            <div class={`w-full animate-pulse rounded-lg bg-black/5 ${mediaCls}`} />
+          </section>
+          <aside class={asideCls}>
+            <div class="mt-2 h-3 w-24 animate-pulse rounded-full bg-black/10" />
+            <div class="h-9 w-3/4 animate-pulse rounded-lg bg-black/10" />
+            <div class="mt-2 grid gap-2.5">
+              <div class="h-3 w-2/5 animate-pulse rounded-full bg-black/10" />
+              <div class="h-3 w-3/5 animate-pulse rounded-full bg-black/10" />
+              <div class="h-3 w-1/3 animate-pulse rounded-full bg-black/10" />
+            </div>
+          </aside>
+        </div>
       </Show>
       <Show when={!loading() && error()}>
         <div class="grid min-h-[calc(100dvh-48px)] content-center place-items-center gap-3 text-center">
@@ -194,15 +270,13 @@ export function PublicPreview(props: { id: string }) {
           const current = () => payload().data;
           const source = () => current().preview_url || current().url;
           return (
-            <main
-              class={`grid min-h-[calc(100dvh-48px)] grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] max-[1100px]:grid-cols-[minmax(0,1fr)_320px] max-[760px]:block`}
-            >
-              <section class="relative grid min-h-[90vh] place-items-center px-[6vw] py-[34px] max-[760px]:min-h-[56dvh] max-[760px]:px-[5vw] max-[760px]:py-[18px]">
+            <main class={mainGridCls}>
+              <section class={stageCls}>
                 <Show
                   when={current().type !== 2}
                   fallback={
                     <video
-                      class="block h-[90vh] w-full object-contain max-[760px]:h-[56dvh]"
+                      class="block h-[calc(100dvh-116px)] w-full object-contain max-[760px]:h-[56dvh]"
                       src={current().video_url ?? current().url ?? ""}
                       poster={current().preview_url ?? undefined}
                       controls
@@ -221,7 +295,7 @@ export function PublicPreview(props: { id: string }) {
                     }
                   >
                     <BlurhashImage
-                      class="block h-[90vh] w-full bg-[#e8ecdf] max-[760px]:h-[56dvh]"
+                      class={mediaCls}
                       src={source() ?? ""}
                       blurhash={current().blurhash}
                       fit="contain"
@@ -252,9 +326,7 @@ export function PublicPreview(props: { id: string }) {
                   )}
                 </Show>
               </section>
-              <aside
-                class={`grid content-start gap-[22px] max-h-[90vh] overflow-y-auto border-l px-[34px] pt-[58px] pb-12 ${lineCls} max-[760px]:min-h-auto max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:px-[5vw] max-[760px]:pt-[30px] max-[760px]:pb-[52px]`}
-              >
+              <aside class={`${asideCls} max-h-[90vh] overflow-y-auto`}>
                 <div class="mb-2 text-[0.72rem] tracking-[0.08em] uppercase">PHOTO / DETAIL</div>
                 <h1 class="m-0 text-[clamp(1.7rem,3vw,2.8rem)] font-semibold leading-none tracking-[-0.06em] text-[#1d241a]">
                   {current().title || current().image_name || "未命名照片"}
@@ -278,7 +350,9 @@ export function PublicPreview(props: { id: string }) {
                     <div class="flex flex-wrap gap-1.5">
                       <For each={labelsOf(current())}>
                         {(label) => (
-                          <span class={`rounded-full border px-2 py-1 text-[0.7rem] ${lineCls} ${accentCls}`}>
+                          <span
+                            class={`rounded-full border px-2 py-1 text-[0.7rem] ${lineCls} ${accentCls}`}
+                          >
                             {label}
                           </span>
                         )}
@@ -307,7 +381,9 @@ export function PublicPreview(props: { id: string }) {
 function PreviewFact(props: { label: string; value: string | null }) {
   return (
     <Show when={props.value}>
-      <div class={`flex justify-between gap-4 border-b border-[rgba(42,51,40,0.08)] py-2.5 last:border-b-0`}>
+      <div
+        class={`flex justify-between gap-4 border-b border-[rgba(42,51,40,0.08)] py-2.5 last:border-b-0`}
+      >
         <span class="text-[0.74rem] text-[#6e7a68]">{props.label}</span>
         <strong class="text-right text-[0.8rem] font-medium text-[#2a3328]">{props.value}</strong>
       </div>

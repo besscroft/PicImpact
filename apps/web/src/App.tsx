@@ -21,6 +21,7 @@ import { LoginScreen } from "./LoginScreen";
 import { PublicHome } from "./public/HomeView";
 import { PublicPreview } from "./public/PreviewView";
 import { type AuthUser, type AuthSessionInfo } from "./auth-client";
+import { adminRoute, galleryRoute, installRouter, previewRoute } from "./router";
 import type { Album, Config, Dashboard, View } from "./types";
 import { AccountView } from "./views/AccountView";
 import { AlbumsView } from "./views/AlbumsView";
@@ -28,28 +29,6 @@ import { ConfigView, StorageConfigView } from "./views/ConfigView";
 import { DashboardView } from "./views/DashboardView";
 import { PhotosView } from "./views/PhotosView";
 import { UploadView } from "./views/UploadView";
-
-type Route =
-  | { kind: "public"; album: string }
-  | { kind: "preview"; id: string }
-  | { kind: "admin" };
-
-function getRoute(): Route {
-  if (typeof window === "undefined") return { kind: "public", album: "/" };
-  const pathname = window.location.pathname;
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) return { kind: "admin" };
-  if (pathname.includes("/preview/")) {
-    const previewIndex = pathname.lastIndexOf("/preview/");
-    return {
-      kind: "preview",
-      id: decodeURIComponent(pathname.slice(previewIndex + "/preview/".length)),
-    };
-  }
-  return {
-    kind: "public",
-    album: pathname === "/" ? "/" : decodeURIComponent(pathname),
-  };
-}
 
 function AdminApp() {
   // 初始视图来自 URL，深链 /admin/<view> 可直达对应页面
@@ -175,11 +154,14 @@ function AdminApp() {
       if (window.location.pathname !== adminPathForView(view())) {
         history.replaceState(null, "", adminPathForView(view()));
       }
-      // 浏览器前进/后退时按 URL 切回对应视图
+      // 浏览器前进/后退时按 URL 切回对应视图；已离开后台路径时交给全局路由，
+      // 避免把图库历史条目改写成后台地址
       window.addEventListener("popstate", () => {
-        const next = adminViewFromPath(window.location.pathname) ?? "dashboard";
+        const path = window.location.pathname;
+        if (path !== "/admin" && !path.startsWith("/admin/")) return;
+        const next = adminViewFromPath(path) ?? "dashboard";
         setView(next);
-        if (window.location.pathname !== adminPathForView(next)) {
+        if (path !== adminPathForView(next)) {
           history.replaceState(null, "", adminPathForView(next));
         }
       });
@@ -274,18 +256,23 @@ function AdminApp() {
 }
 
 function App() {
-  const route = getRoute();
-  const content =
-    route.kind === "admin" ? (
-      <AdminApp />
-    ) : route.kind === "preview" ? (
-      <PublicPreview id={route.id} />
-    ) : (
-      <PublicHome album={route.album} />
-    );
+  // 预览从图库打开时图库保持挂载（浮层模式），返回时无重载、滚动位置原位保留
+  createEffect(
+    () => true,
+    () => {
+      installRouter();
+    },
+  );
+
   return (
     <>
-      {content}
+      <Show when={galleryRoute()}>{(gallery) => <PublicHome album={gallery().album} />}</Show>
+      <Show when={previewRoute()}>
+        {(preview) => <PublicPreview id={preview().id} overlay={galleryRoute() !== null} />}
+      </Show>
+      <Show when={adminRoute()}>
+        <AdminApp />
+      </Show>
       <ToastRegion side="bottom" align="end" aria-label="通知">
         {(item) => (
           <Toast>
