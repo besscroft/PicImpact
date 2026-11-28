@@ -124,6 +124,7 @@ export interface PicImpactStore {
   deleteImages(ids: string[]): Promise<number>;
   listPublicAlbums(): Promise<BackupAlbumRecord[]>;
   listPublicImages(query?: PublicImageQuery): Promise<PublicImagePage>;
+  listMapImages(): Promise<PublicImageRecord[]>;
   getPublicImage(id: string): Promise<PublicImageRecord | null>;
   getPublicImageNeighbors(
     id: string,
@@ -404,6 +405,32 @@ export function createPublicImageNeighbors(
     previous: feed[index - 1] ?? null,
     next: feed[index + 1] ?? null,
   };
+}
+
+/** 地图数据合法性：经纬度可解析且在有效范围内（与 v3 fetchMapImages 的 SQL/前端双重过滤一致）。 */
+export function isValidGeoPoint(lat: string | null, lon: string | null) {
+  if (lat == null || lat.trim() === "" || lon == null || lon.trim() === "") return false;
+  const latValue = Number(lat);
+  const lonValue = Number(lon);
+  return (
+    Number.isFinite(latValue) &&
+    Number.isFinite(lonValue) &&
+    latValue >= -90 &&
+    latValue <= 90 &&
+    lonValue >= -180 &&
+    lonValue <= 180
+  );
+}
+
+/** 公开地图图片：所有已展示且带有效经纬度的照片（不限相册 / 首页展示位，对齐 v3）。 */
+export function createMapImages(images: BackupImageRecord[]): PublicImageRecord[] {
+  return images
+    .filter(
+      (image) =>
+        image.del === 0 && image.show === 0 && isValidGeoPoint(image.lat, image.lon),
+    )
+    .map((image) => buildPublicImage(image))
+    .sort(compareImages);
 }
 
 export function imageAlbumFor(
@@ -863,6 +890,11 @@ export class DrizzlePicImpactStore implements PicImpactStore {
   async listPublicImages(query?: PublicImageQuery) {
     const { imageRecords, albumRecords, relations } = await this.loadPublicData();
     return createPublicImagePage(imageRecords, albumRecords, relations, query);
+  }
+
+  async listMapImages() {
+    const { imageRecords } = await this.loadPublicData();
+    return createMapImages(imageRecords);
   }
 
   async getPublicImage(id: string) {

@@ -85,7 +85,7 @@ export function PublicHome(props: { album: string }) {
   );
 }
 
-function PublicNav() {
+export function PublicNav() {
   return (
     <header class="fixed inset-x-0 top-0 z-50 mx-auto flex h-12 w-full items-center justify-between border-b border-gallery-border/50 bg-gallery-bg/80 px-3 backdrop-blur-2xl min-[1024px]:px-4 md:max-w-[80%]">
       <a class="flex-none text-base font-semibold whitespace-nowrap no-underline transition-opacity hover:opacity-80" href="/">
@@ -118,17 +118,26 @@ function PublicNav() {
   );
 }
 
-function GalleryIcon(props: { name: "map" | "search" | "admin" | "live"; class?: string }) {
-  const paths = {
-    map: "M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z M15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
-    search: "M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0Z M21 21l-6-6",
-    admin: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-    live: "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18Z M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z M12 12h.01",
-  };
+export const iconPaths = {
+  map: "M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z M15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
+  search: "M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0Z M21 21l-6-6",
+  admin: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  live: "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18Z M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z M12 12h.01",
+  external:
+    "M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+  camera:
+    "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+  image:
+    "M21 15V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2Z M8.5 10a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z M21 15l-5-5L5 21",
+} as const;
+
+export type IconName = keyof typeof iconPaths;
+
+export function GalleryIcon(props: { name: IconName; class?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class={props.class}>
-      <path d={paths[props.name]} />
+      <path d={iconPaths[props.name]} />
     </svg>
   );
 }

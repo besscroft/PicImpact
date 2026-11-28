@@ -57,6 +57,52 @@ describe("PicImpact web API", () => {
     });
   });
 
+  it("serves public map images with valid coordinates only", async () => {
+    const store = new MemoryPicImpactStore();
+    await store.upsertImage({
+      id: "geo-photo",
+      url: "https://cdn.example.test/geo.jpg",
+      preview_url: "https://cdn.example.test/geo-thumb.jpg",
+      width: 1000,
+      height: 600,
+      show: 0,
+      // 地图不限首页展示位，仅要求已展示且坐标有效（对齐 v3 fetchMapImages）
+      show_on_mainpage: 1,
+      lat: "31.2304",
+      lon: "121.4737",
+      sort: 1,
+    });
+    await store.upsertImage({
+      id: "hidden-geo-photo",
+      url: "https://cdn.example.test/hidden.jpg",
+      width: 1000,
+      height: 600,
+      show: 1,
+      show_on_mainpage: 0,
+      lat: "1",
+      lon: "1",
+      sort: 2,
+    });
+    await store.upsertImage({
+      id: "bad-geo-photo",
+      url: "https://cdn.example.test/bad.jpg",
+      width: 1000,
+      height: 600,
+      show: 0,
+      show_on_mainpage: 0,
+      lat: "not-a-number",
+      lon: "200",
+      sort: 3,
+    });
+    const app = createApp({ store });
+
+    const response = await app.request("http://localhost/api/public/map");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: [expect.objectContaining({ id: "geo-photo" })],
+    });
+  });
+
   it("returns a public image detail with neighboring photos", async () => {
     const store = new MemoryPicImpactStore();
     await store.upsertImage({

@@ -70,9 +70,26 @@ export async function readImageExif(file: ArrayBuffer) {
   exif.color_space = exifDesc(tags?.ColorSpace);
   exif.white_balance = exifDesc(tags?.WhiteBalance);
 
-  const gpsLat = exifDesc(tags?.GPSLatitude);
-  const gpsLon = exifDesc(tags?.GPSLongitude);
+  // 非 expanded 模式下 exifreader 的 GPS 经纬度不带半球符号（S/W 为负），
+  // 符号只存在于 GPSLatitudeRef / GPSLongitudeRef 原始值里，需自行应用
+  const gpsLat = signedGps(exifDesc(tags?.GPSLatitude), tags?.GPSLatitudeRef);
+  const gpsLon = signedGps(exifDesc(tags?.GPSLongitude), tags?.GPSLongitudeRef);
   return { exif, gpsLat, gpsLon };
+}
+
+/**
+ * 按 GPS 半球标记（N/S/E/W）应用符号；无标记时默认为正（北纬/东经）。
+ */
+function signedGps(value: string, ref: unknown): string {
+  if (!value || value === "NaN" || value === "Infinity") return "";
+  const raw = (ref as { value?: unknown } | undefined)?.value;
+  const hemisphere =
+    typeof raw === "string"
+      ? raw.trim().charAt(0)
+      : Array.isArray(raw)
+        ? String(raw[0]).trim().charAt(0)
+        : "";
+  return hemisphere === "S" || hemisphere === "W" ? `-${value}` : value;
 }
 
 /**

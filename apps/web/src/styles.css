@@ -357,6 +357,18 @@ body {
   z-index: 1;
 }
 
+/* 地图弹窗：去掉 maplibre 默认容器外观，卡片样式由内容自带（对齐 v3） */
+.map-popup .maplibregl-popup-content {
+  padding: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.map-popup .maplibregl-popup-tip {
+  display: none !important;
+}
+
 .preview-shell :is(button, a, input, textarea):focus-visible {
   outline-color: #6b8f1d;
   outline-offset: 3px;

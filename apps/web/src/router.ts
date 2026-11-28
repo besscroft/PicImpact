@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 
 export type Route =
   | { kind: "public"; album: string }
+  | { kind: "map" }
   | { kind: "preview"; id: string }
   | { kind: "admin" };
 
@@ -9,6 +10,7 @@ export type PublicRoute = Extract<Route, { kind: "public" }>;
 
 export function routeFromPath(pathname: string): Route {
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return { kind: "admin" };
+  if (pathname === "/map") return { kind: "map" };
   const previewIndex = pathname.lastIndexOf("/preview/");
   if (previewIndex !== -1) {
     return {
@@ -49,6 +51,11 @@ export const adminRoute = () => {
   return current.kind === "admin" ? current : null;
 };
 
+export const mapRoute = () => {
+  const current = route();
+  return current.kind === "map" ? current : null;
+};
+
 function applyRoute(next: Route, scroll: boolean) {
   setRoute(next);
   if (next.kind === "public") {
@@ -57,7 +64,7 @@ function applyRoute(next: Route, scroll: boolean) {
       current?.album === next.album ? current : { kind: "public", album: next.album },
     );
     if (scroll) window.scrollTo(0, 0);
-  } else if (next.kind === "admin") {
+  } else if (next.kind === "admin" || next.kind === "map") {
     setGalleryRoute(null);
   }
   // preview：不动 galleryRoute —— 有图库背景即浮层模式，否则按独立页渲染

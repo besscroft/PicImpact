@@ -22,6 +22,8 @@ export type UploadSaveApi = {
   save: () => Promise<void>;
   ready: () => boolean;
   hint: () => string;
+  /** 是否显示「保存」按钮：批量上传自动入库不显示，仅单张（含 LivePhoto）手动保存时显示 */
+  visible: () => boolean;
 };
 
 /* 解析 /admin 与 /admin/<view>；非规范路径（未知子段、/admin/dashboard 等）返回 null，由调用方归一化 */
@@ -178,7 +180,7 @@ function AdminHeader(props: {
           新建相册
         </Button>
       </Show>
-      <Show when={props.view() === "upload" && props.uploadSaveApi()}>
+      <Show when={props.view() === "upload" && props.uploadSaveApi()?.visible()}>
         <span class="text-xs text-destructive">{props.uploadSaveApi()!.hint()}</span>
         <Button
           class={btnPrimary}

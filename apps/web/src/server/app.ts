@@ -249,6 +249,16 @@ export function createApp(options: {
     return c.json(await options.store.listPublicImages({ album, page, pageSize }));
   });
 
+  /**
+   * GET /api/public/map
+   *
+   * 公开地图图片：所有已展示且带有效经纬度的照片，供 /map 地图打点（对齐 v3 fetchMapImages）。
+   */
+  app.get("/api/public/map", async (c) => {
+    c.header("Cache-Control", "public, max-age=60");
+    return c.json({ data: await options.store.listMapImages() });
+  });
+
   app.get("/api/public/images/:id", async (c) => {
     const id = c.req.param("id");
     const image = await options.store.getPublicImage(id);

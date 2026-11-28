@@ -3,6 +3,7 @@ import {
   countEntities,
   createAdminImagePage,
   createDashboardData,
+  createMapImages,
   createPublicImageNeighbors,
   createPublicImagePage,
   findPublicAlbums,
@@ -198,6 +199,10 @@ export class MemoryPicImpactStore implements PicImpactStore {
   async listPublicImages(query?: Parameters<PicImpactStore["listPublicImages"]>[0]) {
     const [images, albums] = await Promise.all([this.listImages(), this.listAlbums()]);
     return createPublicImagePage(images, albums, this.relationValues(), query);
+  }
+
+  async listMapImages() {
+    return createMapImages(await this.listImages());
   }
 
   async getPublicImage(id: string) {

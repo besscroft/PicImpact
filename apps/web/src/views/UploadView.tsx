@@ -141,6 +141,7 @@ export function UploadView(props: {
     save: () => Promise<void>;
     ready: () => boolean;
     hint: () => string;
+    visible: () => boolean;
   } | null) => void;
 }) {
   const [album, setAlbum] = createSignal("");
@@ -246,7 +247,7 @@ export function UploadView(props: {
       const item = next.find((entry) => entry.id === id);
       if (item) void parseItemMeta(item.id, item.file);
     }
-    // 选择文件后自动开始上传（仅上传到对象存储，入库需点击「保存」）
+    // 选择文件后自动开始上传（仅上传到对象存储；批量在队列结束后自动入库，单张需手动「保存」）
     scheduleQueue();
   }
 
@@ -299,10 +300,12 @@ export function UploadView(props: {
       }
     } finally {
       setRunning(false);
+      // 批量上传无需手动保存：队列结束后自动入库；单张/单个 LivePhoto 仍需手动「保存」
+      if (items().length > 1) void saveUploaded();
     }
   }
 
-  // 上传仅写入对象存储（persist=0），不入库；入库在点击「保存」时进行
+  // 上传仅写入对象存储（persist=0），不入库；入库由批量自动保存或手动「保存」进行
   async function uploadItem(id: string, provider: StorageProvider) {
     const item = items().find((entry) => entry.id === id);
     if (!item) return;
@@ -402,81 +405,113 @@ export function UploadView(props: {
     }
   }
 
-  // 把已上传的图片数据入库；失败时保留条目，可再次点击保存重试
-  async function saveUploaded() {
+  // 入库请求串行化：手动保存与队列结束的自动入库可能交错，排队执行而非跳过
+  let saveChain: Promise<void> = Promise.resolve();
+
+  function saveUploaded() {
+    const run = saveChain.then(() => saveUploadedNow());
+    saveChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  // 把已上传的图片数据入库。批量（自动触发）单项失败仅标记该条目、其余继续入库；
+  // 单张（手动保存）失败则中断并提示，条目保留可再次点击保存
+  async function saveUploadedNow() {
     const done = items().filter(
       (item) => item.status === "done" && item.uploaded,
     );
     const albumValue = album();
-    if (!albumValue || done.length === 0 || saving()) return;
-    // 单张（含单个 LivePhoto 对）填写基本信息；批量上传不填，入库为空值
-    const withMeta = items().length === 1;
-    const meta = withMeta
-      ? {
+    if (!albumValue || done.length === 0) return;
+    // 批量在队列结束时触发且此时尚未移除条目，计数即模式；
+    // 单张（含单个 LivePhoto 对）填写基本信息，批量不填，入库为空值
+    const batch = items().length > 1;
+    const meta = batch
+      ? { title: null, detail: null, labels: null }
+      : {
           title: title().trim() || null,
           detail: detail().trim() || null,
           labels: labels().length > 0 ? [...labels()] : null,
-        }
-      : { title: null, detail: null, labels: null };
+        };
     setSaving(true);
+    const failed: string[] = [];
+    let firstError = "";
     try {
+      let savedCount = 0;
       for (const item of done) {
-        const uploaded = item.uploaded!;
-        const photoId = crypto.randomUUID();
-        const response = await fetch("/api/photos", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: photoId,
-            image_name: item.file.name,
-            url: uploaded.url,
-            preview_url: uploaded.previewUrl,
-            video_url:
-              item.kind === "video"
-                ? uploaded.url
-                : item.kind === "livephoto"
-                  ? (item.videoUploaded?.url ?? null)
-                  : null,
-            image_key: uploaded.key,
-            type: item.kind === "image" ? 1 : 2,
-            title: meta.title,
-            detail: meta.detail,
-            width: item.width ?? 0,
-            height: item.height ?? 0,
-            lat: item.gpsLat || null,
-            lon: item.gpsLon || null,
-            blurhash: item.blurhash || null,
-            exif: item.exif ?? null,
-            labels: meta.labels,
-          }),
-        });
-        if (!response.ok) {
-          const payload = (await response.json().catch(() => null)) as
-            | { message?: string }
-            | null;
-          throw new Error(payload?.message ?? `保存失败（${response.status}）`);
+        try {
+          const uploaded = item.uploaded!;
+          const photoId = crypto.randomUUID();
+          const response = await fetch("/api/photos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: photoId,
+              image_name: item.file.name,
+              url: uploaded.url,
+              preview_url: uploaded.previewUrl,
+              video_url:
+                item.kind === "video"
+                  ? uploaded.url
+                  : item.kind === "livephoto"
+                    ? (item.videoUploaded?.url ?? null)
+                    : null,
+              image_key: uploaded.key,
+              type: item.kind === "image" ? 1 : 2,
+              title: meta.title,
+              detail: meta.detail,
+              width: item.width ?? 0,
+              height: item.height ?? 0,
+              lat: item.gpsLat || null,
+              lon: item.gpsLon || null,
+              blurhash: item.blurhash || null,
+              exif: item.exif ?? null,
+              labels: meta.labels,
+            }),
+          });
+          if (!response.ok) {
+            const payload = (await response.json().catch(() => null)) as
+              | { message?: string }
+              | null;
+            throw new Error(payload?.message ?? `保存失败（${response.status}）`);
+          }
+          // POST /api/photos 不含相册字段，绑定走独立端点
+          const bindResponse = await fetch(`/api/photos/${photoId}/album`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ album_value: albumValue }),
+          });
+          if (!bindResponse.ok) {
+            throw new Error("相册绑定失败");
+          }
+          setItems((current) => current.filter((entry) => entry.id !== item.id));
+          savedCount++;
+        } catch (cause) {
+          if (!batch) throw cause;
+          const message = cause instanceof Error ? cause.message : "请稍后重试";
+          if (!firstError) firstError = message;
+          failed.push(item.file.name);
+          // 自动入库失败：保留条目并标记失败，可「重试」重新上传入库
+          patchItem(item.id, { status: "error", error: `入库失败：${message}` });
         }
-        // POST /api/photos 不含相册字段，绑定走独立端点
-        const bindResponse = await fetch(`/api/photos/${photoId}/album`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ album_value: albumValue }),
-        });
-        if (!bindResponse.ok) {
-          throw new Error("相册绑定失败");
-        }
-        setItems((current) => current.filter((entry) => entry.id !== item.id));
       }
-      toast.success(`已保存 ${done.length} 个文件`, {
-        description: `相册：${props.albums.find((entry) => entry.album_value === albumValue)?.name ?? albumValue}`,
-      });
-      await props.onChanged();
+      if (savedCount > 0) {
+        toast.success(`已保存 ${savedCount} 个文件`, {
+          description: `相册：${props.albums.find((entry) => entry.album_value === albumValue)?.name ?? albumValue}`,
+        });
+        await props.onChanged();
+      }
     } catch (cause) {
       toast.error("保存失败", {
         description: cause instanceof Error ? cause.message : "请稍后重试",
       });
     } finally {
       setSaving(false);
+    }
+    if (failed.length > 0) {
+      toast.error(`保存失败 ${failed.length} 个文件`, { description: firstError });
     }
   }
 
@@ -506,7 +541,7 @@ export function UploadView(props: {
     });
   }
 
-  // 注册保存 API 到页面右上角工具栏（由 App 渲染「保存」按钮）
+  // 注册保存 API 到页面右上角工具栏（由 App 渲染「保存」按钮；批量上传自动入库，按钮不显示）
   createEffect(
     () => true,
     () => {
@@ -514,6 +549,8 @@ export function UploadView(props: {
         save: saveUploaded,
         ready: () => album() !== "" && doneCount() > 0 && !saving(),
         hint: () => (doneCount() > 0 && !album() ? "请选择相册后保存" : ""),
+        // 仅单张（含 LivePhoto 对与单个视频）需要手动保存；批量上传走自动入库
+        visible: () => items().length === 1,
       });
     },
   );
@@ -601,7 +638,7 @@ export function UploadView(props: {
           <p class="m-0 text-[0.88rem] text-foreground">
             {album() ? "拖拽文件到这里，或点击选择文件（可多选）" : "请先选择相册，再上传文件"}
           </p>
-          <small class="text-xs">支持图片与视频；选择后自动上传到对象存储，点击「保存」后入库。</small>
+          <small class="text-xs">支持图片与视频；选择后自动上传到对象存储，批量上传完成后自动入库，单张需点击「保存」入库。</small>
         </div>
 
         <Show when={items().length > 0}>
@@ -746,7 +783,7 @@ export function UploadView(props: {
             when={items().length <= 1}
             fallback={
               <p class="m-0 text-xs text-muted-foreground">
-                批量上传不填写标题、描述与标签，保存后可在图片管理中逐张编辑。
+                批量上传不填写标题、描述与标签，上传完成后自动入库，可在图片管理中逐张编辑。
               </p>
             }
           >

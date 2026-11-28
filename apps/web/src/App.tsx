@@ -19,9 +19,10 @@ import { LoadingState, errorBanner, noticeBanner } from "./admin/shared";
 import { getJson } from "./api";
 import { LoginScreen } from "./LoginScreen";
 import { PublicHome } from "./public/HomeView";
+import { PublicMap } from "./public/MapView";
 import { PublicPreview } from "./public/PreviewView";
 import { type AuthUser, type AuthSessionInfo } from "./auth-client";
-import { adminRoute, galleryRoute, installRouter, previewRoute } from "./router";
+import { adminRoute, galleryRoute, installRouter, mapRoute, previewRoute } from "./router";
 import type { Album, Config, Dashboard, View } from "./types";
 import { AccountView } from "./views/AccountView";
 import { AlbumsView } from "./views/AlbumsView";
@@ -267,6 +268,9 @@ function App() {
   return (
     <>
       <Show when={galleryRoute()}>{(gallery) => <PublicHome album={gallery().album} />}</Show>
+      <Show when={mapRoute()}>
+        <PublicMap />
+      </Show>
       <Show when={previewRoute()}>
         {(preview) => <PublicPreview id={preview().id} overlay={galleryRoute() !== null} />}
       </Show>
