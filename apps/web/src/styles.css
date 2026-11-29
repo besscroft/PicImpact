@@ -49,14 +49,15 @@
   font-family: var(--font-sans);
 }
 
-/* 前台画廊 token —— 视觉现状保持不变（含系统暗色偏好） */
-.public-shell {
-  --gallery-bg: oklch(0.975 0.01 65);
-  --gallery-ink: oklch(0.18 0.03 50);
-  --gallery-muted: oklch(0.45 0.03 50);
-  --gallery-accent: oklch(0.92 0.018 60);
-  --gallery-primary: oklch(0.45 0.12 65);
-  --gallery-border: oklch(0.88 0.02 60);
+/* 前台 token —— 中性白/黑 + 灰阶（对齐 exif-photo-blog：bg-white dark:bg-black），预览页共享同套 */
+.public-shell,
+.preview-shell {
+  --gallery-bg: oklch(1 0 0);
+  --gallery-ink: oklch(0.216 0 0);
+  --gallery-muted: oklch(0.439 0 0);
+  --gallery-accent: oklch(0.97 0 0);
+  --gallery-primary: oklch(0.216 0 0);
+  --gallery-border: oklch(0.922 0 0);
   min-height: 100dvh;
   background: var(--gallery-bg);
   color: var(--gallery-ink);
@@ -65,13 +66,14 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .public-shell {
-    --gallery-bg: oklch(0.14 0.01 50);
-    --gallery-ink: oklch(0.93 0.012 60);
-    --gallery-muted: oklch(0.62 0.018 55);
-    --gallery-accent: oklch(0.26 0.02 50);
-    --gallery-primary: oklch(0.78 0.12 75);
-    --gallery-border: oklch(0.93 0.012 60 / 8%);
+  .public-shell,
+  .preview-shell {
+    --gallery-bg: oklch(0 0 0);
+    --gallery-ink: oklch(0.97 0 0);
+    --gallery-muted: oklch(0.705 0 0);
+    --gallery-accent: oklch(0.205 0 0);
+    --gallery-primary: oklch(0.97 0 0);
+    --gallery-border: oklch(1 0 0 / 10%);
   }
 }
 
@@ -321,16 +323,45 @@ html:has(.preview-overlay) {
   overflow: hidden;
 }
 
-/* 文档默认底色/文字（前台预览页沿用旧观感；字体由 @theme --font-sans（Inter）提供，
+/* 文档默认底色/文字（前台中性观感，与 .public-shell 一致；字体由 @theme --font-sans（Inter）提供，
    后台 .app-shell 显式使用 Inter 栈，画廊 .public-shell 与预览页保留原字体栈） */
 :root {
-  color: #2a3328;
-  background: #f4f6ee;
+  color: oklch(0.216 0 0);
+  background: #fff;
   /* radius 工具类经 @theme inline 映射为 var(--radius)，而该变量原本只在 .app-shell
      作用域定义，公开页取不到值时所有圆角会退化为直角，这里补上全局默认值 */
   --radius: 0.625rem;
+  /* Toast 等 Nova 规格组件引用的语义变量在后台由 .app-shell 定义，公开页取不到值会
+     退化为浏览器默认观感，这里补中性兜底（.app-shell 的同名定义照常覆盖） */
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.216 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.216 0 0);
+  --primary: oklch(0.216 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.439 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --radius-md: calc(var(--radius) - 2px);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: oklch(0.97 0 0);
+    background: oklch(0 0 0);
+    --background: oklch(0 0 0);
+    --foreground: oklch(0.97 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.97 0 0);
+    --primary: oklch(0.97 0 0);
+    --primary-foreground: oklch(0.216 0 0);
+    --muted: oklch(0.27 0 0);
+    --muted-foreground: oklch(0.705 0 0);
+    --border: oklch(1 0 0 / 10%);
+  }
 }
 
 html {
@@ -346,8 +377,9 @@ body {
   min-height: 100dvh;
 }
 
-/* 前台聚焦样式（原 .public-shell 全局规则，视觉现状保持） */
-.public-shell :focus-visible {
+/* 前台聚焦样式（画廊与预览页共用，强调色走中性 token） */
+.public-shell :focus-visible,
+.preview-shell :focus-visible {
   outline: 2px solid var(--gallery-primary);
   outline-offset: -2px;
 }
@@ -367,11 +399,6 @@ body {
 
 .map-popup .maplibregl-popup-tip {
   display: none !important;
-}
-
-.preview-shell :is(button, a, input, textarea):focus-visible {
-  outline-color: #6b8f1d;
-  outline-offset: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {

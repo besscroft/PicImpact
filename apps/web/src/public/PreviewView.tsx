@@ -7,9 +7,9 @@ import { BlurhashImage } from "../components/BlurhashImage";
 import { closePreview, navigate } from "../router";
 import type { PublicImageDetail } from "../types";
 
-const accentCls = "text-[#6b8f1d]";
-const lineCls = "border-[rgba(42,51,40,0.14)]";
-const mutedCls = "text-[#6e7a68]";
+const accentCls = "text-gallery-primary";
+const lineCls = "border-gallery-border";
+const mutedCls = "text-gallery-muted";
 
 /* 头部固定三栏：加载期间左/右栏不因中栏内容增减而跳位 */
 const headerGridCls =
@@ -22,7 +22,7 @@ const stageCls =
 const asideCls = `grid content-start gap-[22px] border-l px-[34px] pt-[58px] pb-12 ${lineCls} max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:px-[5vw] max-[760px]:pt-[30px] max-[760px]:pb-[52px]`;
 
 /* 图片高度与 48px 头部 + 34px 上下留白相加恰好占满一屏，页面不再溢出滚动 */
-const mediaCls = "block h-[calc(100dvh-116px)] w-full bg-[#e8ecdf] max-[760px]:h-[56dvh]";
+const mediaCls = "block h-[calc(100dvh-116px)] w-full bg-gallery-accent max-[760px]:h-[56dvh]";
 
 export function PublicPreview(props: { id: string; overlay: boolean }) {
   const [detail, setDetail] = createSignal<PublicImageDetail | null>(null);
@@ -179,8 +179,8 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
     <div
       class={`preview-shell ${
         props.overlay
-          ? "preview-overlay fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[#f4f6ee] text-[#2a3328] [font-family:'LXGW_Neo_XiHei','Noto_Sans_SC',system-ui,sans-serif]"
-          : "min-h-dvh bg-[#f4f6ee] text-[#2a3328] [font-family:'LXGW_Neo_XiHei','Noto_Sans_SC',system-ui,sans-serif]"
+          ? "preview-overlay fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-gallery-bg text-gallery-ink"
+          : "min-h-dvh bg-gallery-bg text-gallery-ink"
       }`}
     >
       <header class={`${headerGridCls} border-b ${lineCls} ${mutedCls}`}>
@@ -189,7 +189,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
             when={props.overlay}
             fallback={
               <a
-                class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] no-underline transition-colors hover:text-[#6b8f1d] ${accentCls}`}
+                class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] no-underline transition-colors hover:text-gallery-primary ${accentCls}`}
                 href={backHref()}
                 aria-label="返回图库"
               >
@@ -199,7 +199,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
             }
           >
             <button
-              class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] transition-colors hover:text-[#6b8f1d] ${accentCls}`}
+              class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] transition-colors hover:text-gallery-primary ${accentCls}`}
               type="button"
               onClick={closePreview}
               aria-label="返回图库"
@@ -209,9 +209,9 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
             </button>
           </Show>
         </div>
-        <span class="max-w-[40vw] truncate text-[0.78rem] text-[#2a3328]">
-          {detail()?.data.album_name}
-        </span>
+                <span class="max-w-[40vw] truncate text-[0.78rem] text-gallery-ink">
+                  {detail()?.data.album_name}
+                </span>
         <div class="flex items-center justify-self-end gap-3">
           <Show when={downloadError()}>
             <span class={`text-[0.74rem] ${accentCls}`} role="alert">
@@ -220,7 +220,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
           </Show>
           <Show when={detail()?.data.url}>
             <button
-              class="cursor-pointer border-0 bg-none p-0 font-[inherit] text-[0.78rem] text-inherit transition-colors hover:text-[#6b8f1d] disabled:cursor-default disabled:opacity-60"
+              class="cursor-pointer border-0 bg-none p-0 font-[inherit] text-[0.78rem] text-inherit transition-colors hover:text-gallery-primary disabled:cursor-default disabled:opacity-60"
               type="button"
               disabled={downloading()}
               onClick={() => void handleDownload()}
@@ -230,7 +230,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
           </Show>
           <Show when={detail()?.data.album_license}>
             {(license) => (
-              <span class="max-w-[40vw] truncate text-[0.72rem] text-[#6b7261]">{license()}</span>
+              <span class="max-w-[40vw] truncate text-[0.72rem] text-gallery-muted">{license()}</span>
             )}
           </Show>
         </div>
@@ -238,27 +238,27 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
       <Show when={loading()}>
         <div class={mainGridCls} aria-hidden="true">
           <section class={stageCls}>
-            <div class={`w-full animate-pulse rounded-lg bg-black/5 ${mediaCls}`} />
+            <div class={`w-full animate-pulse rounded-lg bg-gallery-ink/5 ${mediaCls}`} />
           </section>
           <aside class={asideCls}>
-            <div class="mt-2 h-3 w-24 animate-pulse rounded-full bg-black/10" />
-            <div class="h-9 w-3/4 animate-pulse rounded-lg bg-black/10" />
+            <div class="mt-2 h-3 w-24 animate-pulse rounded-full bg-gallery-ink/10" />
+            <div class="h-9 w-3/4 animate-pulse rounded-lg bg-gallery-ink/10" />
             <div class="mt-2 grid gap-2.5">
-              <div class="h-3 w-2/5 animate-pulse rounded-full bg-black/10" />
-              <div class="h-3 w-3/5 animate-pulse rounded-full bg-black/10" />
-              <div class="h-3 w-1/3 animate-pulse rounded-full bg-black/10" />
+              <div class="h-3 w-2/5 animate-pulse rounded-full bg-gallery-ink/10" />
+              <div class="h-3 w-3/5 animate-pulse rounded-full bg-gallery-ink/10" />
+              <div class="h-3 w-1/3 animate-pulse rounded-full bg-gallery-ink/10" />
             </div>
           </aside>
         </div>
       </Show>
       <Show when={!loading() && error()}>
         <div class="grid min-h-[calc(100dvh-48px)] content-center place-items-center gap-3 text-center">
-          <h1 class="m-0 text-[clamp(2rem,5vw,3.75rem)] font-semibold leading-none tracking-[-0.06em] text-[#1d241a]">
+          <h1 class="m-0 text-[clamp(2rem,5vw,3.75rem)] font-semibold leading-none tracking-[-0.06em] text-gallery-ink [overflow-wrap:anywhere]">
             找不到这张照片
           </h1>
           <p class={`m-0 ${mutedCls}`}>{error()}</p>
           <a
-            class="inline-flex cursor-pointer items-center rounded-full bg-[#6b8f1d] px-[17px] py-2.5 text-[#f6faec] transition-transform hover:-translate-y-px active:scale-[0.98]"
+            class="inline-flex cursor-pointer items-center rounded-full bg-gallery-ink px-[17px] py-2.5 text-gallery-bg transition-transform hover:-translate-y-px active:scale-[0.98]"
             href="/"
           >
             返回图库
@@ -306,7 +306,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                 <Show when={payload().neighbors.previous}>
                   {(previous) => (
                     <a
-                      class={`absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full border bg-white/80 text-3xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:border-[rgba(107,143,29,0.6)] hover:text-[#6b8f1d] ${lineCls} left-[22px] max-[760px]:left-3 max-[760px]:size-9`}
+                      class={`absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full border bg-gallery-bg/80 text-3xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:text-gallery-primary ${lineCls} left-[22px] max-[760px]:left-3 max-[760px]:size-9`}
                       href={`/preview/${encodeURIComponent(previous().id)}`}
                       aria-label="上一张"
                     >
@@ -317,7 +317,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                 <Show when={payload().neighbors.next}>
                   {(next) => (
                     <a
-                      class={`absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full border bg-white/80 text-3xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:border-[rgba(107,143,29,0.6)] hover:text-[#6b8f1d] ${lineCls} right-[22px] max-[760px]:right-3 max-[760px]:size-9`}
+                      class={`absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full border bg-gallery-bg/80 text-3xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:text-gallery-primary ${lineCls} right-[22px] max-[760px]:right-3 max-[760px]:size-9`}
                       href={`/preview/${encodeURIComponent(next().id)}`}
                       aria-label="下一张"
                     >
@@ -328,7 +328,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
               </section>
               <aside class={`${asideCls} max-h-[90vh] overflow-y-auto`}>
                 <div class="mb-2 text-[0.72rem] tracking-[0.08em] uppercase">PHOTO / DETAIL</div>
-                <h1 class="m-0 text-[clamp(1.7rem,3vw,2.8rem)] font-semibold leading-none tracking-[-0.06em] text-[#1d241a]">
+                <h1 class="m-0 text-[clamp(1.7rem,3vw,2.8rem)] font-semibold leading-none tracking-[-0.06em] text-gallery-ink [overflow-wrap:anywhere]">
                   {current().title || current().image_name || "未命名照片"}
                 </h1>
                 <Show when={current().detail}>
@@ -346,7 +346,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                 </div>
                 <Show when={labelsOf(current()).length > 0}>
                   <div class="grid gap-2">
-                    <span class="text-[0.74rem] text-[#6e7a68]">标签</span>
+                    <span class="text-[0.74rem] text-gallery-muted">标签</span>
                     <div class="flex flex-wrap gap-1.5">
                       <For each={labelsOf(current())}>
                         {(label) => (
@@ -361,7 +361,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                   </div>
                 </Show>
                 <button
-                  class={`w-fit cursor-pointer border-0 bg-transparent p-0 text-[0.76rem] transition-colors hover:text-[#6b8f1d] ${mutedCls}`}
+                  class={`w-fit cursor-pointer border-0 bg-transparent p-0 text-[0.76rem] transition-colors hover:text-gallery-primary ${mutedCls}`}
                   type="button"
                   onClick={() => {
                     void navigator.clipboard?.writeText(window.location.href);
@@ -382,10 +382,10 @@ function PreviewFact(props: { label: string; value: string | null }) {
   return (
     <Show when={props.value}>
       <div
-        class={`flex justify-between gap-4 border-b border-[rgba(42,51,40,0.08)] py-2.5 last:border-b-0`}
+        class={`flex justify-between gap-4 border-b border-gallery-border py-2.5 last:border-b-0`}
       >
-        <span class="text-[0.74rem] text-[#6e7a68]">{props.label}</span>
-        <strong class="text-right text-[0.8rem] font-medium text-[#2a3328]">{props.value}</strong>
+        <span class="text-[0.74rem] text-gallery-muted">{props.label}</span>
+        <strong class="text-right text-[0.8rem] font-medium text-gallery-ink">{props.value}</strong>
       </div>
     </Show>
   );

@@ -78,7 +78,11 @@ export class MemoryPicImpactStore implements PicImpactStore {
   }
 
   async listImages() {
-    return [...this.imageMap.values()].sort((left, right) => right.sort - left.sort);
+    // 与 Drizzle store 的 listImages 一致：按上传时间（新→旧），id 兜底稳定序。
+    return [...this.imageMap.values()].sort(
+      (left, right) =>
+        right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
+    );
   }
 
   async listAlbums() {

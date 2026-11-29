@@ -54,7 +54,7 @@ export function PublicHome(props: { album: string }) {
       <PublicNav />
       <main id="main-content" class="px-1 pt-14 pb-0 min-[640px]:px-2">
         <Show when={error()}>
-          <div class="mb-5 rounded-lg border border-gallery-border px-3.5 py-2.5 text-sm text-[#c23f34]" role="alert">
+          <div class="mb-5 rounded-lg border border-gallery-border px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400" role="alert">
             {error()}
           </div>
         </Show>
@@ -88,7 +88,7 @@ export function PublicHome(props: { album: string }) {
 export function PublicNav() {
   return (
     <header class="fixed inset-x-0 top-0 z-50 mx-auto flex h-12 w-full items-center justify-between border-b border-gallery-border/50 bg-gallery-bg/80 px-3 backdrop-blur-2xl min-[1024px]:px-4 md:max-w-[80%]">
-      <a class="flex-none text-base font-semibold whitespace-nowrap no-underline transition-opacity hover:opacity-80" href="/">
+      <a class="flex-none text-base font-semibold whitespace-nowrap no-underline transition-opacity hover:opacity-80 text-gallery-ink" href="/">
         PicImpact
       </a>
       <div class="flex flex-none items-center gap-1">
@@ -188,7 +188,7 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
           const position = () => layout().items[index()];
           return (
             <a
-              class="masonry-item group absolute overflow-hidden rounded-md no-underline"
+              class="masonry-item group absolute no-underline"
               href={`/preview/${encodeURIComponent(photo.id)}`}
               style={{
                 top: `${position()?.top ?? 0}px`,
@@ -228,7 +228,6 @@ function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
             src={src()}
             blurhash={props.photo.blurhash}
             loading={props.priority ? "eager" : "lazy"}
-            imgClass="transition-transform duration-500 [transition-timing-function:cubic-bezier(0.2,0.8,0.2,1)] group-hover:scale-105"
           />
         )}
       </Show>
@@ -264,7 +263,7 @@ function PublicGallerySkeleton() {
       <For each={skeletonRatios}>
         {(ratio) => (
           <div
-            class="mb-1 break-inside-avoid rounded-md bg-gallery-accent/80"
+            class="mb-1 break-inside-avoid bg-gallery-accent/80"
             style={{ "aspect-ratio": ratio }}
           />
         )}

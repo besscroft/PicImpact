@@ -219,9 +219,9 @@ export function relationKey(relation: BackupImageAlbumRelationRecord) {
 
 type PublicRelation = BackupImageAlbumRelationRecord;
 
+/** 公开排序：统一按上传时间（新→旧），不再按手动 sort 字段。 */
 export function compareImages(left: BackupImageRecord, right: BackupImageRecord) {
   return (
-    right.sort - left.sort ||
     right.createdAt.localeCompare(left.createdAt) ||
     (right.updatedAt ?? "").localeCompare(left.updatedAt ?? "") ||
     left.id.localeCompare(right.id)
@@ -424,13 +424,11 @@ export function isValidGeoPoint(lat: string | null, lon: string | null) {
 
 /** 公开地图图片：所有已展示且带有效经纬度的照片（不限相册 / 首页展示位，对齐 v3）。 */
 export function createMapImages(images: BackupImageRecord[]): PublicImageRecord[] {
-  return images
-    .filter(
-      (image) =>
-        image.del === 0 && image.show === 0 && isValidGeoPoint(image.lat, image.lon),
-    )
-    .map((image) => buildPublicImage(image))
-    .sort(compareImages);
+  // 地图按经纬度定位，顺序无意义，不做排序。
+  return images.filter(
+    (image) =>
+      image.del === 0 && image.show === 0 && isValidGeoPoint(image.lat, image.lon),
+  );
 }
 
 export function imageAlbumFor(
@@ -592,7 +590,7 @@ export class DrizzlePicImpactStore implements PicImpactStore {
     const rows = await this.db
       .select()
       .from(images)
-      .orderBy(desc(images.sort), asc(images.createdAt), asc(images.id));
+      .orderBy(desc(images.createdAt), asc(images.id));
     return rows.map((row) => asImageRecord(row));
   }
 

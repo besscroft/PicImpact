@@ -39,7 +39,7 @@ export function PublicMap() {
       <main class="overflow-hidden pt-12">
         <Show when={error()}>
           {(message) => (
-            <div class="mx-3 my-4 rounded-lg border border-gallery-border px-3.5 py-2.5 text-sm text-[#c23f34]" role="alert">
+            <div class="mx-3 my-4 rounded-lg border border-gallery-border px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400" role="alert">
               {message()}
             </div>
           )}
@@ -93,7 +93,7 @@ function buildClusterElement(count: number, onZoom: () => void) {
 
   const halo = document.createElement("div");
   halo.className =
-    "absolute rounded-full bg-gallery-primary/15 transition-all duration-300 group-hover:bg-gallery-primary/25";
+    "absolute rounded-full bg-gallery-ink/15 transition-all duration-300 group-hover:bg-gallery-ink/25";
   halo.style.width = `${size + 12}px`;
   halo.style.height = `${size + 12}px`;
   halo.style.top = "-6px";
@@ -101,7 +101,7 @@ function buildClusterElement(count: number, onZoom: () => void) {
 
   const core = document.createElement("div");
   core.className =
-    "relative flex items-center justify-center rounded-full bg-gallery-primary text-gallery-bg shadow-lg transition-transform duration-200 group-hover:scale-105";
+    "relative flex items-center justify-center rounded-full bg-gallery-ink text-gallery-bg shadow-lg transition-transform duration-200 group-hover:scale-105";
   core.style.width = `${size}px`;
   core.style.height = `${size}px`;
 
@@ -393,7 +393,7 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
         </Show>
         <div class="flex justify-end">
           <a
-            class="inline-flex items-center gap-1.5 rounded-lg bg-gallery-primary px-3 py-1.5 text-xs text-gallery-bg no-underline transition-opacity hover:opacity-90"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-gallery-ink px-3 py-1.5 text-xs text-gallery-bg no-underline transition-opacity hover:opacity-90"
             href={`/preview/${encodeURIComponent(props.photo.id)}`}
           >
             查看详情 <GalleryIcon name="external" class="size-3" />

@@ -595,15 +595,6 @@ function PhotoEditDialog(props: { photo: Photo; onClose: () => void; onSaved: ()
                 onInput={(event) => update({ detail: event.currentTarget.value })}
               />
             </label>
-            <label class={`${fieldCls} ${labelCls}`}>
-              排序
-              <input
-                class={inputCls}
-                type="number"
-                value={draft().sort}
-                onInput={(event) => update({ sort: Number(event.currentTarget.value) })}
-              />
-            </label>
             <TagInput
               tags={draft().labels ?? []}
               placeholder="添加标签后回车"
@@ -772,10 +763,6 @@ function PhotoInspector(props: {
           <div class="flex justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2">
             <span class="text-xs text-muted-foreground">经纬度</span>
             <strong class="text-[0.82rem] font-medium text-foreground">{photo().lon || "—"} / {photo().lat || "—"}</strong>
-          </div>
-          <div class="flex justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2">
-            <span class="text-xs text-muted-foreground">排序</span>
-            <strong class="text-[0.82rem] font-medium text-foreground">{photo().sort}</strong>
           </div>
         </div>
         <div class="mt-3 grid gap-2">
