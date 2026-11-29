@@ -82,16 +82,20 @@ export type DashboardData = {
   summary: {
     totalImages: number;
     publicImages: number;
+    totalTags: number;
     totalAlbums: number;
     publicAlbums: number;
   };
   coverage: {
     publicRatio: number;
-    featuredOnHome: number;
     geoTaggedImages: number;
     taggedImages: number;
   };
   recentUploads: PublicImageRecord[];
+  tagBreakdown: Array<{
+    label: string;
+    count: number;
+  }>;
   albumBreakdown: Array<{
     name: string;
     album_value: string;
@@ -489,6 +493,16 @@ export function createDashboardData(
     equipmentCounts.set(key, current);
   }
 
+  const tagCounts = new Map<string, number>();
+  for (const image of activeImages) {
+    if (!Array.isArray(image.labels)) continue;
+    for (const label of image.labels) {
+      if (typeof label !== "string" || !label.trim()) continue;
+      const trimmed = label.trim();
+      tagCounts.set(trimmed, (tagCounts.get(trimmed) ?? 0) + 1);
+    }
+  }
+
   const recentUploads = [...activeImages]
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
     .slice(0, 6)
@@ -498,6 +512,7 @@ export function createDashboardData(
     summary: {
       totalImages: activeImages.length,
       publicImages: publicImages.length,
+      totalTags: tagCounts.size,
       totalAlbums: activeAlbums.length,
       publicAlbums: publicAlbums.length,
     },
@@ -506,13 +521,16 @@ export function createDashboardData(
         activeImages.length === 0
           ? 0
           : Number(((publicImages.length / activeImages.length) * 100).toFixed(1)),
-      featuredOnHome: activeImages.filter((image) => image.show_on_mainpage === 0).length,
       geoTaggedImages: activeImages.filter((image) => Boolean(image.lat && image.lon)).length,
       taggedImages: activeImages.filter(
         (image) => Array.isArray(image.labels) && image.labels.length > 0,
       ).length,
     },
     recentUploads,
+    tagBreakdown: [...tagCounts.entries()]
+      .map(([label, count]) => ({ label, count }))
+      .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label))
+      .slice(0, 8),
     albumBreakdown: [...albumCounts.values()]
       .sort((left, right) => right.total - left.total || left.name.localeCompare(right.name))
       .slice(0, 6),

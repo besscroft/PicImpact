@@ -305,7 +305,12 @@ describe("PicImpact web API", () => {
     const update = await app.request("http://localhost/api/photos/photo-1", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ show: 0, show_on_mainpage: 0, title: "Lake at dusk" }),
+      body: JSON.stringify({
+        show: 0,
+        show_on_mainpage: 0,
+        title: "Lake at dusk",
+        labels: ["lake", " lake ", "dusk"],
+      }),
     });
     expect(update.status).toBe(200);
     expect(await update.json()).toMatchObject({
@@ -316,8 +321,12 @@ describe("PicImpact web API", () => {
     expect(dashboard.status).toBe(200);
     expect(await dashboard.json()).toMatchObject({
       data: {
-        summary: { totalImages: 1, publicImages: 1 },
-        coverage: { featuredOnHome: 1 },
+        summary: { totalImages: 1, publicImages: 1, totalTags: 2 },
+        coverage: { taggedImages: 1 },
+        tagBreakdown: [
+          { label: "lake", count: 2 },
+          { label: "dusk", count: 1 },
+        ],
       },
     });
   });

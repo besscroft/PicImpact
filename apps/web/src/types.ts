@@ -85,16 +85,20 @@ export type Dashboard = {
   summary: {
     totalImages: number;
     publicImages: number;
+    totalTags: number;
     totalAlbums: number;
     publicAlbums: number;
   };
   coverage: {
     publicRatio: number;
-    featuredOnHome: number;
     geoTaggedImages: number;
     taggedImages: number;
   };
   recentUploads: PublicImage[];
+  tagBreakdown: Array<{
+    label: string;
+    count: number;
+  }>;
   albumBreakdown: Array<{
     name: string;
     album_value: string;
