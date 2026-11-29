@@ -41,7 +41,9 @@ export const noticeBanner =
 
 export const dialogBackdropCls =
   "fixed inset-0 z-50 bg-black/10 supports-[backdrop-filter]:backdrop-blur-[4px]";
-export const dialogContentCls = `fixed left-1/2 top-1/2 z-50 flex max-h-[min(88dvh,820px)] w-[min(860px,100%)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden ${cardCls} p-0`;
+/* ui-sdk 组件层以 inset:0 + margin:auto 居中弹层；这里不能再写 top/left/translate，
+   否则弹层过高时 auto margin 被算成负值，会把弹层顶出视口上沿 */
+export const dialogContentCls = `fixed z-50 flex max-h-[min(88dvh,820px)] w-[min(860px,100%)] flex-col overflow-hidden ${cardCls} p-0`;
 export const dialogFooterCls =
   "flex flex-none justify-end gap-2.5 border-t border-border bg-muted/50 px-5 py-3.5";
 export const dialogBodyCls =

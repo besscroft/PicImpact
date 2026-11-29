@@ -56,9 +56,12 @@ function AdminSidebar(props: {
 }) {
   return (
     <aside
-      class={`flex flex-col overflow-hidden border-r border-sidebar-border bg-sidebar pb-3.5 pt-3 transition-[width] duration-200 ${
+      class={`flex flex-col overflow-hidden border-r border-sidebar-border bg-sidebar pb-3.5 pt-3 transition-[width,transform] duration-200 ${
         props.rail() ? "w-[58px] px-2" : "w-[232px] px-3"
-      }`}
+      } ${
+        /* 移动端：侧栏滑出屏幕作为抽屉，点开时覆盖内容区；桌面端不受影响 */
+        "max-[760px]:fixed max-[760px]:inset-y-0 max-[760px]:left-0 max-[760px]:z-50 max-[760px]:shadow-xl"
+      } ${props.rail() ? "max-[760px]:-translate-x-full" : "max-[760px]:translate-x-0"}`}
       aria-label="Admin sidebar"
     >
       <button
@@ -212,7 +215,15 @@ export function AdminLayout(props: {
 }) {
   const rail = () => !props.sidebarOpen();
   return (
-    <main class="grid h-dvh grid-cols-[auto_minmax(0,1fr)] overflow-hidden">
+    <main class="grid h-dvh grid-cols-[auto_minmax(0,1fr)] overflow-hidden max-[760px]:grid-cols-1">
+      {/* 移动端抽屉打开时的遮罩：桌面端隐藏 */}
+      <Show when={props.sidebarOpen()}>
+        <div
+          class="fixed inset-0 z-40 bg-black/30 hidden max-[760px]:block"
+          aria-hidden="true"
+          onClick={props.onToggleSidebar}
+        />
+      </Show>
       <AdminSidebar
         view={props.view}
         rail={rail}

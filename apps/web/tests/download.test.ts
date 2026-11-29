@@ -78,7 +78,7 @@ describe("direct download endpoints", () => {
   it("reports direct-download flags from config with presign capability", async () => {
     const application = app({
       configs: [
-        configRecord("storage.direct_download", "true"),
+        configRecord("s3_direct_download", "true"),
         configRecord("storage.r2.direct_download", "true"),
         configRecord("storage.driver", "r2"),
       ],

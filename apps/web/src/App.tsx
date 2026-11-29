@@ -47,7 +47,10 @@ function AdminApp() {
   const [authenticated, setAuthenticated] = createSignal(false);
   const [registrationOpen, setRegistrationOpen] = createSignal(false);
   const [user, setUser] = createSignal<AuthUser | null>(null);
-  const [sidebarOpen, setSidebarOpen] = createSignal(true);
+  // 移动端侧栏是覆盖式抽屉，默认收起；桌面端默认展开
+  const [sidebarOpen, setSidebarOpen] = createSignal(
+    typeof window === "undefined" || !window.matchMedia("(max-width: 760px)").matches,
+  );
   const [uploadSaveApi, setUploadSaveApi] = createSignal<UploadSaveApi | null>(null);
   const [albumFormApi, setAlbumFormApi] = createSignal<{ open: () => void } | null>(null);
 
@@ -141,6 +144,8 @@ function AdminApp() {
 
   /* 菜单导航写入 URL，每个菜单页面即一个路由；同视图重复点击不新增历史记录 */
   function navigate(next: View) {
+    // 移动端抽屉导航后收起（含点击当前视图时：视为关闭抽屉的手势）
+    if (window.matchMedia("(max-width: 760px)").matches) setSidebarOpen(false);
     if (view() === next) return;
     history.pushState(null, "", adminPathForView(next));
     setView(next);

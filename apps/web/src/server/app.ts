@@ -7,7 +7,7 @@ import { isStorageProvider, type StorageProvider } from "../storage-provider";
 import { BackupValidationError, parseBackupEnvelope } from "./backup/format";
 import type { BackupJsonValue } from "./backup/types";
 import { encodePath, StorageWriteDeniedError, type ObjectStorage } from "./storage";
-import type { StorageResolver } from "./storage-config";
+import { withS3LegacyFallbacks, type StorageResolver } from "./storage-config";
 import type { PicImpactStore } from "./store";
 import { exportBackup, importBackup } from "./store";
 
@@ -70,21 +70,24 @@ const albumInputSchema = z.object({
 });
 
 const STORAGE_CONFIG_KEYS = [
-  "storage.endpoint",
-  "storage.region",
-  "storage.bucket",
-  "storage.access_key_id",
-  "storage.secret_access_key",
-  "storage.force_path_style",
-  "storage.public_url",
-  "storage.storage_folder",
+  // S3 —— 与 v3 键名一致，v3 备份导入后无需重填即可生效
+  "accesskey_id",
+  "accesskey_secret",
+  "region",
+  "endpoint",
+  "bucket",
+  "storage_folder",
+  "force_path_style",
+  "s3_cdn",
+  "s3_cdn_url",
+  "s3_direct_download",
+  // R2 —— v4 命名空间
   "storage.r2.account_id",
   "storage.r2.access_key_id",
   "storage.r2.secret_access_key",
   "storage.r2.bucket",
   "storage.r2.storage_folder",
   "storage.r2.public_url",
-  "storage.direct_download",
   "storage.r2.direct_download",
 ] as const;
 
@@ -276,7 +279,9 @@ export function createApp(options: {
    */
   app.get("/api/public/download/config", async (c) => {
     const configs = await options.store.listConfigs();
-    const values = new Map(configs.map((row) => [row.config_key, row.config_value ?? ""]));
+    const values = withS3LegacyFallbacks(
+      new Map(configs.map((row) => [row.config_key, row.config_value ?? ""])),
+    );
     const presignSupported = async (provider: StorageProvider) => {
       const { storage } = await resolveStorage(provider);
       return typeof storage?.presignedGetUrl === "function";
@@ -285,7 +290,7 @@ export function createApp(options: {
     return c.json({
       data: {
         s3DirectDownload:
-          values.get("storage.direct_download") === "true" && (await presignSupported("s3")),
+          values.get("s3_direct_download") === "true" && (await presignSupported("s3")),
         r2DirectDownload:
           values.get("storage.r2.direct_download") === "true" && (await presignSupported("r2")),
         driver: values.get("storage.driver") || "",
@@ -588,7 +593,9 @@ export function createApp(options: {
 
   app.get("/api/storage-config", async (c) => {
     const configs = await options.store.listConfigs();
-    const values = new Map(configs.map((row) => [row.config_key, row.config_value ?? ""]));
+    const values = withS3LegacyFallbacks(
+      new Map(configs.map((row) => [row.config_key, row.config_value ?? ""])),
+    );
     const data = Object.fromEntries(
       STORAGE_CONFIG_KEYS.map((key) => [key, values.get(key) ?? ""]),
     );

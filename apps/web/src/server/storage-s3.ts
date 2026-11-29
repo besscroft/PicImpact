@@ -9,10 +9,11 @@ export class S3ObjectStorage implements ObjectStorage {
   private readonly client: S3Client;
 
   constructor(private readonly options: S3StorageOptions) {
+    // 对齐 v3：路径式寻址只由配置开关决定，不做端点推导
     this.client = new S3Client({
       endpoint: options.endpoint,
       region: options.region,
-      forcePathStyle: options.forcePathStyle ?? Boolean(options.endpoint),
+      forcePathStyle: options.forcePathStyle ?? false,
       credentials: {
         accessKeyId: options.accessKeyId,
         secretAccessKey: options.secretAccessKey,

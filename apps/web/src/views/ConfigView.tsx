@@ -6,16 +6,10 @@ import {
   DialogContent,
   DialogTitle,
 } from "@ui-sdk/solid/dialog";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/solid/segmented-control";
 import { For, Show, createEffect, createSignal } from "solid-js";
 
 import {
   STORAGE_PROVIDERS,
-  isStorageProvider,
   type StorageProvider,
 } from "../storage-provider";
 import { getJson } from "../api";
@@ -38,11 +32,12 @@ import {
   labelCls,
   metaCls,
   rowAction,
-  segmentedItemCls,
-  segmentedTrackCls,
-  selectCls,
+  SwitchRow,
 } from "../admin/shared";
 import type { Config } from "../types";
+
+/* 各存储驱动的必填字段全集：全部填写 = 已配置，部分填写 = 未完成 */
+type ProviderStatus = "ready" | "partial" | "empty";
 
 export function StorageConfigView(props: {
   configs: Config[];
@@ -53,24 +48,20 @@ export function StorageConfigView(props: {
   const activeTitle = () => (provider() === "s3" ? "S3 存储配置" : "R2 存储配置");
 
   return (
-    <section class="grid gap-5">
-      <SegmentedControl
-        class={segmentedTrackCls}
-        aria-label="存储类型"
-        value={provider()}
-        onValueChange={(next) => {
-          if (isStorageProvider(next)) setProvider(next);
-        }}
-      >
-        <SegmentedControlIndicator />
+    <section class="grid max-w-[900px] gap-5">
+      <div class="grid grid-cols-1 gap-2.5 min-[560px]:grid-cols-2" aria-label="存储类型">
         <For each={STORAGE_PROVIDERS}>
           {(item) => (
-            <SegmentedControlItem class={segmentedItemCls} value={item.value}>
-              {item.label}
-            </SegmentedControlItem>
+            <ProviderCard
+              name={item.label}
+              description={PROVIDER_META[item.value].description}
+              status={providerStatus(props.configs, item.value)}
+              active={provider() === item.value}
+              onSelect={() => setProvider(item.value)}
+            />
           )}
         </For>
-      </SegmentedControl>
+      </div>
       <StorageConfigPanel
         title={activeTitle()}
         fields={activeFields()}
@@ -78,6 +69,61 @@ export function StorageConfigView(props: {
         onSave={props.onSaveStorage}
       />
     </section>
+  );
+}
+
+const PROVIDER_META: Record<StorageProvider, { description: string }> = {
+  s3: { description: "阿里 OSS、AWS S3 及各类兼容 S3 协议的对象存储" },
+  r2: { description: "Cloudflare R2 存储，经 S3 兼容端点接入" },
+};
+
+const STATUS_META: Record<ProviderStatus, { label: string; dotCls: string }> = {
+  ready: { label: "已配置", dotCls: "bg-primary" },
+  partial: { label: "未完成", dotCls: "bg-foreground/30" },
+  empty: { label: "未配置", dotCls: "bg-border" },
+};
+
+function providerStatus(configs: Config[], provider: StorageProvider): ProviderStatus {
+  const fields = provider === "s3" ? S3_STORAGE_FIELDS : R2_STORAGE_FIELDS;
+  const required = fields.filter((field) => field.required);
+  const missing = required.filter((field) => !storageValue(configs, field.key));
+  if (missing.length === 0) return "ready";
+  return missing.length === required.length ? "empty" : "partial";
+}
+
+function storageValue(configs: Config[], key: string) {
+  return configs.find((config) => config.config_key === key)?.config_value ?? "";
+}
+
+/* 存储驱动选择卡片：状态点 + 描述，选中态以实色描边区分 */
+function ProviderCard(props: {
+  name: string;
+  description: string;
+  status: ProviderStatus;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  const status = () => STATUS_META[props.status];
+  return (
+    <button
+      type="button"
+      aria-pressed={props.active ? "true" : "false"}
+      onClick={props.onSelect}
+      class={`grid cursor-pointer gap-1.5 rounded-xl p-4 text-left ring-1 transition-colors ${focusRing} ${
+        props.active
+          ? "bg-muted/40 ring-foreground"
+          : "bg-card ring-foreground/10 hover:ring-foreground/30"
+      }`}
+    >
+      <span class="flex min-w-0 items-center justify-between gap-2">
+        <span class="truncate text-sm font-semibold text-foreground">{props.name}</span>
+        <span class="inline-flex flex-none items-center gap-1.5 text-[0.7rem] text-muted-foreground">
+          <span class={`size-1.5 rounded-full ${status().dotCls}`} aria-hidden="true" />
+          {status().label}
+        </span>
+      </span>
+      <span class="text-xs leading-relaxed text-muted-foreground">{props.description}</span>
+    </button>
   );
 }
 
@@ -344,30 +390,70 @@ type StorageField = {
   key: string;
   label: string;
   hint: string;
+  placeholder?: string;
   secret?: boolean;
-  pathStyle?: boolean;
   toggle?: boolean;
+  required?: boolean;
 };
 
+/* S3 字段与顺序对齐 v3；键名也与 v3 一致，备份导入后无需重填即可生效 */
 const S3_STORAGE_FIELDS: StorageField[] = [
-  { key: "storage.endpoint", label: "Endpoint", hint: "S3 兼容端地址；AWS S3 可留空" },
-  { key: "storage.region", label: "Region", hint: "AWS S3 默认 us-east-1，自定义端点默认 auto" },
-  { key: "storage.bucket", label: "Bucket", hint: "存储桶名称" },
-  { key: "storage.access_key_id", label: "Access Key ID", hint: "访问密钥 ID" },
-  { key: "storage.secret_access_key", label: "Secret Access Key", hint: "访问密钥 Secret", secret: true },
-  { key: "storage.force_path_style", label: "Bucket 寻址方式", hint: "默认沿用现有寻址；可选路径式或虚拟主机式", pathStyle: true },
-  { key: "storage.public_url", label: "Public URL", hint: "自定义域名，可选" },
-  { key: "storage.storage_folder", label: "存储文件夹", hint: "如 picimpact 或 picimpact/images，/ 或空为根路径" },
-  { key: "storage.direct_download", label: "直链下载", hint: "开启后下载原图走对象存储预签名直链，关闭则由服务端代理", toggle: true },
+  { key: "accesskey_id", label: "Access Key ID", hint: "阿里 OSS / AWS S3 的 AccessKey_ID", required: true },
+  {
+    key: "accesskey_secret",
+    label: "Access Key Secret",
+    hint: "阿里 OSS / AWS S3 的 AccessKey_Secret",
+    secret: true,
+    required: true,
+  },
+  { key: "region", label: "Region", hint: "地域，如 oss-cn-hongkong", placeholder: "oss-cn-hongkong" },
+  {
+    key: "endpoint",
+    label: "Endpoint",
+    hint: "地域节点，如 oss-cn-hongkong.aliyuncs.com，AWS S3 可留空",
+    placeholder: "oss-cn-hongkong.aliyuncs.com",
+  },
+  { key: "bucket", label: "Bucket", hint: "存储桶名称，如 picimpact", placeholder: "picimpact", required: true },
+  {
+    key: "storage_folder",
+    label: "存储文件夹",
+    hint: "如 picimpact 或 picimpact/images，填 / 或留空为根路径",
+    placeholder: "picimpact",
+  },
+  {
+    key: "force_path_style",
+    label: "路径式寻址",
+    hint: "开启后以 endpoint/bucket 路径式访问桶，关闭为 bucket.endpoint 虚拟主机式",
+    toggle: true,
+  },
+  {
+    key: "s3_cdn",
+    label: "CDN 模式",
+    hint: "开启后图片地址返回 CDN 域名，需配合 CDN 地址使用",
+    toggle: true,
+  },
+  { key: "s3_cdn_url", label: "CDN 地址", hint: "CDN / 自定义加速域名，如 https://cdn.example.com", placeholder: "https://cdn.example.com" },
+  { key: "s3_direct_download", label: "直链下载", hint: "开启后下载原图走对象存储预签名直链，关闭则由服务端代理", toggle: true },
 ];
 
 const R2_STORAGE_FIELDS: StorageField[] = [
-  { key: "storage.r2.account_id", label: "Account ID", hint: "Cloudflare 账户 ID" },
-  { key: "storage.r2.access_key_id", label: "Access Key ID", hint: "R2 API 访问密钥 ID" },
-  { key: "storage.r2.secret_access_key", label: "Secret Access Key", hint: "R2 API 访问密钥 Secret", secret: true },
-  { key: "storage.r2.bucket", label: "Bucket", hint: "R2 存储桶名称" },
-  { key: "storage.r2.storage_folder", label: "存储文件夹", hint: "如 picimpact 或 picimpact/images，/ 或空为根路径" },
-  { key: "storage.r2.public_url", label: "Public URL", hint: "R2 公共访问域名，可选" },
+  { key: "storage.r2.account_id", label: "Account ID", hint: "Cloudflare 账户 ID", required: true },
+  { key: "storage.r2.access_key_id", label: "Access Key ID", hint: "R2 API 访问密钥 ID", required: true },
+  {
+    key: "storage.r2.secret_access_key",
+    label: "Secret Access Key",
+    hint: "R2 API 访问密钥 Secret",
+    secret: true,
+    required: true,
+  },
+  { key: "storage.r2.bucket", label: "Bucket", hint: "R2 存储桶名称", placeholder: "picimpact", required: true },
+  {
+    key: "storage.r2.storage_folder",
+    label: "存储文件夹",
+    hint: "如 picimpact 或 picimpact/images，/ 或空为根路径",
+    placeholder: "picimpact",
+  },
+  { key: "storage.r2.public_url", label: "Public URL", hint: "R2 公共访问域名，可选", placeholder: "https://img.example.com" },
   { key: "storage.r2.direct_download", label: "直链下载", hint: "开启后下载原图走 R2 预签名直链，关闭则由服务端代理", toggle: true },
 ];
 
@@ -381,13 +467,14 @@ function StorageConfigPanel(props: {
   const [draft, setDraft] = createSignal<Record<string, string>>({});
   const [pending, setPending] = createSignal(false);
 
-  const configValue = (key: string) =>
-    props.configs.find((config) => config.config_key === key)?.config_value ?? "";
+  const configValue = (key: string) => storageValue(props.configs, key);
+  const configuredCount = () => props.fields.filter((field) => configValue(field.key)).length;
 
-  const displayValue = (field: { key: string; secret?: boolean; toggle?: boolean }) => {
+  /* 未填写的字段在概览里显示为「未设置」，开关显示当前语义值 */
+  const displayValue = (field: StorageField) => {
     const value = configValue(field.key);
     if (field.toggle) return value === "true" ? "开启" : "关闭";
-    if (!value) return "—";
+    if (!value) return null;
     if (field.secret) {
       return value.length > 4 ? `${"•".repeat(10)}${value.slice(-4)}` : "••••••";
     }
@@ -412,24 +499,53 @@ function StorageConfigPanel(props: {
 
   return (
     <>
-      <div class={`${cardCls} max-w-[900px]`}>
-        <div class="flex items-center justify-between border-b border-border px-4.5 py-4">
-          <span class="text-sm font-medium text-foreground">{props.title}</span>
-          <button class={`${rowAction} text-[0.78rem]`} type="button" onClick={openDialog}>
+      <div class={cardCls}>
+        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4.5 py-3.5">
+          <div class="grid gap-0.5">
+            <h2 class="m-0 text-sm font-semibold tracking-tight text-foreground">{props.title}</h2>
+            <p class={`m-0 ${metaCls}`}>
+              已填写 {configuredCount()} / {props.fields.length} 项
+            </p>
+          </div>
+          <Button class={btnOutline} type="button" onClick={openDialog}>
             编辑
-          </button>
-        </div>
-        <div class="grid">
-          <For each={props.fields}>
-            {(field) => (
-              <div class="grid grid-cols-[minmax(150px,0.7fr)_minmax(160px,1fr)_minmax(120px,0.7fr)] gap-3.5 border-b border-border px-4.5 py-3.5 last:border-b-0">
-                <strong class="text-sm font-medium text-foreground">{field.key}</strong>
-                <span class="truncate text-sm text-foreground">{displayValue(field)}</span>
-                <small class={metaCls}>{field.hint}</small>
-              </div>
-            )}
-          </For>
-        </div>
+          </Button>
+        </header>
+        <Show
+          when={configuredCount() > 0}
+          fallback={
+            <div class="grid place-items-center gap-1.5 px-4.5 py-12 text-center">
+              <span class="text-sm font-medium text-foreground">尚未配置</span>
+              <span class={metaCls}>点击右上角「编辑」，填写连接信息后即可上传图片。</span>
+            </div>
+          }
+        >
+          <div class="grid">
+            <For each={props.fields}>
+              {(field) => {
+                const value = displayValue(field);
+                return (
+                  <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 gap-y-1 border-b border-border px-4.5 py-3 last:border-b-0 max-[760px]:grid-cols-1">
+                    <div class="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                      <span class="text-sm font-medium text-foreground">{field.label}</span>
+                      <code class="text-[0.7rem] leading-none text-muted-foreground/80">
+                        {field.key}
+                      </code>
+                    </div>
+                    <Show
+                      when={value !== null}
+                      fallback={<span class={`text-right text-sm text-muted-foreground/70 max-[760px]:text-left`}>未设置</span>}
+                    >
+                      <span class="min-w-0 break-all text-right font-mono text-[0.8rem] leading-relaxed text-foreground max-[760px]:text-left">
+                        {value}
+                      </span>
+                    </Show>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        </Show>
       </div>
       <Show when={open()}>
         <Dialog
@@ -439,10 +555,11 @@ function StorageConfigPanel(props: {
           }}
         >
           <DialogBackdrop class={dialogBackdropCls} />
-          <DialogContent aria-label={`编辑${props.title}`}>
+          {/* @container：让 dialogBodyCls 的 @max-[760px] 断点按弹层自身宽度折叠为单列 */}
+          <DialogContent class={`${dialogContentCls} @container`} aria-label={`编辑 ${props.title}`}>
             <form class="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
               <header class={dialogHeadingCls}>
-                <DialogTitle class={dialogTitleCls}>编辑{props.title}</DialogTitle>
+                <DialogTitle class={dialogTitleCls}>编辑 {props.title}</DialogTitle>
                 <DialogClose class={rowAction} aria-label="关闭">
                   关闭
                 </DialogClose>
@@ -450,43 +567,24 @@ function StorageConfigPanel(props: {
               <div class={dialogBodyCls}>
                 <For each={props.fields}>
                   {(field) =>
-                    field.pathStyle ? (
-                      <label class={`${fieldCls} ${labelCls}`}>
-                        {field.label}（{field.key}）
-                        <select
-                          class={selectCls}
-                          value={draft()[field.key] ?? ""}
-                          onChange={(event) =>
-                            setDraft({ ...draft(), [field.key]: event.currentTarget.value })
-                          }
-                        >
-                          <option value="">默认</option>
-                          <option value="true">路径式：endpoint/bucket</option>
-                          <option value="false">虚拟主机式：bucket.endpoint</option>
-                        </select>
-                      </label>
-                    ) : field.toggle ? (
-                      <label class={`${fieldCls} ${labelCls}`}>
-                        {field.label}（{field.key}）
-                        <select
-                          class={selectCls}
-                          value={draft()[field.key] === "true" ? "true" : "false"}
-                          onChange={(event) =>
-                            setDraft({ ...draft(), [field.key]: event.currentTarget.value })
-                          }
-                        >
-                          <option value="false">关闭：服务端代理下载</option>
-                          <option value="true">开启：对象存储直链下载</option>
-                        </select>
-                      </label>
+                    field.toggle ? (
+                      <SwitchRow
+                        label={field.label}
+                        detail={field.hint}
+                        checked={draft()[field.key] === "true"}
+                        onChange={(checked) =>
+                          setDraft({ ...draft(), [field.key]: checked ? "true" : "false" })
+                        }
+                      />
                     ) : (
                       <label class={`${fieldCls} ${labelCls}`}>
-                        {field.label}（{field.key}）
+                        {field.label}
                         <input
                           class={inputCls}
                           type={field.secret ? "password" : "text"}
                           value={draft()[field.key] ?? ""}
-                          placeholder={field.hint}
+                          placeholder={field.placeholder}
+                          title={field.hint}
                           onInput={(event) =>
                             setDraft({ ...draft(), [field.key]: event.currentTarget.value })
                           }

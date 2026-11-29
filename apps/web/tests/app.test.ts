@@ -344,14 +344,16 @@ describe("PicImpact web API", () => {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        accesskey_id: "key",
+        accesskey_secret: "secret",
+        region: "ap-southeast-1",
+        endpoint: "https://s3.example.com",
+        bucket: "picimpact",
+        force_path_style: "true",
+        s3_cdn: "false",
+        s3_direct_download: "true",
+        "storage.r2.bucket": "r2-photos",
         "storage.driver": "s3",
-        "storage.endpoint": "https://s3.example.com",
-        "storage.region": "auto",
-        "storage.bucket": "picimpact",
-        "storage.access_key_id": "key",
-        "storage.secret_access_key": "secret",
-        "storage.force_path_style": "false",
-        "storage.public_url": "",
         "storage.max_upload_bytes": "",
       }),
     });
@@ -360,28 +362,25 @@ describe("PicImpact web API", () => {
     const storageConfig = await app.request("http://localhost/api/storage-config");
     const configBody = await storageConfig.json() as { data: Record<string, string> };
     expect(configBody).toMatchObject({
-      data: { "storage.force_path_style": "false" },
+      data: {
+        bucket: "picimpact",
+        force_path_style: "true",
+        s3_direct_download: "true",
+        "storage.r2.bucket": "r2-photos",
+      },
     });
     expect(configBody.data).not.toHaveProperty(["storage.driver"]);
     expect(configBody.data).not.toHaveProperty(["storage.max_upload_bytes"]);
+    expect(configBody.data).not.toHaveProperty(["storage.endpoint"]);
 
     const list = await app.request("http://localhost/api/config");
     expect(await list.json()).toEqual({
       data: expect.arrayContaining([
         expect.objectContaining({
-          config_key: "storage.bucket",
+          config_key: "bucket",
           config_value: "picimpact",
         }),
       ]),
-    });
-
-    await app.request("/api/storage-config", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ "storage.r2.bucket": "r2-photos" }),
-    });
-    expect(await (await app.request("/api/storage-config")).json()).toMatchObject({
-      data: { "storage.bucket": "picimpact", "storage.r2.bucket": "r2-photos" },
     });
 
     const genericWrite = await app.request("http://localhost/api/config", {
@@ -393,6 +392,105 @@ describe("PicImpact web API", () => {
       }),
     });
     expect(genericWrite.status).toBe(404);
+  });
+
+  it("reads legacy v4 S3 keys as fallbacks for the v3 key names", async () => {
+    const store = new MemoryPicImpactStore();
+    for (const [key, value] of Object.entries({
+      "storage.access_key_id": "legacy-key",
+      "storage.secret_access_key": "legacy-secret",
+      "storage.bucket": "legacy-bucket",
+      "storage.public_url": "https://legacy-cdn.example.com",
+      "storage.direct_download": "true",
+    })) {
+      await store.upsertConfig({ config_key: key, config_value: value });
+    }
+    const app = createApp({ store });
+
+    const configBody = await (await app.request("http://localhost/api/storage-config")).json() as {
+      data: Record<string, string>;
+    };
+    expect(configBody.data).toMatchObject({
+      accesskey_id: "legacy-key",
+      accesskey_secret: "legacy-secret",
+      bucket: "legacy-bucket",
+      s3_cdn: "true",
+      s3_cdn_url: "https://legacy-cdn.example.com",
+      s3_direct_download: "true",
+    });
+  });
+
+  it("resolves S3 storage from a v3 backup import without re-entering credentials", async () => {
+    const store = new MemoryPicImpactStore();
+    let captured: {
+      bucket: string;
+      region: string;
+      forcePathStyle?: boolean;
+      publicUrl?: string;
+    } | null = null;
+    const uploadStorage = new MemoryObjectStorage();
+    const app = createApp({
+      store,
+      storageResolver: createStorageResolver(store, {
+        createS3: (options) => {
+          captured = options;
+          return uploadStorage;
+        },
+      }),
+    });
+    const configRecord = (key: string, value: string) => ({
+      config_key: key,
+      config_value: value,
+      detail: null,
+      createdAt: "2026-11-24T00:00:00.000Z",
+      updatedAt: null,
+    });
+
+    // v3 备份的 configs 原样进入 configs 表，键名与 v4 一致后即可直接生效
+    const response = await app.request("http://localhost/api/backup/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        format: "picimpact-backup",
+        version: 1,
+        exportedAt: "2026-11-24T00:00:00.000Z",
+        source: { orm: "prisma", database: "postgresql" },
+        payload: {
+          configs: [
+            configRecord("accesskey_id", "v3-key"),
+            configRecord("accesskey_secret", "v3-secret"),
+            configRecord("region", "oss-cn-hongkong"),
+            configRecord("endpoint", "oss-cn-hongkong.aliyuncs.com"),
+            configRecord("bucket", "v3-bucket"),
+            configRecord("storage_folder", "picimpact/images"),
+            configRecord("force_path_style", "false"),
+            configRecord("s3_cdn", "true"),
+            configRecord("s3_cdn_url", "https://cdn.example.com"),
+          ],
+          albums: [],
+          images: [],
+          imageAlbumRelations: [],
+        },
+      }),
+    });
+    expect(response.status).toBe(200);
+
+    const form = new FormData();
+    form.set("file", new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" }));
+    form.set("storage", "s3");
+    const upload = await app.request("/api/photos/upload", { method: "POST", body: form });
+    expect(upload.status).toBe(201);
+
+    // 对齐 v3：region 原样使用、寻址开关严格生效，CDN 开启时对象地址走 CDN 域名
+    expect(captured).toMatchObject({
+      bucket: "v3-bucket",
+      region: "oss-cn-hongkong",
+      forcePathStyle: false,
+      publicUrl: "https://cdn.example.com",
+    });
+    const uploadBody = await upload.json() as { object: { key: string } };
+    expect(uploadBody.object.key).toContain("picimpact/images/photos/");
+    expect(await uploadStorage.get(uploadBody.object.key)).not.toBeNull();
   });
 
   it("imports a valid v3 backup through the Hono route", async () => {
