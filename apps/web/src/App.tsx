@@ -53,6 +53,8 @@ function AdminApp() {
   );
   const [uploadSaveApi, setUploadSaveApi] = createSignal<UploadSaveApi | null>(null);
   const [albumFormApi, setAlbumFormApi] = createSignal<{ open: () => void } | null>(null);
+  // 概览「最近上传」点击后要定位的图片：进入图片管理时打开对应详情
+  const [photoFocus, setPhotoFocus] = createSignal<string | null>(null);
 
   async function refresh(options: { silent?: boolean } = {}) {
     // silent：数据静默更新，不触发全页骨架屏（用于开关切换等局部变更后的同步）
@@ -221,7 +223,13 @@ function AdminApp() {
 
           <Show when={!loading()} fallback={<LoadingState />}>
             <Show when={view() === "dashboard"}>
-              <DashboardView dashboard={dashboard()} />
+              <DashboardView
+                dashboard={dashboard()}
+                onOpenPhoto={(id) => {
+                  setPhotoFocus(id);
+                  navigate("photos");
+                }}
+              />
             </Show>
             <Show when={view() === "upload"}>
               <UploadView
@@ -231,7 +239,12 @@ function AdminApp() {
               />
             </Show>
             <Show when={view() === "photos"}>
-              <PhotosView albums={albums()} onChanged={() => refresh({ silent: true })} />
+              <PhotosView
+                albums={albums()}
+                focusPhotoId={photoFocus()}
+                onFocusHandled={() => setPhotoFocus(null)}
+                onChanged={() => refresh({ silent: true })}
+              />
             </Show>
             <Show when={view() === "albums"}>
               <AlbumsView

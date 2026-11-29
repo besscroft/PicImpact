@@ -357,6 +357,7 @@ export function createApp(options: {
       lens: query.lens,
       page: query.page ? Number(query.page) : undefined,
       pageSize: query.pageSize ? Number(query.pageSize) : undefined,
+      focus: query.focus,
     });
     return c.json({
       data: page.data,

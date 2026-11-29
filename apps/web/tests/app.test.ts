@@ -213,6 +213,34 @@ describe("PicImpact web API", () => {
     });
   });
 
+  it("locates the page containing the focused image for admin list", async () => {
+    const store = new MemoryPicImpactStore();
+    // 9 张图、默认每页 8 张：p01 最旧，位于第 2 页
+    for (let index = 1; index <= 9; index += 1) {
+      const id = `p${String(index).padStart(2, "0")}`;
+      await store.upsertImage({
+        id,
+        url: `https://cdn.example.test/${id}.jpg`,
+        width: 100,
+        height: 100,
+        createdAt: new Date(Date.UTC(2026, 0, index)).toISOString(),
+      });
+    }
+    const app = createApp({ store });
+
+    const focused = await app.request("http://localhost/api/photos?focus=p01");
+    expect(await focused.json()).toMatchObject({
+      page: 2,
+      pages: 2,
+      total: 9,
+      data: [expect.objectContaining({ id: "p01" })],
+    });
+
+    // focus 未命中（已删除的图片）时回落到请求页
+    const missing = await app.request("http://localhost/api/photos?page=2&focus=deleted");
+    expect(await missing.json()).toMatchObject({ page: 2, total: 9 });
+  });
+
   it("manages albums: create, toggle show, update with route rename, delete", async () => {
     const store = new MemoryPicImpactStore();
     await store.upsertImage({

@@ -4,7 +4,7 @@ import { EmptyState, LoadingState, cardCls, metaCls } from "../admin/shared";
 import { BlurhashImage } from "../components/BlurhashImage";
 import type { Dashboard } from "../types";
 
-export function DashboardView(props: { dashboard: Dashboard | null }) {
+export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto: (id: string) => void }) {
   return (
     <Show when={props.dashboard} fallback={<LoadingState />}>
       {(dashboard) => (
@@ -26,9 +26,11 @@ export function DashboardView(props: { dashboard: Dashboard | null }) {
                 <div class="grid grid-cols-3 gap-2.5 max-[760px]:grid-cols-2">
                   <For each={dashboard().recentUploads}>
                     {(photo) => (
-                      <a
-                        class="group grid gap-2 text-[0.8rem] text-foreground no-underline"
-                        href={`/preview/${encodeURIComponent(photo.id)}`}
+                      <button
+                        type="button"
+                        class="group grid cursor-pointer gap-2 border-0 bg-transparent p-0 text-left text-[0.8rem] text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        aria-label={`在图片管理中查看 ${photo.title || photo.image_name || "未命名照片"}`}
+                        onClick={() => props.onOpenPhoto(photo.id)}
                       >
                         <Show
                           when={photo.preview_url ?? photo.url}
@@ -46,8 +48,8 @@ export function DashboardView(props: { dashboard: Dashboard | null }) {
                             loading="lazy"
                           />
                         </Show>
-                        <span>{photo.title || photo.image_name || "未命名照片"}</span>
-                      </a>
+                        <span class="truncate">{photo.title || photo.image_name || "未命名照片"}</span>
+                      </button>
                     )}
                   </For>
                 </div>

@@ -44,6 +44,8 @@ export type AdminImageQuery = {
   lens?: string;
   page?: number;
   pageSize?: number;
+  /** 定位指定图片所在页：仪表盘「最近上传」跳转图片管理时用，返回页必含该图 */
+  focus?: string;
 };
 
 export type AdminImageRecord = BackupImageRecord & {
@@ -266,7 +268,8 @@ function normalizeAdminQuery(query?: AdminImageQuery) {
   const show = typeof query?.show === "number" ? query.show : -1;
   const camera = query?.camera?.trim() ?? "";
   const lens = query?.lens?.trim() ?? "";
-  return { page, pageSize, album, show, camera, lens };
+  const focus = query?.focus?.trim() ?? "";
+  return { page, pageSize, album, show, camera, lens, focus };
 }
 
 export function createAdminImagePage(
@@ -275,7 +278,7 @@ export function createAdminImagePage(
   relations: BackupImageAlbumRelationRecord[],
   query?: AdminImageQuery,
 ): AdminImagePage {
-  const { page, pageSize, album, show, camera, lens } = normalizeAdminQuery(query);
+  const { page, pageSize, album, show, camera, lens, focus } = normalizeAdminQuery(query);
   const albumMap = new Map(albums.map((item) => [item.album_value, item]));
   const relationMap = new Map<string, string[]>();
   for (const relation of relations) {
@@ -312,10 +315,13 @@ export function createAdminImagePage(
 
   const total = filtered.length;
   const pages = total === 0 ? 0 : Math.ceil(total / pageSize);
-  const start = (page - 1) * pageSize;
+  // focus 命中时返回该图所在页（忽略请求页码）；未命中保持请求页，由调用方回落
+  const focusIndex = focus ? filtered.findIndex((image) => image.id === focus) : -1;
+  const resolvedPage = focusIndex >= 0 ? Math.floor(focusIndex / pageSize) + 1 : page;
+  const start = (resolvedPage - 1) * pageSize;
   return {
     data: filtered.slice(start, start + pageSize),
-    page,
+    page: resolvedPage,
     pageSize,
     total,
     pages,

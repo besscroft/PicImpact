@@ -47,7 +47,13 @@ import type { AdminPhotoPage, Album, Photo } from "../types";
 /* 卡片操作统一为图标按钮，参考 v3 的简约样式 */
 const iconActionCls = `inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
 
-export function PhotosView(props: { albums: Album[]; onChanged: () => Promise<void> }) {
+export function PhotosView(props: {
+  albums: Album[];
+  /** 概览「最近上传」跳转过来时要定位并打开详情的图片 id（仅挂载时消费一次） */
+  focusPhotoId?: string | null;
+  onFocusHandled?: () => void;
+  onChanged: () => Promise<void>;
+}) {
   const [album, setAlbum] = createSignal("");
   const [showStatus, setShowStatus] = createSignal("");
   const [camera, setCamera] = createSignal("");
@@ -66,6 +72,11 @@ export function PhotosView(props: { albums: Album[]; onChanged: () => Promise<vo
   const [batchOpen, setBatchOpen] = createSignal(false);
   const [batchIds, setBatchIds] = createSignal<string[]>([]);
   const [batchDeleting, setBatchDeleting] = createSignal(false);
+
+  // focus 只在首次加载时生效，消费后清除，避免翻页/刷新被拉回定位页
+  let pendingFocus = props.focusPhotoId ?? "";
+  let scrollFocusPending = false;
+  let listGrid: HTMLDivElement | undefined;
 
   const reload = () => setVersion((value) => value + 1);
 
@@ -102,6 +113,7 @@ export function PhotosView(props: { albums: Album[]; onChanged: () => Promise<vo
   ) {
     setListLoading(true);
     setListError(null);
+    let keepLoading = false;
     try {
       const params = new URLSearchParams();
       if (albumValue) params.set("album", albumValue);
@@ -110,17 +122,40 @@ export function PhotosView(props: { albums: Album[]; onChanged: () => Promise<vo
       if (lensValue) params.set("lens", lensValue);
       params.set("page", String(pageValue));
       params.set("pageSize", String(PHOTO_PAGE_SIZE));
+      if (pendingFocus) params.set("focus", pendingFocus);
       const response = await getJson<AdminPhotoPage>(`/api/photos?${params.toString()}`);
+      // 消费 focus：详情栏打开目标图片；服务端可能归位到更后的页码，同步分页器后按正确页重取
+      const focusId = pendingFocus;
+      pendingFocus = "";
+      if (focusId) {
+        props.onFocusHandled?.();
+        const focused = response.data.find((item) => item.id === focusId) ?? null;
+        if (focused) {
+          setViewing(focused);
+          scrollFocusPending = true;
+          if (response.page !== pageValue) {
+            setPage(response.page);
+            keepLoading = true;
+            return;
+          }
+        }
+      }
       setPageData(response);
       // 详情栏跟随最新数据：照片被删除或不在当前筛选结果时自动收起
       const current = viewing();
       if (current) {
         setViewing(response.data.find((item) => item.id === current.id) ?? null);
       }
+      // 定位跳转后把目标卡片滚进可视区（已在视口内则不动）
+      if ((focusId || scrollFocusPending) && listGrid) {
+        scrollFocusPending = false;
+        listGrid.querySelector("[data-current]")?.scrollIntoView({ block: "nearest" });
+      }
     } catch (cause) {
       setListError(cause instanceof Error ? cause.message : "加载失败");
     } finally {
-      setListLoading(false);
+      // focus 归位页码时会触发第二次加载，loading 由下一次调用关闭
+      if (!keepLoading) setListLoading(false);
     }
   }
 
@@ -285,7 +320,10 @@ export function PhotosView(props: { albums: Album[]; onChanged: () => Promise<vo
         >
           <div class="flex gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1">
             <div class="min-w-0 flex-1 min-[1010px]:flex min-[1010px]:min-h-0 min-[1010px]:flex-col">
-              <div class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-y-auto">
+              <div
+                ref={listGrid}
+                class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-y-auto"
+              >
                 <For each={pageData()?.data ?? []}>
                   {(photo) => (
                     <article
