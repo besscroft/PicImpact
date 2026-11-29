@@ -1,4 +1,5 @@
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
+import type { JSX } from "@solidjs/web";
 import { For, Show, createSignal } from "solid-js";
 
 export const PHOTO_PAGE_SIZE = 8;
@@ -44,6 +45,8 @@ export const dialogBackdropCls =
 /* ui-sdk 组件层以 inset:0 + margin:auto 居中弹层；这里不能再写 top/left/translate，
    否则弹层过高时 auto margin 被算成负值，会把弹层顶出视口上沿 */
 export const dialogContentCls = `fixed z-50 flex max-h-[min(88dvh,820px)] w-[min(860px,100%)] flex-col overflow-hidden ${cardCls} p-0`;
+/* 窄弹层：单字段/二维码类表单用，避免 860px 宽弹窗装一个输入框 */
+export const dialogContentNarrowCls = `fixed z-50 flex max-h-[min(88dvh,820px)] w-[min(440px,100%)] flex-col overflow-hidden ${cardCls} p-0`;
 export const dialogFooterCls =
   "flex flex-none justify-end gap-2.5 border-t border-border bg-muted/50 px-5 py-3.5";
 export const dialogBodyCls =
@@ -304,6 +307,52 @@ export function SwitchRow(props: {
       >
         <SwitchThumb class={switchThumbCls} />
       </Switch>
+    </div>
+  );
+}
+
+/* 设置行：图标 + 标题/徽标/描述 在左，操作在右；移动端操作按钮换行到文字下方 */
+export function SettingRow(props: {
+  icon: JSX.Element;
+  title: string;
+  description: string;
+  badge?: { label: string; tone?: "primary" | "neutral" };
+  action?: JSX.Element;
+}) {
+  return (
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 max-[760px]:grid-cols-1 max-[760px]:gap-2.5">
+      <div class="flex min-w-0 items-center gap-3">
+        <span
+          class="grid size-8 flex-none place-items-center rounded-lg bg-muted text-foreground"
+          aria-hidden="true"
+        >
+          {props.icon}
+        </span>
+        <span class="grid min-w-0 gap-0.5">
+          <span class="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+            {props.title}
+            <Show when={props.badge}>
+              {(badge) => (
+                <span
+                  class={
+                    badge().tone === "primary"
+                      ? `${badgeCls} bg-primary/10 text-primary`
+                      : badgeSecondary
+                  }
+                >
+                  {badge().label}
+                </span>
+              )}
+            </Show>
+          </span>
+          <span class={`m-0 ${metaCls}`}>{props.description}</span>
+        </span>
+      </div>
+      <Show when={props.action}>
+        <div class="flex flex-none items-center gap-2 max-[760px]:justify-self-start">
+          {props.action}
+        </div>
+      </Show>
     </div>
   );
 }

@@ -129,7 +129,7 @@ function ProviderCard(props: {
 
 export function ConfigView() {
   return (
-    <section class="grid gap-5">
+    <section class="grid max-w-[900px] gap-5">
       <SiteConfigPanel />
       <BackupPanel />
     </section>
@@ -144,17 +144,32 @@ type SiteConfigDraft = {
   umamiAnalytics: string;
 };
 
-const SITE_CONFIG_FIELDS: Array<{
-  key: keyof SiteConfigDraft;
+/* 站点配置字段按「基本 / 统计」分组展示；wide = 在两列网格里独占整行 */
+const SITE_CONFIG_GROUPS: Array<{
   label: string;
-  hint: string;
-  placeholder: string;
+  fields: Array<{
+    key: keyof SiteConfigDraft;
+    label: string;
+    hint: string;
+    placeholder: string;
+    wide?: boolean;
+  }>;
 }> = [
-  { key: "title", label: "网站标题", hint: "浏览器标签页与公开端展示的标题", placeholder: "PicImpact" },
-  { key: "faviconUrl", label: "Favicon 地址", hint: "图片 URL，留空使用内置图标", placeholder: "https://example.com/favicon.ico" },
-  { key: "author", label: "网站归属者", hint: "展示在页面元信息中，可选", placeholder: "" },
-  { key: "umamiHost", label: "Umami 脚本地址", hint: "script.js 的完整 URL，留空不启用统计", placeholder: "https://cloud.umami.is/script.js" },
-  { key: "umamiAnalytics", label: "Umami Website ID", hint: "Umami 站点 ID，与脚本地址配合使用", placeholder: "" },
+  {
+    label: "基本",
+    fields: [
+      { key: "title", label: "网站标题", hint: "浏览器标签页与公开端展示的标题", placeholder: "PicImpact" },
+      { key: "author", label: "网站归属者", hint: "展示在页面元信息中，可选", placeholder: "" },
+      { key: "faviconUrl", label: "Favicon 地址", hint: "图片 URL，留空使用内置图标", placeholder: "https://example.com/favicon.ico", wide: true },
+    ],
+  },
+  {
+    label: "统计",
+    fields: [
+      { key: "umamiHost", label: "Umami 脚本地址", hint: "script.js 的完整 URL，留空不启用统计", placeholder: "https://cloud.umami.is/script.js", wide: true },
+      { key: "umamiAnalytics", label: "Umami Website ID", hint: "Umami 站点 ID，与脚本地址配合使用", placeholder: "" },
+    ],
+  },
 ];
 
 function SiteConfigPanel() {
@@ -219,7 +234,7 @@ function SiteConfigPanel() {
   }
 
   return (
-    <section class={`${cardCls} max-w-[900px] p-5`}>
+    <section class={`${cardCls} p-5`}>
       <div class="mb-3 grid gap-1">
         <h2 class="m-0 text-lg font-semibold tracking-tight text-foreground">站点信息</h2>
         <p class={`m-0 ${metaCls}`}>
@@ -227,22 +242,35 @@ function SiteConfigPanel() {
         </p>
       </div>
       <Show when={!loading()} fallback={<LoadingState />}>
-        <form class="grid max-w-[640px] gap-3.5" onSubmit={submit}>
-          <For each={SITE_CONFIG_FIELDS}>
-            {(field) => (
-              <label class={`${fieldCls} ${labelCls}`}>
-                {field.label}
-                <input
-                  class={inputCls}
-                  type={field.key === "faviconUrl" || field.key === "umamiHost" ? "url" : "text"}
-                  value={draft()[field.key]}
-                  placeholder={field.placeholder}
-                  onInput={(event) =>
-                    setDraft({ ...draft(), [field.key]: event.currentTarget.value })
-                  }
-                />
-                <span class={metaCls}>{field.hint}</span>
-              </label>
+        <form class="grid gap-4" onSubmit={submit}>
+          <For each={SITE_CONFIG_GROUPS}>
+            {(group) => (
+              <div class="grid gap-2.5">
+                <span class="text-xs font-medium text-muted-foreground">{group.label}</span>
+                <div class="grid gap-3.5 min-[560px]:grid-cols-2">
+                  <For each={group.fields}>
+                    {(field) => (
+                      <label
+                        class={`${fieldCls} ${labelCls} ${
+                          field.wide ? "min-[560px]:col-span-2" : ""
+                        }`}
+                      >
+                        {field.label}
+                        <input
+                          class={inputCls}
+                          type={field.key === "faviconUrl" || field.key === "umamiHost" ? "url" : "text"}
+                          value={draft()[field.key]}
+                          placeholder={field.placeholder}
+                          onInput={(event) =>
+                            setDraft({ ...draft(), [field.key]: event.currentTarget.value })
+                          }
+                        />
+                        <span class={metaCls}>{field.hint}</span>
+                      </label>
+                    )}
+                  </For>
+                </div>
+              </div>
             )}
           </For>
           <Show when={message()}>
@@ -275,12 +303,14 @@ type ImportPreview = {
 function BackupPanel() {
   const [importPreview, setImportPreview] = createSignal<ImportPreview | null>(null);
   const [importPayload, setImportPayload] = createSignal<unknown>(null);
+  const [fileName, setFileName] = createSignal<string | null>(null);
   const [message, setMessage] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
 
   async function previewBackup(file: File) {
     setError(null);
     setMessage(null);
+    setFileName(file.name);
     const payload = JSON.parse(await file.text()) as unknown;
     const response = await fetch("/api/backup/import/preview", {
       method: "POST",
@@ -317,11 +347,12 @@ function BackupPanel() {
     }
     setImportPayload(null);
     setImportPreview(null);
+    setFileName(null);
     setMessage("备份已导入");
   }
 
   return (
-    <section class={`${cardCls} grid grid-cols-[1fr_auto] gap-5 p-5.5 max-[760px]:grid-cols-1`}>
+    <section class={`${cardCls} grid grid-cols-[1fr_auto] gap-5 p-5 max-[760px]:grid-cols-1`}>
       <div>
         <div class={`mb-1.5 ${metaCls}`}>V3 BACKUP BRIDGE</div>
         <h2 class="m-0 mb-1.5 text-lg font-semibold tracking-tight text-foreground">迁移旧数据</h2>
@@ -329,38 +360,43 @@ function BackupPanel() {
           支持 `picimpact-backup` v1，导入前先预览数量与校验告警。
         </p>
       </div>
-      <div class="flex items-end gap-2.5 max-[760px]:items-center max-[760px]:justify-start">
-        <label
-          class={`inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-border bg-background px-3.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted ${focusRing}`}
-        >
-          选择 JSON
-          <input
-            type="file"
-            class="sr-only"
-            accept="application/json,.json"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              if (file) void previewBackup(file);
-            }}
-          />
-        </label>
-        <Button class={btnOutline} disabled={!importPayload()} onClick={() => importBackup()}>
-          确认导入
-        </Button>
+      <div class="grid gap-1.5 justify-items-end max-[760px]:justify-items-start">
+        <div class="flex items-end gap-2.5 max-[760px]:items-center">
+          <label
+            class={`inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-border bg-background px-3.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted ${focusRing}`}
+          >
+            选择 JSON
+            <input
+              type="file"
+              class="sr-only"
+              accept="application/json,.json"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) void previewBackup(file);
+              }}
+            />
+          </label>
+          <Button class={btnOutline} disabled={!importPayload()} onClick={() => importBackup()}>
+            确认导入
+          </Button>
+        </div>
+        <Show when={fileName()}>
+          <span class={`max-w-full truncate ${metaCls}`}>{fileName()}</span>
+        </Show>
       </div>
       <Show when={message()}>
-        <span class="text-sm text-foreground" role="status">
+        <span class="col-span-2 max-[760px]:col-span-1 text-sm text-foreground" role="status">
           {message()}
         </span>
       </Show>
       <Show when={error()}>
-        <span class="text-sm text-destructive" role="alert">
+        <div class={`${errorBanner} col-span-2 max-[760px]:col-span-1`} role="alert">
           {error()}
-        </span>
+        </div>
       </Show>
       <Show when={importPreview()}>
         {(preview) => (
-          <div class="grid grid-cols-4 gap-2.5 border-t border-border pt-4 max-[760px]:grid-cols-2">
+          <div class="col-span-2 max-[760px]:col-span-1 grid grid-cols-4 gap-2.5 border-t border-border pt-4 max-[760px]:grid-cols-2">
             <PreviewMetric label="Photos" value={preview().counts.images ?? 0} />
             <PreviewMetric label="Albums" value={preview().counts.albums ?? 0} />
             <PreviewMetric label="Config" value={preview().counts.configs ?? 0} />

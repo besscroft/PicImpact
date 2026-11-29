@@ -17,11 +17,12 @@ import {
 import { For, Show, createSignal } from "solid-js";
 
 import {
+  SettingRow,
   btnOutline,
   btnPrimary,
   cardCls,
   dialogBackdropCls,
-  dialogContentCls,
+  dialogContentNarrowCls,
   dialogFooterCls,
   dialogHeadingCls,
   dialogTitleCls,
@@ -34,7 +35,7 @@ import {
 } from "../../admin/shared";
 import { type PasskeyInfo, passkey } from "../../auth-client";
 
-/** Passkey 管理卡片：列表、注册新 Passkey、删除。 */
+/** Passkey 设置行：状态与注册入口，下方为已注册列表；删除走确认弹窗。 */
 export function PasskeyCard() {
   const [items, setItems] = createSignal<PasskeyInfo[]>([]);
   const [loaded, setLoaded] = createSignal(false);
@@ -60,37 +61,40 @@ export function PasskeyCard() {
     await refresh();
   }
 
+  const description = () =>
+    loaded() && items().length > 0
+      ? `已注册 ${items().length} 个 · 使用指纹、面部识别或设备锁屏密码登录。`
+      : "使用指纹、面部识别或设备锁屏密码登录，无需输入密码。";
+
   return (
     <>
-      <section class={`${cardCls} max-w-[900px] p-5`}>
-        <div class="mb-3 grid gap-1">
-          <div class="flex items-center justify-between gap-3">
-            <h2 class="m-0 text-lg font-semibold tracking-tight text-foreground">Passkey</h2>
+      <div class="grid gap-3.5 pt-3.5">
+        <SettingRow
+          icon={<KeyIcon />}
+          title="Passkey"
+          description={description()}
+          action={
             <Button class={btnPrimary} type="button" onClick={() => setRegisterOpen(true)}>
               注册新 Passkey
             </Button>
-          </div>
-          <p class={`m-0 ${metaCls}`}>
-            使用指纹、面部识别或设备锁屏密码登录，无需输入密码。
-          </p>
-        </div>
+          }
+        />
         <Show when={error()}>
-          <div class={`${errorBanner} mb-3`} role="alert">
+          <div class={errorBanner} role="alert">
             {error()}
           </div>
         </Show>
         <Show when={loaded() && items().length === 0}>
-          <div class="rounded-xl border border-dashed border-input px-5 py-8 text-center">
-            <h3 class="mb-1.5 text-sm font-medium text-foreground">还没有注册 Passkey</h3>
-            <p class="m-0 text-sm text-muted-foreground">注册后即可在登录页使用 Passkey 快速登录。</p>
-          </div>
+          <p class="m-0 text-sm text-muted-foreground">
+            还没有注册 Passkey，注册后即可在登录页使用 Passkey 快速登录。
+          </p>
         </Show>
         <Show when={items().length > 0}>
           <div class="grid">
             <For each={items()}>
               {(item) => (
-                <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 border-b border-border px-1 py-3 last:border-b-0">
-                  <span class="grid size-8 place-items-center rounded-lg bg-muted text-foreground" aria-hidden="true">
+                <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-3 last:border-b-0 max-[560px]:gap-2.5">
+                  <span class="grid size-8 flex-none place-items-center rounded-lg bg-muted text-foreground" aria-hidden="true">
                     <svg
                       class="size-4"
                       viewBox="0 0 24 24"
@@ -138,7 +142,7 @@ export function PasskeyCard() {
             </For>
           </div>
         </Show>
-      </section>
+      </div>
       <Show when={registerOpen()}>
         <RegisterPasskeyDialog
           onClose={() => setRegisterOpen(false)}
@@ -184,6 +188,24 @@ export function PasskeyCard() {
   );
 }
 
+function KeyIcon() {
+  return (
+    <svg
+      class="size-4"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 2a7 7 0 0 0-4 12.7c.6.4 1 1.1 1 1.8V18a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1.5c0-.7.4-1.4 1-1.8A7 7 0 0 0 12 2" />
+      <path d="M9 22h6" />
+    </svg>
+  );
+}
+
 function RegisterPasskeyDialog(props: { onClose: () => void; onRegistered: () => void }) {
   const [name, setName] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
@@ -205,7 +227,7 @@ function RegisterPasskeyDialog(props: { onClose: () => void; onRegistered: () =>
   return (
     <Dialog defaultOpen onOpenChange={(next) => !next && props.onClose()}>
       <DialogBackdrop class={dialogBackdropCls} />
-      <DialogContent class={dialogContentCls} aria-labelledby="passkey-register-title">
+      <DialogContent class={dialogContentNarrowCls} aria-labelledby="passkey-register-title">
         <form class="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
           <header class={dialogHeadingCls}>
             <DialogTitle id="passkey-register-title" class={dialogTitleCls}>

@@ -10,13 +10,11 @@ import { renderSVG } from "uqr";
 import { For, Show, createSignal } from "solid-js";
 
 import {
-  badgeCls,
-  badgeSecondary,
+  SettingRow,
   btnOutline,
   btnPrimary,
-  cardCls,
   dialogBackdropCls,
-  dialogContentCls,
+  dialogContentNarrowCls,
   dialogFooterCls,
   dialogHeadingCls,
   dialogTitleCls,
@@ -25,18 +23,13 @@ import {
   focusRing,
   inputCls,
   labelCls,
-  metaCls,
   rowAction,
 } from "../../admin/shared";
 import { twoFactor } from "../../auth-client";
 
 const btnDangerOutline = `inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-50 border border-destructive/40 bg-transparent text-destructive hover:bg-destructive/10 ${focusRing}`;
 
-/**
- * 双因素验证（TOTP）卡片：
- * 未开启 → 输入密码生成二维码，验证码校验后开启并展示一次性备份码；
- * 已开启 → 输入密码关闭。
- */
+/* 双因素验证设置行：标题 + 状态徽标 + 开关操作；流程弹窗见下方 */
 export function TwoFactorCard(props: {
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
@@ -57,28 +50,25 @@ export function TwoFactorCard(props: {
 
   return (
     <>
-      <section class={`${cardCls} max-w-[900px] p-5`}>
-        <div class="mb-3 grid gap-1">
-          <div class="flex items-center gap-2.5">
-            <h2 class="m-0 text-lg font-semibold tracking-tight text-foreground">双因素验证</h2>
-            <span
-              class={props.enabled ? `${badgeCls} bg-primary/10 text-primary` : badgeSecondary}
+      <div class="border-b border-border py-3.5">
+        <SettingRow
+          icon={<ShieldIcon />}
+          title="双因素验证"
+          badge={
+            props.enabled ? { label: "已开启", tone: "primary" } : { label: "未开启", tone: "neutral" }
+          }
+          description="使用验证器 App（如 Google Authenticator、1Password）生成一次性验证码，登录时需要额外输入。"
+          action={
+            <Button
+              class={props.enabled ? btnDangerOutline : btnPrimary}
+              type="button"
+              onClick={() => setFlow(props.enabled ? "disable" : "enable")}
             >
-              {props.enabled ? "已开启" : "未开启"}
-            </span>
-          </div>
-          <p class={`m-0 ${metaCls}`}>
-            使用验证器 App（如 Google Authenticator、1Password）生成一次性验证码，登录时需要额外输入。
-          </p>
-        </div>
-        <Button
-          class={props.enabled ? btnDangerOutline : btnPrimary}
-          type="button"
-          onClick={() => setFlow(props.enabled ? "disable" : "enable")}
-        >
-          {props.enabled ? "关闭双因素验证" : "开启双因素验证"}
-        </Button>
-      </section>
+              {props.enabled ? "关闭双因素验证" : "开启双因素验证"}
+            </Button>
+          }
+        />
+      </div>
       <Show when={flow() === "enable"}>
         <EnableFlow onClose={() => setFlow("idle")} onEnabled={handleEnabled} />
       </Show>
@@ -92,6 +82,23 @@ export function TwoFactorCard(props: {
         />
       </Show>
     </>
+  );
+}
+
+function ShieldIcon() {
+  return (
+    <svg
+      class="size-4"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+    </svg>
   );
 }
 
@@ -134,7 +141,7 @@ function EnableFlow(props: { onClose: () => void; onEnabled: (backupCodes: strin
   return (
     <Dialog defaultOpen onOpenChange={(next) => !next && props.onClose()}>
       <DialogBackdrop class={dialogBackdropCls} />
-      <DialogContent class={dialogContentCls} aria-labelledby="twofactor-enable-title">
+      <DialogContent class={dialogContentNarrowCls} aria-labelledby="twofactor-enable-title">
         <header class={dialogHeadingCls}>
           <DialogTitle id="twofactor-enable-title" class={dialogTitleCls}>
             开启双因素验证
@@ -255,7 +262,7 @@ function DisableFlow(props: { onClose: () => void; onDisabled: () => void }) {
   return (
     <Dialog defaultOpen onOpenChange={(next) => !next && props.onClose()}>
       <DialogBackdrop class={dialogBackdropCls} />
-      <DialogContent class={dialogContentCls} aria-labelledby="twofactor-disable-title">
+      <DialogContent class={dialogContentNarrowCls} aria-labelledby="twofactor-disable-title">
         <form class="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
           <header class={dialogHeadingCls}>
             <DialogTitle id="twofactor-disable-title" class={dialogTitleCls}>
@@ -301,7 +308,7 @@ function BackupCodesDialog(props: { codes: string[]; onClose: () => void }) {
   return (
     <Dialog defaultOpen onOpenChange={(next) => !next && props.onClose()}>
       <DialogBackdrop class={dialogBackdropCls} />
-      <DialogContent class={dialogContentCls} aria-labelledby="twofactor-backup-title">
+      <DialogContent class={dialogContentNarrowCls} aria-labelledby="twofactor-backup-title">
         <header class={dialogHeadingCls}>
           <DialogTitle id="twofactor-backup-title" class={dialogTitleCls}>
             双因素验证已开启
