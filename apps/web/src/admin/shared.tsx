@@ -2,7 +2,8 @@ import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
 import type { JSX } from "@solidjs/web";
 import { For, Show, createSignal } from "solid-js";
 
-export const PHOTO_PAGE_SIZE = 8;
+// 图片管理无限滚动每批拉取的数量
+export const PHOTO_PAGE_SIZE = 24;
 
 /* ===== Nova（shadcn preset bcivVKXQ）共享样式常量 ===== */
 

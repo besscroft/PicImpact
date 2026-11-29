@@ -6,7 +6,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@ui-sdk/solid/dialog";
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { animate } from "motion";
 
@@ -37,7 +37,6 @@ import {
   labelCls,
   metaCls,
   rowAction,
-  selectAutoCls,
   selectCls,
 } from "../admin/shared";
 import { getJson } from "../api";
@@ -58,9 +57,12 @@ export function PhotosView(props: {
   const [showStatus, setShowStatus] = createSignal("");
   const [camera, setCamera] = createSignal("");
   const [lens, setLens] = createSignal("");
-  const [page, setPage] = createSignal(1);
-  const [pageData, setPageData] = createSignal<AdminPhotoPage | null>(null);
+  const [photos, setPhotos] = createSignal<Photo[]>([]);
+  const [total, setTotal] = createSignal(0);
+  const [loadedPages, setLoadedPages] = createSignal(0);
+  const [hasMore, setHasMore] = createSignal(false);
   const [listLoading, setListLoading] = createSignal(true);
+  const [loadingMore, setLoadingMore] = createSignal(false);
   const [listError, setListError] = createSignal<string | null>(null);
   const [cameras, setCameras] = createSignal<string[]>([]);
   const [lenses, setLenses] = createSignal<string[]>([]);
@@ -73,17 +75,19 @@ export function PhotosView(props: {
   const [batchIds, setBatchIds] = createSignal<string[]>([]);
   const [batchDeleting, setBatchDeleting] = createSignal(false);
 
-  // focus 只在首次加载时生效，消费后清除，避免翻页/刷新被拉回定位页
+  // focus 只在首次加载时生效，消费后清除，避免刷新被拉回定位页
   let pendingFocus = props.focusPhotoId ?? "";
   let scrollFocusPending = false;
   let listGrid: HTMLDivElement | undefined;
+  // 筛选/刷新重置列表并递增代号；旧代号的响应一律丢弃，避免写入错代数据
+  let generation = 0;
 
   const reload = () => setVersion((value) => value + 1);
 
   createEffect(
-    () => [album(), showStatus(), camera(), lens(), page(), version()],
-    ([nextAlbum, nextShow, nextCamera, nextLens, nextPage]) => {
-      void loadPage(nextAlbum, nextShow, nextCamera, nextLens, nextPage);
+    () => [album(), showStatus(), camera(), lens(), version()],
+    () => {
+      void resetAndLoad();
     },
   );
 
@@ -104,58 +108,127 @@ export function PhotosView(props: {
     },
   );
 
-  async function loadPage(
-    albumValue: string,
-    showValue: string,
-    cameraValue: string,
-    lensValue: string,
-    pageValue: number,
-  ) {
+  // 无限滚动触点：进入视口（含 600px 预载余量）时追加下一页
+  let sentinel: HTMLDivElement | undefined;
+  let moreObserver: IntersectionObserver | undefined;
+
+  const observeSentinel = (el: HTMLDivElement) => {
+    sentinel = el;
+    moreObserver?.disconnect();
+    moreObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+      },
+      { rootMargin: "600px 0px" },
+    );
+    moreObserver.observe(el);
+  };
+
+  onCleanup(() => moreObserver?.disconnect());
+
+  function buildParams(pageValue: number) {
+    const params = new URLSearchParams();
+    if (album()) params.set("album", album());
+    if (showStatus()) params.set("show", showStatus());
+    if (camera()) params.set("camera", camera());
+    if (lens()) params.set("lens", lens());
+    params.set("page", String(pageValue));
+    params.set("pageSize", String(PHOTO_PAGE_SIZE));
+    return params.toString();
+  }
+
+  // 应用一页结果：替换或追加列表，并同步分页状态与详情栏
+  function applyPage(list: Photo[], pageValue: number, pagesValue: number, totalValue: number) {
+    setPhotos(list);
+    setTotal(totalValue);
+    setLoadedPages(pageValue);
+    setHasMore(pageValue < pagesValue);
+    const current = viewing();
+    if (current) {
+      setViewing(list.find((item) => item.id === current.id) ?? null);
+    }
+  }
+
+  // 筛选/刷新：从第 1 页拉起整个列表
+  async function resetAndLoad() {
+    const gen = generation + 1;
+    generation = gen;
     setListLoading(true);
     setListError(null);
-    let keepLoading = false;
     try {
-      const params = new URLSearchParams();
-      if (albumValue) params.set("album", albumValue);
-      if (showValue) params.set("show", showValue);
-      if (cameraValue) params.set("camera", cameraValue);
-      if (lensValue) params.set("lens", lensValue);
-      params.set("page", String(pageValue));
-      params.set("pageSize", String(PHOTO_PAGE_SIZE));
+      const params = new URLSearchParams(buildParams(1));
       if (pendingFocus) params.set("focus", pendingFocus);
-      const response = await getJson<AdminPhotoPage>(`/api/photos?${params.toString()}`);
-      // 消费 focus：详情栏打开目标图片；服务端可能归位到更后的页码，同步分页器后按正确页重取
+      const first = await getJson<AdminPhotoPage>(`/api/photos?${params.toString()}`);
+      // 消费 focus：详情栏打开目标图片
       const focusId = pendingFocus;
       pendingFocus = "";
-      if (focusId) {
-        props.onFocusHandled?.();
-        const focused = response.data.find((item) => item.id === focusId) ?? null;
-        if (focused) {
-          setViewing(focused);
-          scrollFocusPending = true;
-          if (response.page !== pageValue) {
-            setPage(response.page);
-            keepLoading = true;
-            return;
-          }
+      if (focusId) props.onFocusHandled?.();
+      if (gen !== generation) return;
+      const focused = focusId ? (first.data.find((item) => item.id === focusId) ?? null) : null;
+      if (focused) {
+        preloadDetailImage(focused);
+        setViewing(focused);
+      }
+      let list = [...first.data];
+      // 定位图落在后端页码时（最近上传一般就在第 1 页）按序补齐之前的页，保证列表向上完整
+      if (focusId && first.page > 1) {
+        const earlier: Photo[] = [];
+        for (let pageValue = 1; pageValue < first.page && gen === generation; pageValue += 1) {
+          const response = await getJson<AdminPhotoPage>(`/api/photos?${buildParams(pageValue)}`);
+          earlier.push(...response.data);
         }
+        if (gen !== generation) return;
+        list = [...earlier, ...first.data];
       }
-      setPageData(response);
-      // 详情栏跟随最新数据：照片被删除或不在当前筛选结果时自动收起
-      const current = viewing();
-      if (current) {
-        setViewing(response.data.find((item) => item.id === current.id) ?? null);
-      }
-      // 定位跳转后把目标卡片滚进可视区（已在视口内则不动）
-      if ((focusId || scrollFocusPending) && listGrid) {
+      applyPage(list, first.page, first.pages, first.total);
+      if ((focused || scrollFocusPending) && listGrid) {
         scrollFocusPending = false;
         listGrid.querySelector("[data-current]")?.scrollIntoView({ block: "nearest" });
       }
     } catch (cause) {
-      setListError(cause instanceof Error ? cause.message : "加载失败");
+      if (gen === generation) {
+        // 失败时关闭追加，避免旧分页状态触发 loadMore 写入错代数据
+        setHasMore(false);
+        setListError(cause instanceof Error ? cause.message : "加载失败");
+      }
     } finally {
-      // focus 归位页码时会触发第二次加载，loading 由下一次调用关闭
-      if (!keepLoading) setListLoading(false);
+      if (gen === generation) {
+        setListLoading(false);
+        // 重置完成后重挂触点：内容变少时触点可能一直留在预载区内而没有新的交叉事件
+        if (sentinel && moreObserver) {
+          moreObserver.unobserve(sentinel);
+          moreObserver.observe(sentinel);
+        }
+      }
+    }
+  }
+
+  // 追加下一页（无限滚动）
+  async function loadMore() {
+    if (listLoading() || loadingMore() || !hasMore()) return;
+    const gen = generation;
+    setLoadingMore(true);
+    let appended = false;
+    try {
+      const response = await getJson<AdminPhotoPage>(`/api/photos?${buildParams(loadedPages() + 1)}`);
+      if (gen !== generation) return;
+      setPhotos((list) => [...list, ...response.data]);
+      setTotal(response.total);
+      setLoadedPages(response.page);
+      setHasMore(response.page < response.pages);
+      appended = true;
+    } catch (cause) {
+      if (gen === generation) setListError(cause instanceof Error ? cause.message : "加载失败");
+    } finally {
+      if (gen === generation) {
+        setLoadingMore(false);
+        // 重新观察触点：追加后触点可能仍留在 rootMargin 预载区内但没有产生新的
+        // 交叉事件，重挂一次让 IO 主动上报当前状态，避免滚到底却不再加载
+        if (appended && sentinel && moreObserver) {
+          moreObserver.unobserve(sentinel);
+          moreObserver.observe(sentinel);
+        }
+      }
     }
   }
 
@@ -168,15 +241,7 @@ export function PhotosView(props: {
       });
       if (!response.ok) throw new Error("更新失败");
       // 静默更新本地数据（列表徽标与详情开关即时反映），不重载列表、不触发骨架屏
-      const current = pageData();
-      if (current) {
-        setPageData({
-          ...current,
-          data: current.data.map((item) =>
-            item.id === photo.id ? { ...item, show, show_on_mainpage: item.show_on_mainpage } : item,
-          ),
-        });
-      }
+      setPhotos((list) => list.map((item) => (item.id === photo.id ? { ...item, show } : item)));
       const viewingCurrent = viewing();
       if (viewingCurrent && viewingCurrent.id === photo.id) {
         setViewing({ ...viewingCurrent, show });
@@ -237,8 +302,8 @@ export function PhotosView(props: {
 
   const albumOptions = () =>
     props.albums.map((item) => ({ value: item.album_value, label: item.name }));
-  const total = () => pageData()?.total ?? 0;
-  const pages = () => Math.max(1, pageData()?.pages ?? 1);
+  // 只有首次加载（还没拿到过数据）才展示骨架屏
+  const initialLoading = () => listLoading() && photos().length === 0;
 
   return (
     <section class="@container flex flex-col gap-5 min-[1010px]:h-full">
@@ -248,10 +313,7 @@ export function PhotosView(props: {
             value={album()}
             placeholder="全部相册"
             options={albumOptions()}
-            onChange={(value) => {
-              setAlbum(value);
-              setPage(1);
-            }}
+            onChange={(value) => setAlbum(value)}
           />
           <FilterSelect
             value={showStatus()}
@@ -260,31 +322,25 @@ export function PhotosView(props: {
               { value: "0", label: "公开" },
               { value: "1", label: "私有" },
             ]}
-            onChange={(value) => {
-              setShowStatus(value);
-              setPage(1);
-            }}
+            onChange={(value) => setShowStatus(value)}
           />
           <FilterSelect
             value={camera()}
             placeholder="全部相机"
             options={cameras().map((item) => ({ value: item, label: item }))}
-            onChange={(value) => {
-              setCamera(value);
-              setPage(1);
-            }}
+            onChange={(value) => setCamera(value)}
           />
           <FilterSelect
             value={lens()}
             placeholder="全部镜头"
             options={lenses().map((item) => ({ value: item, label: item }))}
-            onChange={(value) => {
-              setLens(value);
-              setPage(1);
-            }}
+            onChange={(value) => setLens(value)}
           />
         </div>
         <div class="flex gap-2">
+          <Show when={total() > 0}>
+            <span class={`${metaCls} self-center`} aria-live="polite">共 {total()} 张</span>
+          </Show>
           <button
             class={rowAction}
             type="button"
@@ -305,10 +361,8 @@ export function PhotosView(props: {
         </div>
       </Show>
 
-      <Show
-        when={!listLoading()}
-        fallback={<div class="rounded-xl border border-dashed border-input p-10 text-center text-sm text-muted-foreground">加载中…</div>}
-      >
+      {/* 首次加载展示骨架屏；已有数据时保留旧列表并压暗，筛选/翻页不闪烁 */}
+      <Show when={!initialLoading()} fallback={<PhotoGridSkeleton />}>
         <Show
           when={total() > 0}
           fallback={
@@ -318,23 +372,31 @@ export function PhotosView(props: {
             />
           }
         >
-          <div class="flex gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1">
+          <div
+            class={`flex gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 transition-opacity duration-200 ${listLoading() ? "pointer-events-none opacity-50" : ""}`}
+            aria-busy={listLoading() ? "true" : undefined}
+          >
             <div class="min-w-0 flex-1 min-[1010px]:flex min-[1010px]:min-h-0 min-[1010px]:flex-col">
               <div
                 ref={listGrid}
                 class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-y-auto"
               >
-                <For each={pageData()?.data ?? []}>
+                {/* 卡片 min-h 对齐图高：overflow-hidden 的 flex 卡片在 Chromium 里
+                    会被压缩行高（行轨平分容器高度），显式下限避免整批卡片被压扁 */}
+                <For each={photos()}>
                   {(photo) => (
                     <article
-                      class={`${cardCls} group relative flex flex-col overflow-hidden data-current:ring-2 data-current:ring-ring/50`}
+                      class={`${cardCls} group relative flex min-h-[180px] flex-col overflow-hidden data-current:ring-2 data-current:ring-ring/50`}
                       data-current={viewing()?.id === photo.id ? "" : undefined}
                     >
                       <button
                         class="block h-[180px] w-full cursor-pointer border-0 bg-secondary p-0 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                         type="button"
                         aria-label={`查看 ${photo.title || photo.image_name || "图片"}`}
-                        onClick={() => setViewing(photo)}
+                        onClick={() => {
+                          preloadDetailImage(photo);
+                          setViewing(photo);
+                        }}
                       >
                         <Show when={photo.preview_url ?? photo.url} fallback={<span class="text-xs tracking-widest text-muted-foreground">NO IMAGE</span>}>
                           <BlurhashImage
@@ -372,36 +434,13 @@ export function PhotosView(props: {
                     </article>
                   )}
                 </For>
-              </div>
-              <div class="mt-4 flex items-center gap-2.5 min-[1010px]:shrink-0">
-                <select
-                  class={selectAutoCls}
-                  value={String(page())}
-                  onChange={(event) => setPage(Number(event.currentTarget.value))}
-                >
-                  {Array.from({ length: pages() }, (_, index) => index + 1).map((num) => (
-                    <option value={String(num)}>第 {num} 页</option>
-                  ))}
-                </select>
-                <button
-                  class={rowAction}
-                  type="button"
-                  aria-label="上一页"
-                  disabled={page() <= 1}
-                  onClick={() => setPage(page() - 1)}
-                >
-                  上一页
-                </button>
-                <button
-                  class={rowAction}
-                  type="button"
-                  aria-label="下一页"
-                  disabled={page() >= pages()}
-                  onClick={() => setPage(page() + 1)}
-                >
-                  下一页
-                </button>
-                <span class={metaCls}>共 {total()} 张</span>
+                <Show when={loadingMore()}>
+                  <div class="col-span-full flex items-center justify-center py-4" aria-live="polite">
+                    <div class="h-6 w-36 animate-pulse rounded-full bg-black/10" />
+                  </div>
+                </Show>
+                {/* 无限滚动触点：永远挂在网格内容底部，靠 IntersectionObserver 触发追加 */}
+                <div ref={observeSentinel} class="col-span-full h-px" aria-hidden="true" />
               </div>
             </div>
             <Show when={viewing()}>
@@ -502,7 +541,7 @@ export function PhotosView(props: {
               </header>
               <div class={`${dialogBodyCls} !flex !grid-cols-1 flex-col`}>
                 <div class="flex flex-col gap-2">
-                  <For each={pageData()?.data ?? []}>
+                  <For each={photos()}>
                     {(photo) => (
                       <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary px-3 py-2.5 transition-colors has-checked:border-ring">
                         <input
@@ -545,11 +584,35 @@ export function PhotosView(props: {
   );
 }
 
+/* 首次加载骨架屏：列模板与卡片高度对齐真实网格，加载完成后不产生布局跳动 */
+function PhotoGridSkeleton() {
+  return (
+    <div class="flex gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1" aria-hidden="true">
+      <div class="min-w-0 flex-1 min-[1010px]:flex min-[1010px]:min-h-0 min-[1010px]:flex-col">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-hidden">
+          <For each={Array.from({ length: 12 })}>
+            {() => <div class="h-[180px] animate-pulse rounded-xl bg-black/10" />}
+          </For>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* 悬浮信息用：从文件名/链接后缀推断格式（JPG、WEBP…），取不到则返回空串 */
 function photoFormat(photo: Photo) {
   const source = photo.image_name || photo.url || "";
   const match = /\.([a-zA-Z0-9]+)(?:[?#]|$)/.exec(source);
   return match ? match[1].toUpperCase() : "";
+}
+
+/* 点击卡片即预载详情大图：网络加载与滑入动画并行，等详情内容挂载时多半已进缓存；视频不预载 */
+function preloadDetailImage(photo: Photo) {
+  if (photo.type === 2) return;
+  const url = photo.preview_url ?? photo.url;
+  if (!url) return;
+  const img = new Image();
+  img.src = url;
 }
 
 function CardIcon(props: { class?: string; children?: JSX.Element }) {
@@ -677,23 +740,33 @@ function PhotoInspector(props: {
 }) {
   const photo = () => props.photo;
   let inspector!: HTMLElement;
+  // 两段式挂载：外壳（标题栏+骨架）随滑入动画先上屏，动画结束后再挂大图/EXIF 等重内容，
+  // 避免首帧「建 DOM + 网格重排 + 图片解码」和动画抢主线程导致卡顿
+  const [ready, setReady] = createSignal(false);
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
 
   createEffect(
     () => true,
     () => {
-      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-      animate(inspector, { opacity: [0, 1], x: [36, 0] }, { duration: 0.35, ease: [0.22, 1, 0.36, 1] });
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+        setReady(true);
+        return;
+      }
+      const entrance = animate(inspector, { opacity: [0, 1], x: [36, 0] }, { duration: 0.35, ease: [0.22, 1, 0.36, 1] });
+      // 结束或被打断（面板卸载）都放行；已卸载则不再置位
+      entrance.finished.then(
+        () => {
+          if (!disposed) setReady(true);
+        },
+        () => {
+          if (!disposed) setReady(true);
+        },
+      );
     },
   );
-
-  const exifRows = () =>
-    EXIF_ROWS.map((row) => {
-      const raw = exifValue(photo().exif, row.key);
-      return {
-        label: row.label,
-        value: row.key === "dateTime" && raw ? formatExifDateTime(raw) : raw,
-      };
-    }).filter((row) => row.value);
 
   return (
     <aside
@@ -742,77 +815,111 @@ function PhotoInspector(props: {
         </div>
       </header>
       <div class="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
-        <Show
-          when={photo().type === 2 && photo().video_url}
-          fallback={
-            <BlurhashImage
-              class="aspect-[3/2] w-full rounded-lg bg-secondary"
-              src={photo().preview_url ?? photo().url ?? ""}
-              blurhash={photo().blurhash}
-              alt={photo().detail ?? ""}
-            />
-          }
-        >
-          <video
-            class="aspect-[3/2] w-full rounded-lg bg-secondary object-cover"
-            src={photo().video_url ?? ""}
-            controls
-            muted
-            loop
-            playsinline
-          />
+        <Show when={ready()} fallback={<InspectorSkeleton />}>
+          <InspectorBody photo={photo()} onToggleShow={props.onToggleShow} />
         </Show>
-        <Show when={(photo().labels ?? []).length > 0}>
-          <div class="mt-3 flex flex-wrap gap-1.5">
-            <For each={photo().labels ?? []}>
-              {(tag) => <span class={`${badgeSecondary} cursor-default`}>{tag}</span>}
-            </For>
-          </div>
-        </Show>
-        <Show when={exifRows().length > 0}>
-          <table class={`${exifTableCls} mt-3`}>
-            <thead>
-              <tr>
-                <th class={exifCellCls}>参数</th>
-                <th class={exifCellCls}>值</th>
-              </tr>
-            </thead>
-            <tbody>
-              <For each={exifRows()}>
-                {(row) => (
-                  <tr>
-                    <td class={`${exifCellCls} text-muted-foreground`}>{row.label}</td>
-                    <td class={exifCellCls}>{row.value}</td>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </Show>
-        <div class="mt-3 grid gap-2">
-          <div class="flex justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2">
-            <span class="text-xs text-muted-foreground">详情</span>
-            <strong class="text-[0.82rem] font-medium text-foreground">{photo().detail || "—"}</strong>
-          </div>
-          <div class="flex justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2">
-            <span class="text-xs text-muted-foreground">尺寸</span>
-            <strong class="text-[0.82rem] font-medium text-foreground">{photo().width} × {photo().height}</strong>
-          </div>
-          <div class="flex justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2">
-            <span class="text-xs text-muted-foreground">经纬度</span>
-            <strong class="text-[0.82rem] font-medium text-foreground">{photo().lon || "—"} / {photo().lat || "—"}</strong>
-          </div>
-        </div>
-        <div class="mt-3 grid gap-2">
-          <SwitchRow
-            label="显示状态"
-            detail="关闭后图片不会在前台显示"
-            checked={photo().show === 0}
-            onChange={(checked) => props.onToggleShow(checked)}
-          />
-          <SwitchRow label="首页显示" checked={photo().show_on_mainpage === 0} disabled />
-        </div>
       </div>
     </aside>
+  );
+}
+
+/* 详情栏重内容：大图/视频、标签、EXIF、元信息与开关。骨架期不挂载，滑入动画结束后整块上屏，
+   数据渲染和入场动画错开，互不抢帧 */
+function InspectorBody(props: { photo: Photo; onToggleShow: (checked: boolean) => void }) {
+  const photo = () => props.photo;
+
+  const exifRows = () =>
+    EXIF_ROWS.map((row) => {
+      const raw = exifValue(photo().exif, row.key);
+      return {
+        label: row.label,
+        value: row.key === "dateTime" && raw ? formatExifDateTime(raw) : raw,
+      };
+    }).filter((row) => row.value);
+
+  return (
+    <>
+      <Show
+        when={photo().type === 2 && photo().video_url}
+        fallback={
+          <BlurhashImage
+            class="aspect-[3/2] w-full rounded-lg bg-secondary"
+            src={photo().preview_url ?? photo().url ?? ""}
+            blurhash={photo().blurhash}
+            alt={photo().detail ?? ""}
+          />
+        }
+      >
+        <video
+          class="aspect-[3/2] w-full rounded-lg bg-secondary object-cover"
+          src={photo().video_url ?? ""}
+          controls
+          muted
+          loop
+          playsinline
+        />
+      </Show>
+      <Show when={(photo().labels ?? []).length > 0}>
+        <div class="mt-3 flex flex-wrap gap-1.5">
+          <For each={photo().labels ?? []}>
+            {(tag) => <span class={`${badgeSecondary} cursor-default`}>{tag}</span>}
+          </For>
+        </div>
+      </Show>
+      <Show when={exifRows().length > 0}>
+        <table class={`${exifTableCls} mt-3`}>
+          <thead>
+            <tr>
+              <th class={exifCellCls}>参数</th>
+              <th class={exifCellCls}>值</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={exifRows()}>
+              {(row) => (
+                <tr>
+                  <td class={`${exifCellCls} text-muted-foreground`}>{row.label}</td>
+                  <td class={exifCellCls}>{row.value}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </Show>
+      <div class="mt-3 grid gap-2">
+        <div class="flex justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2">
+          <span class="text-xs text-muted-foreground">详情</span>
+          <strong class="text-[0.82rem] font-medium text-foreground">{photo().detail || "—"}</strong>
+        </div>
+        <div class="flex justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2">
+          <span class="text-xs text-muted-foreground">尺寸</span>
+          <strong class="text-[0.82rem] font-medium text-foreground">{photo().width} × {photo().height}</strong>
+        </div>
+        <div class="flex justify-between gap-3 rounded-lg border border-border bg-secondary px-3 py-2">
+          <span class="text-xs text-muted-foreground">经纬度</span>
+          <strong class="text-[0.82rem] font-medium text-foreground">{photo().lon || "—"} / {photo().lat || "—"}</strong>
+        </div>
+      </div>
+      <div class="mt-3 grid gap-2">
+        <SwitchRow
+          label="显示状态"
+          detail="关闭后图片不会在前台显示"
+          checked={photo().show === 0}
+          onChange={(checked) => props.onToggleShow(checked)}
+        />
+        <SwitchRow label="首页显示" checked={photo().show_on_mainpage === 0} disabled />
+      </div>
+    </>
+  );
+}
+
+/* 详情栏内容挂载前的骨架占位：块面布局对齐真实内容，动画期间不留空白 */
+function InspectorSkeleton() {
+  return (
+    <div class="grid gap-3" aria-hidden="true">
+      <div class="aspect-[3/2] w-full animate-pulse rounded-lg bg-secondary" />
+      <div class="h-9 animate-pulse rounded-lg bg-secondary" />
+      <div class="h-9 animate-pulse rounded-lg bg-secondary" />
+    </div>
   );
 }
