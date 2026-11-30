@@ -3,6 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "so
 import { exifField } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
+import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import type { PublicImage, PublicImagePage } from "../types";
 
 const galleryGap = 4;
@@ -18,6 +19,10 @@ export function PublicHome(props: { album: string }) {
   const [loading, setLoading] = createSignal(true);
   const [loadingMore, setLoadingMore] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+
+  useProcessingPolling(photos, true, (patches) => {
+    if (patches.size) setPhotos((current) => current.map((photo) => mergeProcessing(photo, patches)));
+  });
 
   async function load(reset = true) {
     if (reset) {
@@ -208,7 +213,7 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
 
 function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
   const title = () => props.photo.title || props.photo.image_name || "未命名照片";
-  const source = () => props.photo.preview_url || props.photo.url;
+  const source = () => photoPreviewSource(props.photo);
   const exif = createMemo(() => {
     const iso = exifField(props.photo, "iso_speed_rating");
     return [
@@ -221,16 +226,12 @@ function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
 
   return (
     <div class="relative size-full bg-gallery-accent">
-      <Show when={source()}>
-        {(src) => (
-          <BlurhashImage
-            class="size-full"
-            src={src()}
-            blurhash={props.photo.blurhash}
-            loading={props.priority ? "eager" : "lazy"}
-          />
-        )}
+      <Show when={!source() && photoProcessingLabel(props.photo.processing_status)}>
+        <span class="absolute bottom-2 left-2 z-10 rounded-full bg-black/55 px-2 py-1 text-[0.68rem] text-white backdrop-blur-sm">
+          {photoProcessingLabel(props.photo.processing_status)}
+        </span>
       </Show>
+      <BlurhashImage class="size-full" src={source()} blurhash={props.photo.blurhash} loading={props.priority ? "eager" : "lazy"} />
       <div class="pointer-events-none absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-3 text-white opacity-0 transition-opacity duration-300 group-focus-visible:opacity-100 group-hover:opacity-100">
         <strong class="truncate text-sm font-medium">{title()}</strong>
         <Show when={exif().length > 0}>

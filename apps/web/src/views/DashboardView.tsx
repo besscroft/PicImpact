@@ -1,10 +1,17 @@
-import { For, Show } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 
 import { EmptyState, LoadingState, cardCls, metaCls } from "../admin/shared";
 import { BlurhashImage } from "../components/BlurhashImage";
-import type { Dashboard } from "../types";
+import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
+import type { Dashboard, PublicImage } from "../types";
 
 export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto: (id: string) => void }) {
+  const [recentUploads, setRecentUploads] = createSignal<PublicImage[]>([]);
+  createEffect(() => props.dashboard?.recentUploads, (photos) => { setRecentUploads(photos ?? []); });
+  useProcessingPolling(recentUploads, false, (patches) => {
+    if (patches.size) setRecentUploads((photos) => photos.map((photo) => mergeProcessing(photo, patches)));
+  });
+
   return (
     <Show when={props.dashboard} fallback={<LoadingState />}>
       {(dashboard) => (
@@ -20,11 +27,11 @@ export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto:
             <section class={`${cardCls} p-5`}>
               <DashboardHeading title="最近上传" detail="按上传时间排序的最新内容" />
               <Show
-                when={dashboard().recentUploads.length > 0}
+                when={recentUploads().length > 0}
                 fallback={<EmptyState title="还没有上传" detail="从照片管理中上传第一张图片。" />}
               >
                 <div class="grid grid-cols-3 gap-2.5 max-[760px]:grid-cols-2">
-                  <For each={dashboard().recentUploads}>
+                  <For each={recentUploads()}>
                     {(photo) => (
                       <button
                         type="button"
@@ -32,22 +39,18 @@ export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto:
                         aria-label={`在图片管理中查看 ${photo.title || photo.image_name || "未命名照片"}`}
                         onClick={() => props.onOpenPhoto(photo.id)}
                       >
-                        <Show
-                          when={photo.preview_url ?? photo.url}
-                          fallback={
-                            <div class="grid h-full min-h-[150px] place-items-center text-[0.62rem] tracking-widest text-muted-foreground">
-                              NO IMAGE
-                            </div>
-                          }
-                        >
+                        <div class="relative">
                           <BlurhashImage
                             class="block aspect-video w-full bg-secondary"
-                            src={photo.preview_url ?? photo.url ?? ""}
+                            src={photoPreviewSource(photo)}
                             blurhash={photo.blurhash}
                             alt={photo.title ?? photo.image_name ?? ""}
                             loading="lazy"
                           />
-                        </Show>
+                          <Show when={!photoPreviewSource(photo) && photoProcessingLabel(photo.processing_status)}>
+                            {(label) => <span class="absolute inset-x-2 bottom-2 text-center text-xs text-muted-foreground">{label()}</span>}
+                          </Show>
+                        </div>
                         <span class="truncate">{photo.title || photo.image_name || "未命名照片"}</span>
                       </button>
                     )}

@@ -6,7 +6,8 @@ import Supercluster from "supercluster";
 
 import { exifField } from "../admin/shared";
 import { getJson } from "../api";
-import { BlurhashImage } from "../components/BlurhashImage";
+import { BlurhashImage, blurhashDataUrl } from "../components/BlurhashImage";
+import { mergeProcessing, photoPreviewSource, useProcessingPolling } from "../media-client";
 import type { PublicImage } from "../types";
 import { GalleryIcon, PublicNav, iconPaths, type IconName } from "./HomeView";
 
@@ -15,6 +16,10 @@ export function PublicMap() {
   const [photos, setPhotos] = createSignal<PublicImage[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
+
+  useProcessingPolling(photos, true, (patches) => {
+    if (patches.size) setPhotos((current) => current.map((photo) => mergeProcessing(photo, patches)));
+  });
 
   createEffect(
     () => true,
@@ -138,10 +143,16 @@ function buildPhotoElement(photo: PublicImage, onOpen: () => void) {
   frame.className =
     "relative h-10 w-10 overflow-hidden rounded-full border-2 border-gallery-bg bg-gallery-bg shadow-lg transition-transform duration-300 group-hover:scale-110";
   const image = document.createElement("img");
-  image.src = photo.preview_url || photo.url || "";
+  const source = photoPreviewSource(photo);
+  if (source) image.src = source;
+  const placeholder = blurhashDataUrl(photo.blurhash);
+  if (placeholder) frame.style.backgroundImage = `url(${placeholder})`;
   image.alt = title;
   image.loading = "lazy";
   image.draggable = false;
+  image.onerror = () => {
+    image.style.opacity = "0";
+  };
   image.className = "size-full object-cover";
   frame.appendChild(image);
 
@@ -326,7 +337,7 @@ function MapCanvas(props: { photos: PublicImage[] }) {
 
 function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
   const title = () => props.photo.title || props.photo.image_name || "未命名照片";
-  const source = () => props.photo.preview_url || props.photo.url;
+  const source = () => photoPreviewSource(props.photo);
   const camera = () => {
     const make = exifField(props.photo, "make");
     const model = exifField(props.photo, "model");

@@ -41,6 +41,7 @@ import {
 } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
+import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import type { AdminPhotoPage, Album, Photo } from "../types";
 
 /* 卡片操作统一为图标按钮，参考 v3 的简约样式 */
@@ -107,6 +108,12 @@ export function PhotosView(props: {
       })();
     },
   );
+
+  useProcessingPolling(photos, false, (patches) => {
+    if (!patches.size) return;
+    setPhotos((list) => list.map((photo) => mergeProcessing(photo, patches)));
+    setViewing((current) => current ? mergeProcessing(current, patches) : current);
+  });
 
   // 无限滚动触点：进入视口（含 600px 预载余量）时追加下一页
   let sentinel: HTMLDivElement | undefined;
@@ -249,6 +256,22 @@ export function PhotosView(props: {
       void props.onChanged();
     } catch (cause) {
       setListError(cause instanceof Error ? cause.message : "更新失败");
+    }
+  }
+
+  async function retryProcessing(photo: Photo) {
+    try {
+      const response = await fetch(`/api/photos/${encodeURIComponent(photo.id)}/processing`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "retry", priority: 10 }),
+      });
+      if (!response.ok) throw new Error("重新处理失败");
+      const next = { ...photo, processing_status: "pending" as const };
+      setPhotos((list) => list.map((item) => item.id === photo.id ? next : item));
+      setViewing(next);
+    } catch (cause) {
+      setListError(cause instanceof Error ? cause.message : "重新处理失败");
     }
   }
 
@@ -398,16 +421,17 @@ export function PhotosView(props: {
                           setViewing(photo);
                         }}
                       >
-                        <Show when={photo.preview_url ?? photo.url} fallback={<span class="text-xs tracking-widest text-muted-foreground">NO IMAGE</span>}>
-                          <BlurhashImage
-                            class="h-[180px] w-full bg-secondary"
-                            src={photo.preview_url ?? photo.url ?? ""}
-                            blurhash={photo.blurhash}
-                            loading="lazy"
-                          />
+                        <BlurhashImage
+                          class="h-[180px] w-full bg-secondary"
+                          src={photoPreviewSource(photo)}
+                          blurhash={photo.blurhash}
+                          loading="lazy"
+                        />
+                        <Show when={!photoPreviewSource(photo) && photoProcessingLabel(photo.processing_status)}>
+                          {(label) => <span class="absolute inset-x-2 bottom-2 text-center text-xs text-muted-foreground">{label()}</span>}
                         </Show>
                       </button>
-                      <Show when={photo.preview_url ?? photo.url}>
+                      <Show when={photoPreviewSource(photo)}>
                         <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/70 via-black/30 to-transparent px-3 pb-2.5 pt-10 text-left opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
                           <span class="truncate text-sm font-semibold text-white">
                             {photo.title || photo.image_name || photo.id}
@@ -459,6 +483,10 @@ export function PhotosView(props: {
                 onToggleShow={(checked) => {
                   const current = viewing();
                   if (current) void updateShow(current, checked ? 0 : 1);
+                }}
+                onRetryProcessing={() => {
+                  const current = viewing();
+                  if (current) void retryProcessing(current);
                 }}
                 onClose={() => setViewing(null)}
               />
@@ -552,7 +580,7 @@ export function PhotosView(props: {
                         />
                         <BlurhashImage
                           class="size-11 shrink-0 rounded-lg bg-secondary"
-                          src={photo.preview_url ?? photo.url ?? ""}
+                          src={photoPreviewSource(photo)}
                           blurhash={photo.blurhash}
                           loading="lazy"
                         />
@@ -609,7 +637,7 @@ function photoFormat(photo: Photo) {
 /* 点击卡片即预载详情大图：网络加载与滑入动画并行，等详情内容挂载时多半已进缓存；视频不预载 */
 function preloadDetailImage(photo: Photo) {
   if (photo.type === 2) return;
-  const url = photo.preview_url ?? photo.url;
+  const url = photoPreviewSource(photo);
   if (!url) return;
   const img = new Image();
   img.src = url;
@@ -736,6 +764,7 @@ function PhotoInspector(props: {
   onBind: () => void;
   onEdit: () => void;
   onToggleShow: (checked: boolean) => void;
+  onRetryProcessing: () => void;
   onClose: () => void;
 }) {
   const photo = () => props.photo;
@@ -779,6 +808,11 @@ function PhotoInspector(props: {
           {photo().title || photo().image_name || photo().id}
         </h2>
         <div class="flex flex-none gap-1.5">
+          <Show when={photo().media_managed && photo().processing_status === "failed"}>
+            <button class={rowAction} type="button" onClick={() => props.onRetryProcessing()}>
+              重试处理
+            </button>
+          </Show>
           <button
             class={iconActionCls}
             type="button"
@@ -844,7 +878,7 @@ function InspectorBody(props: { photo: Photo; onToggleShow: (checked: boolean) =
         fallback={
           <BlurhashImage
             class="aspect-[3/2] w-full rounded-lg bg-secondary"
-            src={photo().preview_url ?? photo().url ?? ""}
+            src={photoPreviewSource(photo())}
             blurhash={photo().blurhash}
             alt={photo().detail ?? ""}
           />

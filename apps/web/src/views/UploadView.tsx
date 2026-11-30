@@ -46,6 +46,7 @@ type UploadItem = {
   gpsLon?: string;
   blurhash?: string;
   uploaded?: { key: string; url: string; previewUrl: string };
+  managedUpload?: { id: string };
   /** livephoto 视频部分的上传结果 */
   videoUploaded?: { key: string; url: string };
 };
@@ -177,11 +178,10 @@ export function UploadView(props: {
       toast.error("请先选择相册", { description: "选择相册后才能上传文件" });
       return;
     }
-    const parseIds: string[] = [];
     const next = [...items()];
     for (const file of Array.from(fileList)) {
-      const image = file.type.startsWith("image/");
-      const video = file.type.startsWith("video/");
+      const image = file.type.startsWith("image/") || /\.(jpe?g|png|webp|avif|heic|heif|tiff?|gif|raf|cr2|cr3|nef|arw|dng|rw2|orf|pef|srw)$/i.test(file.name);
+      const video = file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
       if (!image && !video) continue;
       const stem = fileStem(file.name);
       // LivePhoto 自动配对：同名（主文件名相同）的图 + 视频合并为一个条目，支持分多次拖入
@@ -195,7 +195,8 @@ export function UploadView(props: {
             ...target,
             kind: "livephoto",
             videoFile: file,
-            // 图部分可能已上传过，保留 uploaded；视频部分待传
+            managedUpload: undefined,
+            uploaded: undefined,
             status: "pending",
             error: undefined,
             progress: 0,
@@ -216,6 +217,7 @@ export function UploadView(props: {
               ? { key: target.uploaded.key, url: target.uploaded.url }
               : target.videoUploaded,
             uploaded: undefined,
+            managedUpload: undefined,
             width: undefined,
             height: undefined,
             exif: undefined,
@@ -226,7 +228,6 @@ export function UploadView(props: {
             error: undefined,
             progress: 0,
           };
-          parseIds.push(target.id);
           continue;
         }
       }
@@ -239,37 +240,10 @@ export function UploadView(props: {
         previewUrl: image ? URL.createObjectURL(file) : undefined,
       };
       next.push(item);
-      if (image) parseIds.push(item.id);
     }
     setItems(next);
-    // 加入队列后立刻解析图片数据（尺寸 / EXIF），解析结果回填到详情面板
-    for (const id of parseIds) {
-      const item = next.find((entry) => entry.id === id);
-      if (item) void parseItemMeta(item.id, item.file);
-    }
     // 选择文件后自动开始上传（仅上传到对象存储；批量在队列结束后自动入库，单张需手动「保存」）
     scheduleQueue();
-  }
-
-  async function parseItemMeta(id: string, file: File) {
-    // EXIF 与尺寸分开解析：HEIC 等浏览器无法解码的格式仍可回填 EXIF
-    try {
-      const exifResult = await readImageExif(await file.arrayBuffer());
-      patchItem(id, {
-        exif: exifResult.exif,
-        gpsLat: exifResult.gpsLat,
-        gpsLon: exifResult.gpsLon,
-      });
-    } catch (error) {
-      console.warn("图片 EXIF 解析失败", error);
-    }
-    try {
-      const size = await readImageSize(file);
-      patchItem(id, { width: size.width, height: size.height });
-    } catch (error) {
-      // 解析失败不影响上传，上传时仍会按原逻辑处理
-      console.warn("图片尺寸解析失败", error);
-    }
   }
 
   // 延迟到微任务再启动，避免事件批处理内同步读到旧的 items 快照
@@ -283,12 +257,20 @@ export function UploadView(props: {
     const provider = storage();
     setRunning(true);
     try {
+      const capabilities = await fetch("/api/photos/uploads/capabilities")
+        .then(async (response) => {
+          if (response.status === 404) return null;
+          if (!response.ok) throw new Error("无法检查上传配置，请重试");
+          return (await response.json()) as { data?: Partial<Record<StorageProvider, boolean>> };
+        })
+        .catch(() => ({ error: "无法检查上传配置，请重试" }) as const);
       for (;;) {
         const next = items().find((item) => item.status === "pending");
         if (!next) break;
         // 单项失败不中断整个队列
         try {
-          await uploadItem(next.id, provider);
+          if (capabilities && "error" in capabilities) throw new Error(capabilities.error);
+          await uploadItem(next.id, provider, capabilities?.data?.[provider] === true);
         } catch (error) {
           console.error("上传处理异常", error);
           patchItem(next.id, {
@@ -306,9 +288,13 @@ export function UploadView(props: {
   }
 
   // 上传仅写入对象存储（persist=0），不入库；入库由批量自动保存或手动「保存」进行
-  async function uploadItem(id: string, provider: StorageProvider) {
+  async function uploadItem(id: string, provider: StorageProvider, managed: boolean) {
     const item = items().find((entry) => entry.id === id);
     if (!item) return;
+    if (managed) {
+      await uploadManagedItem(item, provider);
+      return;
+    }
 
     // LivePhoto：视频部分先独立上传（无预览/EXIF 处理），占进度前半程
     let baseProgress = 0;
@@ -337,24 +323,16 @@ export function UploadView(props: {
 
     const isVideo = item.kind === "video";
     const formData = new FormData();
-    // HEIC：浏览器无法解码，先转 JPG 作为上传对象（前台 <img> 才能正常显示）
-    let uploadFile = item.file;
-    if (!isVideo && isHeicFile(uploadFile)) {
-      try {
-        uploadFile = await convertHeicToJpeg(uploadFile);
-        patchItem(id, { degraded: false });
-      } catch (cause) {
-        console.warn("HEIC 转换失败，降级原样上传", cause);
-        patchItem(id, { degraded: true });
-      }
-    }
-    formData.set("file", uploadFile);
+    formData.set("file", item.file);
     formData.set("storage", provider);
     formData.set("persist", "0");
     if (!isVideo) {
       patchItem(id, { status: "processing", error: undefined, progress: baseProgress });
       try {
-        const previewBlob = await compressPreviewImage(uploadFile, { quality: 0.2 });
+        const previewSource = isHeicFile(item.file) ? await convertHeicToJpeg(item.file) : item.file;
+        const size = await readImageSize(previewSource);
+        const maxWidth = Math.max(1, Math.round(size.width * Math.min(1, 320 / Math.max(size.width, size.height))));
+        const previewBlob = await compressPreviewImage(previewSource, { quality: 0.8, maxWidth });
         formData.set(
           "preview",
           new File([previewBlob], "preview.webp", { type: "image/webp" }),
@@ -364,12 +342,11 @@ export function UploadView(props: {
         formData.set("exif", JSON.stringify(exif));
         if (gpsLat) formData.set("lat", gpsLat);
         if (gpsLon) formData.set("lon", gpsLon);
-        const size = await readImageSize(uploadFile);
         formData.set("width", String(size.width));
         formData.set("height", String(size.height));
         patchItem(id, { width: size.width, height: size.height });
-        const blurhash = await encodeThumbHash(uploadFile);
-        patchItem(id, { blurhash });
+        const blurhash = await encodeThumbHash(previewSource);
+        patchItem(id, { blurhash, exif, gpsLat, gpsLon });
         formData.set("blurhash", blurhash);
       } catch {
         // 浏览器无法解码时降级：原样上传，由后端回退 preview_url 为原图
@@ -405,6 +382,64 @@ export function UploadView(props: {
     }
   }
 
+  async function uploadManagedItem(item: UploadItem, provider: StorageProvider) {
+    const file = item.file;
+    const video = item.kind === "livephoto" ? item.videoFile : undefined;
+    if (item.kind === "livephoto" && !video) throw new Error("LivePhoto 缺少视频部分");
+    const payload = {
+      provider,
+      file: {
+        name: file.name,
+        mime: file.type || "application/octet-stream",
+        size: file.size,
+      },
+      ...(video ? { video: { name: video.name, mime: video.type || "application/octet-stream", size: video.size } } : {}),
+    };
+    const authorization = await fetch("/api/photos/uploads/authorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const authBody = (await authorization.json().catch(() => null)) as
+      | { message?: string; id?: string; original?: { url: string; headers?: Record<string, string> }; video?: { url: string; headers?: Record<string, string> } }
+      | null;
+    if (!authorization.ok || !authBody?.id || !authBody.original || (video && !authBody.video)) {
+      throw new Error(authBody?.message ?? "无法创建受管上传任务");
+    }
+    patchItem(item.id, { status: "uploading", error: undefined, progress: 0 });
+    await putManagedObject(authBody.original, file, (value) => patchItem(item.id, { progress: video ? Math.round(value / 2) : value }));
+    if (video && authBody.video) {
+      await putManagedObject(authBody.video, video, (value) => patchItem(item.id, { progress: 50 + Math.round(value / 2) }));
+    }
+    patchItem(item.id, {
+      status: "done",
+      progress: 100,
+      managedUpload: { id: authBody.id },
+      uploaded: undefined,
+    });
+  }
+
+  function putManagedObject(
+    target: { url: string; headers?: Record<string, string> },
+    file: File,
+    onProgress: (value: number) => void,
+  ) {
+    return new Promise<void>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", target.url);
+      for (const [name, value] of Object.entries(target.headers ?? {})) xhr.setRequestHeader(name, value);
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) onProgress(Math.round((event.loaded / event.total) * 100));
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(new Error(`原图上传失败（${xhr.status}）`));
+      };
+      xhr.onerror = () => reject(new Error("网络错误，上传失败"));
+      xhr.send(file);
+    });
+  }
+
   // 入库请求串行化：手动保存与队列结束的自动入库可能交错，排队执行而非跳过
   let saveChain: Promise<void> = Promise.resolve();
 
@@ -421,7 +456,7 @@ export function UploadView(props: {
   // 单张（手动保存）失败则中断并提示，条目保留可再次点击保存
   async function saveUploadedNow() {
     const done = items().filter(
-      (item) => item.status === "done" && item.uploaded,
+      (item) => item.status === "done" && (item.uploaded || item.managedUpload),
     );
     const albumValue = album();
     if (!albumValue || done.length === 0) return;
@@ -442,6 +477,26 @@ export function UploadView(props: {
       let savedCount = 0;
       for (const item of done) {
         try {
+          if (item.managedUpload) {
+            const response = await fetch(`/api/photos/uploads/${encodeURIComponent(item.managedUpload.id)}/confirm`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                album: albumValue,
+                ...(batch ? {} : {
+                  title: meta.title ?? undefined,
+                  detail: meta.detail ?? undefined,
+                  labels: meta.labels ?? undefined,
+                }),
+              }),
+            });
+            const payload = (await response.json().catch(() => null)) as { message?: string } | null;
+            if (!response.ok) throw new Error(payload?.message ?? `保存失败（${response.status}）`);
+            if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+            setItems((current) => current.filter((entry) => entry.id !== item.id));
+            savedCount++;
+            continue;
+          }
           const uploaded = item.uploaded!;
           const photoId = crypto.randomUUID();
           const response = await fetch("/api/photos", {
@@ -518,6 +573,11 @@ export function UploadView(props: {
   function retry(id: string) {
     const item = items().find((entry) => entry.id === id);
     if (!item || item.status !== "error") return;
+    if (item.managedUpload) {
+      patchItem(id, { status: "done", error: undefined, progress: 100 });
+      queueMicrotask(() => void saveUploaded());
+      return;
+    }
     patchItem(id, { status: "pending", error: undefined, degraded: false, progress: 0 });
     scheduleQueue();
   }
@@ -612,7 +672,7 @@ export function UploadView(props: {
           <input
             type="file"
             multiple
-            accept="image/*,video/*"
+            accept="image/*,video/*,.heic,.heif,.tif,.tiff,.raf,.cr2,.cr3,.nef,.arw,.dng,.rw2,.orf,.pef,.srw"
             disabled={running() || !album()}
             style={{ display: "none" }}
             onChange={(event) => {

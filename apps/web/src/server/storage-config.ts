@@ -8,6 +8,7 @@ import type { S3StorageOptions } from "./storage-s3-types";
 export type StorageRuntime = {
   r2?: R2Bucket;
   createS3?: (options: S3StorageOptions) => ObjectStorage;
+  createManagedS3?: (options: S3StorageOptions) => ObjectStorage;
 };
 
 export type ResolvedStorage = {
@@ -15,6 +16,7 @@ export type ResolvedStorage = {
   maxUploadBytes: number;
   /** 对象 key 的目录前缀（无首尾斜杠），'' 表示桶根路径。参考 v3 storage_folder。 */
   storageFolder: string;
+  managed?: { storage: ObjectStorage; location: string; storageFolder: string };
 };
 
 export type StorageResolver = (provider?: StorageProvider) => Promise<ResolvedStorage>;
@@ -105,6 +107,19 @@ export function createStorageResolver(store: PicImpactStore, runtime: StorageRun
         : values.get("storage_folder"),
     );
     let storage: ObjectStorage | null = null;
+    let managed: ResolvedStorage["managed"];
+    function configure(options: S3StorageOptions) {
+      const adapter = runtime.createS3!(options);
+      const managedAdapter = runtime.createManagedS3?.(options) ?? adapter;
+      if (managedAdapter.presignedPutUrl && managedAdapter.head && managedAdapter.stream) {
+        managed = {
+          storage: managedAdapter,
+          location: JSON.stringify([options.endpoint ?? null, options.region, options.bucket]),
+          storageFolder,
+        };
+      }
+      return adapter;
+    }
 
     if (
       driver === "s3" &&
@@ -119,7 +134,7 @@ export function createStorageResolver(store: PicImpactStore, runtime: StorageRun
       const forcePathStyle = values.get("force_path_style") === "true";
       const cdnUrl =
         values.get("s3_cdn") === "true" ? normalizeHttpUrl(values.get("s3_cdn_url")) : undefined;
-      storage = runtime.createS3({
+      storage = configure({
         endpoint,
         region: values.get("region") || "",
         bucket,
@@ -137,7 +152,7 @@ export function createStorageResolver(store: PicImpactStore, runtime: StorageRun
       const bucket = values.get("storage.r2.bucket") || "";
       const publicUrl = normalizeHttpUrl(values.get("storage.r2.public_url"));
       if (runtime.createS3 && accountId && accessKeyId && secretAccessKey && bucket) {
-        storage = runtime.createS3({
+        storage = configure({
           endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
           region: "auto",
           bucket,
@@ -151,7 +166,7 @@ export function createStorageResolver(store: PicImpactStore, runtime: StorageRun
       }
     }
 
-    const resolution = { storage, maxUploadBytes, storageFolder };
+    const resolution = { storage, maxUploadBytes, storageFolder, managed };
     cachedResolutions.set(driver, resolution);
     return resolution;
   };

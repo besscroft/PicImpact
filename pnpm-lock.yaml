@@ -389,6 +389,9 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      sharp:
+        specifier: 0.35.4
+        version: 0.35.4(@types/node@26.6.6)
       solid-js:
         specifier: 2.0.3
         version: 2.0.3
@@ -16478,7 +16481,6 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.4
       '@img/sharp-win32-x64': 0.35.4
       '@types/node': 26.6.6
-    optional: true
 
   sharp@0.35.5(@types/node@26.6.6):
     dependencies:

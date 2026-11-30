@@ -81,7 +81,7 @@ describe("readImageExif GPS 经纬度", () => {
     form.set("persist", "0");
     const uploadRes = await app.request("/api/photos/upload", { method: "POST", body: form });
     expect(uploadRes.status).toBe(201);
-    const { object } = await uploadRes.json();
+    const { object } = await uploadRes.json() as { object: { key: string; url: string; previewUrl: string } };
     expect(object.key).toBeTruthy();
 
     // 3. 入库（与 UploadView.saveUploaded 相同的请求体结构）
@@ -105,7 +105,7 @@ describe("readImageExif GPS 经纬度", () => {
 
     // 4. 管理端读回
     const listRes = await app.request("/api/photos");
-    const { data } = await listRes.json();
+    const { data } = await listRes.json() as { data: Array<{ lat: string; lon: string }> };
     expect(data).toHaveLength(1);
     expect(data[0]).toMatchObject({ lat: "33.865", lon: "118.75833333333334" });
   });

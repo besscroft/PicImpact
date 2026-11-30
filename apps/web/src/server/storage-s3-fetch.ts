@@ -7,7 +7,12 @@ export class S3FetchObjectStorage implements ObjectStorage {
 
   async put(input: StoragePutInput) {
     const body = input.body instanceof Uint8Array ? input.body : new Uint8Array(input.body);
-    const response = await this.request("PUT", input.key, body, input.contentType);
+    const response = await this.request("PUT", input.key, body, {
+      "content-type": input.contentType,
+      ...(input.cacheControl ? { "cache-control": input.cacheControl } : {}),
+      ...(input.ifAbsent ? { "if-none-match": "*" } : {}),
+    }, input.signal);
+    if (input.ifAbsent && response.status === 412) return;
     if (response.status === 401 || response.status === 403) {
       throw new StorageWriteDeniedError();
     }
@@ -35,17 +40,51 @@ export class S3FetchObjectStorage implements ObjectStorage {
   }
 
   async presignedGetUrl(key: string, expiresIn = 3600) {
+    return this.presign("GET", key, expiresIn, {});
+  }
+
+  async presignedPutUrl(key: string, mime: string, _size: number, expiresIn: number) {
+    return this.presign("PUT", key, expiresIn, {
+      "content-type": mime,
+    });
+  }
+
+  async head(key: string, signal?: AbortSignal) {
+    const response = await this.request("HEAD", key, undefined, {}, signal);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Object HEAD failed (${response.status})`);
+    return {
+      size: Number(response.headers.get("content-length")), etag: response.headers.get("etag") ?? "",
+      modified: response.headers.get("last-modified") ?? "", mime: response.headers.get("content-type") ?? "",
+    };
+  }
+
+  async stream(key: string, options?: { signal?: AbortSignal; etag?: string; range?: string }) {
+    const response = await this.request("GET", key, undefined, {
+      ...(options?.etag ? { "if-match": options.etag } : {}),
+      ...(options?.range ? { range: options.range } : {}),
+    }, options?.signal);
+    if ([404, 412].includes(response.status)) return null;
+    if (response.ok || response.status === 416) return response;
+    await response.body?.cancel();
+    throw new Error(`Object read failed (${response.status})`);
+  }
+
+  private async presign(method: "GET" | "PUT", key: string, expiresIn: number, extra: Record<string, string>) {
     const endpoint = this.objectUrl(key);
     const amzDate = toAmzDate(new Date());
     const dateStamp = amzDate.slice(0, 8);
     const credentialScope = `${dateStamp}/${this.options.region}/s3/aws4_request`;
 
+    const values: Record<string, string> = { ...extra, host: endpoint.host };
+    const names = Object.keys(values).sort();
+    const signed = names.join(";");
     const query = [
       ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
       ["X-Amz-Credential", `${this.options.accessKeyId}/${credentialScope}`],
       ["X-Amz-Date", amzDate],
       ["X-Amz-Expires", String(expiresIn)],
-      ["X-Amz-SignedHeaders", "host"],
+      ["X-Amz-SignedHeaders", signed],
     ] as const;
     const canonicalQuery = query
       .map(([name, value]) => `${encodeSegment(name)}=${encodeSegment(value)}`)
@@ -53,11 +92,11 @@ export class S3FetchObjectStorage implements ObjectStorage {
       .join("&");
 
     const canonicalRequest = [
-      "GET",
+      method,
       endpoint.pathname,
       canonicalQuery,
-      `host:${endpoint.host}\n`,
-      "host",
+      names.map((name) => `${name}:${values[name]}\n`).join(""),
+      signed,
       "UNSIGNED-PAYLOAD",
     ].join("\n");
     const stringToSign = [
@@ -91,10 +130,11 @@ export class S3FetchObjectStorage implements ObjectStorage {
   }
 
   private async request(
-    method: "GET" | "PUT",
+    method: "GET" | "PUT" | "HEAD" | "DELETE",
     key: string,
     body?: Uint8Array,
-    contentType?: string,
+    extra: Record<string, string> = {},
+    signal?: AbortSignal,
   ) {
     const endpoint = this.objectUrl(key);
 
@@ -103,11 +143,11 @@ export class S3FetchObjectStorage implements ObjectStorage {
     const amzDate = toAmzDate(new Date());
     const dateStamp = amzDate.slice(0, 8);
     const canonicalHeaderValues: Record<string, string> = {
+      ...extra,
       host: endpoint.host,
       "x-amz-content-sha256": payloadHash,
       "x-amz-date": amzDate,
     };
-    if (contentType) canonicalHeaderValues["content-type"] = contentType;
 
     const signedHeaders = Object.keys(canonicalHeaderValues).sort().join(";");
     const canonicalHeaders = Object.keys(canonicalHeaderValues)
@@ -145,16 +185,23 @@ export class S3FetchObjectStorage implements ObjectStorage {
       "x-amz-content-sha256": payloadHash,
       "x-amz-date": amzDate,
     });
-    if (contentType) headers.set("content-type", contentType);
+    for (const [name, value] of Object.entries(extra)) headers.set(name, value);
 
     const requestInit: RequestInit = {
       method,
       headers,
+      signal,
+      redirect: "error",
     };
     if (method === "PUT") {
       requestInit.body = payload as unknown as BodyInit;
     }
     return fetch(endpoint, requestInit);
+  }
+
+  async delete(key: string) {
+    const response = await this.request("DELETE", key);
+    if (!response.ok && response.status !== 404) throw new Error(`S3 delete failed with status ${response.status}`);
   }
 }
 

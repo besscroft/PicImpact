@@ -1,5 +1,4 @@
 import ExifReader from "exifreader";
-import { heicTo } from "heic-to";
 import { rgbaToThumbHash } from "thumbhash";
 
 export type ExifInfo = {
@@ -51,7 +50,7 @@ function exifDesc(tag: unknown): string {
 /**
  * 解析图片 EXIF 信息（与 v3 的 exif 字段结构保持一致，便于备份互通）。
  */
-export async function readImageExif(file: ArrayBuffer) {
+export async function readImageExif(file: ArrayBuffer | Buffer) {
   const tags = await ExifReader.load(file);
   const exif = emptyExif();
   exif.make = exifDesc(tags?.Make);
@@ -186,6 +185,7 @@ export function isHeicFile(file: File) {
  * 使前台 <img> 可正常显示；转换本身失败时抛错，由调用方降级原样上传。
  */
 export async function convertHeicToJpeg(file: File): Promise<File> {
+  const { heicTo } = await import("heic-to");
   const blob = await heicTo({ blob: file, type: "image/jpeg", quality: 0.9 });
   const stem = file.name.replace(/\.[^.]+$/, "");
   return new File([blob], `${stem}.jpg`, { type: "image/jpeg" });

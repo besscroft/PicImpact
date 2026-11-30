@@ -8,6 +8,8 @@ import { createPostgresPool } from "./db/pool";
 import { DrizzlePicImpactStore } from "./store";
 import { createStorageResolver } from "./storage-config";
 import { S3ObjectStorage } from "./storage-s3";
+import { ProcessingRepository } from "./processing/repository";
+import { ProcessingService } from "./processing/service";
 
 const db = createPostgresDb(createPostgresPool(process.env.DATABASE_URL));
 const store = new DrizzlePicImpactStore(db);
@@ -17,12 +19,15 @@ const auth = createAuth(db, {
   passkeyRpId: process.env.BETTER_AUTH_PASSKEY_RP_ID,
   passkeyRpName: process.env.BETTER_AUTH_PASSKEY_RP_NAME,
 });
+const storageResolver = createStorageResolver(store, {
+  createS3: (options) => new S3ObjectStorage(options),
+});
+const processing = new ProcessingService(new ProcessingRepository(db), storageResolver);
 const app = createApp({
   store,
   auth,
-  storageResolver: createStorageResolver(store, {
-    createS3: (options) => new S3ObjectStorage(options),
-  }),
+  storageResolver,
+  processing,
 });
 
 app.get("*", (c, next) => {

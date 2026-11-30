@@ -37,7 +37,8 @@ import {
   switchThumbCls,
 } from "../admin/shared";
 import { BlurhashImage } from "../components/BlurhashImage";
-import type { AdminPhotoPage, Album } from "../types";
+import { mergeProcessing, photoPreviewSource, useProcessingPolling } from "../media-client";
+import type { AdminPhotoPage, Album, Photo } from "../types";
 import { getAlbumWorkspace, type AlbumFilter } from "./album-workspace";
 
 const THEME_OPTIONS = [
@@ -425,25 +426,26 @@ function AlbumDetails(props: {
   onToggle: () => void;
   onDelete: () => void;
 }) {
-  const [preview, setPreview] = createSignal<{ url: string; alt: string; blurhash?: string | null } | null>(null);
-  const [previewFailed, setPreviewFailed] = createSignal(false);
+  const [preview, setPreview] = createSignal<Photo | null>(null);
+  useProcessingPolling(() => {
+    const current = preview();
+    return current ? [current] : [];
+  }, false, (patches) => {
+    if (patches.size) setPreview((current) => current ? mergeProcessing(current, patches) : current);
+  });
 
   createEffect(
     () => props.album.album_value,
     (path) => {
       const controller = new AbortController();
       setPreview(null);
-      setPreviewFailed(false);
       const params = new URLSearchParams({ album: path, pageSize: "1" });
       void fetch(`/api/photos?${params}`, { signal: controller.signal })
         .then(async (response) => {
           if (!response.ok) return;
           const { data } = (await response.json()) as AdminPhotoPage;
           const photo = data[0];
-          const url = photo?.preview_url || photo?.url;
-          if (url && !controller.signal.aborted) {
-            setPreview({ url, alt: photo.title || `${props.album.name}中的照片`, blurhash: photo?.blurhash });
-          }
+          if (photo && !controller.signal.aborted) setPreview(photo);
         })
         .catch(() => undefined);
       onCleanup(() => controller.abort());
@@ -464,14 +466,13 @@ function AlbumDetails(props: {
           {albumHref(props.album.album_value)}
         </p>
       </header>
-      <Show when={!previewFailed() && preview()}>
+      <Show when={preview()}>
         {(photo) => (
           <BlurhashImage
             class="mx-4 mt-3 block h-[108px] w-[calc(100%-32px)] rounded-md bg-secondary"
-            src={photo().url}
+            src={photoPreviewSource(photo())}
             blurhash={photo().blurhash}
-            alt={photo().alt}
-            onError={() => setPreviewFailed(true)}
+            alt={photo().title || `${props.album.name}中的照片`}
           />
         )}
       </Show>

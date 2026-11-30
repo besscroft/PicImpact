@@ -29,6 +29,8 @@ export type Photo = {
   type?: number;
   album_value?: string;
   album_name?: string;
+  media_managed?: boolean;
+  processing_status?: "pending" | "processing" | "completed" | "partial" | "failed" | "paused" | null;
 };
 
 export type AdminPhotoPage = {

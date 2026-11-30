@@ -5,11 +5,13 @@ import { type Context, type Next } from "hono";
 
 import { isStorageProvider, type StorageProvider } from "../storage-provider";
 import { BackupValidationError, parseBackupEnvelope } from "./backup/format";
-import type { BackupJsonValue } from "./backup/types";
+import type { BackupImageRecord, BackupJsonValue } from "./backup/types";
 import { encodePath, StorageWriteDeniedError, type ObjectStorage } from "./storage";
 import { withS3LegacyFallbacks, type StorageResolver } from "./storage-config";
 import type { PicImpactStore } from "./store";
 import { exportBackup, importBackup } from "./store";
+import { classifyUpload, isManagedKey } from "./processing/model";
+import { jobRequest, ProcessingError, uploadConfirmation, uploadRequest, type ProcessingService } from "./processing/service";
 
 type AuthHandler = {
   handler(request: Request): Response | Promise<Response>;
@@ -148,6 +150,7 @@ export function createApp(options: {
   storage?: ObjectStorage;
   maxUploadBytes?: number;
   storageResolver?: StorageResolver;
+  processing?: ProcessingService;
 }) {
   const app = new Hono();
   const resolveStorage: StorageResolver = async (provider) =>
@@ -200,6 +203,79 @@ export function createApp(options: {
   app.use("/api/admin", requireAuth);
   app.use("/api/admin/*", requireAuth);
 
+  const processing = options.processing;
+  const decorate = async <T extends { id: string }>(items: T[], publicOnly: boolean) =>
+    processing ? processing.decorate(items, publicOnly) : items;
+  if (processing) {
+    app.get("/api/photos/uploads/capabilities", async (c) => c.json({
+      data: { s3: false, r2: await processing.available() },
+    }));
+    app.post("/api/photos/uploads/authorize", async (c) => {
+      const input = parseBody(uploadRequest, await c.req.json().catch(() => null));
+      return c.json(await processing.authorize(input), 201);
+    });
+    app.post("/api/photos/uploads/:id/confirm", async (c) => {
+      const input = parseBody(uploadConfirmation, await c.req.json().catch(() => null));
+      if (!(await options.store.listAlbums()).some((album) => album.album_value === input.album && album.del === 0)) {
+        return c.json(jsonError("找不到所选相册", 400), 400);
+      }
+      return c.json({ data: await processing.confirm(c.req.param("id"), input) }, 201);
+    });
+    app.get("/api/admin/processing", async (c) => c.json({ data: await processing.repo.statistics() }));
+    app.post("/api/photos/:id/processing", async (c) => {
+      const input = parseBody(jobRequest, await c.req.json().catch(() => null));
+      return c.json({ data: { scheduled: await processing.manage(c.req.param("id"), input) } });
+    });
+    const status = (publicOnly: boolean) => async (c: Context) => {
+      const ids = [...new Set(c.req.queries("id") ?? [])];
+      if (ids.length > 100 || ids.some((id) => id.length > 50)) return c.json(jsonError("Invalid photo IDs", 400), 400);
+      c.header("Cache-Control", "private, no-store");
+      return c.json({ data: await processing.presentation(ids, publicOnly) });
+    };
+    app.get("/api/photos/processing", status(false));
+    app.get("/api/public/processing", status(true));
+
+    const media = async (c: Context) => {
+      const notFound = () => c.json(jsonError("Object not found", 404), 404);
+      c.header("Cache-Control", "private, no-store");
+      const id = c.req.param("id")!;
+      const kind = c.req.param("kind");
+      const version = c.req.param("version");
+      const [row] = await processing.repo.presentation([id], false);
+      if (!row) return notFound();
+      const publicPhoto = row.image.show === 0;
+      if (!publicPhoto && options.auth && !(await options.auth.api.getSession({ headers: c.req.raw.headers }))) return notFound();
+      const { source, thumbnail } = row;
+      const videoOnly = classifyUpload(source.filename, source.mime) === "video";
+      const isThumbnail = kind === "thumbnail";
+      if (isThumbnail && (!thumbnail?.key || !thumbnail.location || version !== thumbnail.version)) return notFound();
+      if (!isThumbnail && version) return notFound();
+      const key = isThumbnail ? thumbnail?.key : kind === "video" ? source.videoKey ?? (videoOnly ? source.key : null)
+        : kind === "original" && !videoOnly ? source.key : null;
+      if (!key) return notFound();
+      const storage = await processing.locate(isThumbnail ? "r2" : source.provider, isThumbnail ? thumbnail!.location! : source.location);
+      const etag = isThumbnail ? `"${version}"` : undefined;
+      const headers = new Headers({
+        "Cache-Control": publicPhoto && isThumbnail ? "private, no-cache" : "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Type": isThumbnail ? "image/webp" : kind === "video" ? source.videoMime ?? source.mime : source.mime,
+      });
+      if (etag) headers.set("ETag", etag);
+      if (etag && publicPhoto && c.req.header("If-None-Match") === etag) return new Response(null, { status: 304, headers });
+      const object = await storage.stream!(key, { signal: c.req.raw.signal, etag: key === source.key ? source.etag : undefined,
+        range: isThumbnail ? undefined : c.req.header("Range") });
+      if (!object) return notFound();
+      for (const name of ["Content-Length", "Content-Range", "Accept-Ranges"]) {
+        const value = object.headers.get(name);
+        if (value) headers.set(name, value);
+      }
+      const response = new Response(object.body, { status: object.status, headers });
+      return response;
+    };
+    app.get("/api/media/:id/:kind", media);
+    app.get("/api/media/:id/:kind/:version", media);
+  }
+
   app.get("/api/session", async (c) => {
     c.header("Cache-Control", "no-store");
     if (!options.auth) {
@@ -249,7 +325,8 @@ export function createApp(options: {
     const page = Number(c.req.query("page") ?? 1);
     const pageSize = Number(c.req.query("pageSize") ?? c.req.query("limit") ?? 24);
     const album = c.req.query("album") ?? "/";
-    return c.json(await options.store.listPublicImages({ album, page, pageSize }));
+    const result = await options.store.listPublicImages({ album, page, pageSize });
+    return c.json({ ...result, data: await decorate(result.data, true) });
   });
 
   /**
@@ -259,7 +336,7 @@ export function createApp(options: {
    */
   app.get("/api/public/map", async (c) => {
     c.header("Cache-Control", "public, max-age=60");
-    return c.json({ data: await options.store.listMapImages() });
+    return c.json({ data: await decorate(await options.store.listMapImages(), true) });
   });
 
   app.get("/api/public/images/:id", async (c) => {
@@ -267,7 +344,8 @@ export function createApp(options: {
     const image = await options.store.getPublicImage(id);
     if (!image) return c.json(jsonError("Image not found", 404), 404);
     const neighbors = await options.store.getPublicImageNeighbors(id, image.album_value ?? "/");
-    return c.json({ data: image, neighbors });
+    const [data] = await decorate([image], true);
+    return c.json({ data, neighbors: { previous: neighbors.previous ? { id: neighbors.previous.id } : null, next: neighbors.next ? { id: neighbors.next.id } : null } });
   });
 
   /**
@@ -299,6 +377,18 @@ export function createApp(options: {
   });
 
   app.get("/api/public/download/:id/presigned", async (c) => {
+    if (processing) {
+      const image = await options.store.getPublicImage(c.req.param("id"));
+      const source = await processing.repo.seen(c.req.param("id"));
+      if (image && source) {
+        const storage = await processing.locate(source.source.provider, source.source.location);
+        if (storage.presignedGetUrl) {
+          const url = await storage.presignedGetUrl(source.source.key);
+          c.header("Cache-Control", "private, max-age=60");
+          return c.json({ data: { url, filename: deriveDownloadFilename(image.image_name, image.image_name) } });
+        }
+      }
+    }
     const selection = c.req.query("storage");
     if (selection !== undefined && !isStorageProvider(selection)) {
       return c.json(jsonError("Unsupported storage type", 400), 400);
@@ -319,6 +409,23 @@ export function createApp(options: {
   });
 
   app.get("/api/public/download/:id", async (c) => {
+    if (processing) {
+      const image = await options.store.getPublicImage(c.req.param("id"));
+      const source = await processing.repo.seen(c.req.param("id"));
+      if (image && source) {
+        const storage = await processing.locate(source.source.provider, source.source.location);
+        const object = await storage.stream?.(source.source.key, { signal: c.req.raw.signal });
+        if (!object) return c.json(jsonError("Object not found", 404), 404);
+        return new Response(object.body, {
+          status: object.status,
+          headers: {
+            "Content-Type": source.source.mime,
+            "Content-Disposition": buildContentDisposition(deriveDownloadFilename(image.image_name, image.image_name)),
+            "Cache-Control": "private, no-store",
+          },
+        });
+      }
+    }
     const selection = c.req.query("storage");
     if (selection !== undefined && !isStorageProvider(selection)) {
       return c.json(jsonError("Unsupported storage type", 400), 400);
@@ -342,11 +449,10 @@ export function createApp(options: {
     });
   });
 
-  app.get("/api/admin/dashboard", async (c) =>
-    c.json({
-      data: await options.store.getDashboard(),
-    }),
-  );
+  app.get("/api/admin/dashboard", async (c) => {
+    const data = await options.store.getDashboard();
+    return c.json({ data: { ...data, recentUploads: await decorate(data.recentUploads, false) } });
+  });
 
   app.get("/api/photos", async (c) => {
     const query = c.req.query();
@@ -360,7 +466,7 @@ export function createApp(options: {
       focus: query.focus,
     });
     return c.json({
-      data: page.data,
+      data: await decorate(page.data, false),
       page: page.page,
       pageSize: page.pageSize,
       total: page.total,
@@ -517,6 +623,18 @@ export function createApp(options: {
       .split("/")
       .map((segment) => decodeURIComponent(segment))
       .join("/");
+    if (isManagedKey(key)) return c.json(jsonError("Object not found", 404), 404);
+    const session = options.auth
+      ? await options.auth.api.getSession({ headers: c.req.raw.headers })
+      : null;
+    const legacyImages = await options.store.listImages();
+    const image = legacyImages.find((item) =>
+      [(item as BackupImageRecord & { image_key?: string | null }).image_key, deriveKeyFromUrl(item.url), deriveKeyFromUrl(item.preview_url)]
+        .some((candidate) => candidate === key),
+    );
+    if (image?.del !== undefined && image.del !== 0) return c.json(jsonError("Object not found", 404), 404);
+    if (image && image.show !== 0 && options.auth && !session) return c.json(jsonError("Object not found", 404), 404);
+    if (!image && options.auth && !session) return c.json(jsonError("Object not found", 404), 404);
     const object = await storage.get(key);
     if (!object) return c.json(jsonError("Object not found", 404), 404);
     return new Response(object.body as unknown as BodyInit, {
@@ -657,6 +775,9 @@ export function createApp(options: {
 
   app.notFound((c) => c.json(jsonError("Not found", 404), 404));
   app.onError((error, c) => {
+    if (error instanceof ProcessingError) {
+      return c.json(jsonError(error.message, error.status), error.status);
+    }
     if (error instanceof HTTPInputError) {
       return c.json(jsonError(error.message, 400, error.details), 400);
     }
@@ -750,6 +871,7 @@ function deriveKeyFromUrl(url: string | null): string | null {
     key = match[1].slice(1);
     if (key.startsWith("api/storage/")) key = key.slice("api/storage/".length);
   }
+  key = key.replace(/^\/?api\/storage\//, "");
   return key
     .split("/")
     .map((segment) => {

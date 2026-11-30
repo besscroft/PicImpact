@@ -4,6 +4,7 @@ import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { albumHref, exifField, labelsOf } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
+import { mergeProcessing, photoDetailSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import { closePreview, navigate } from "../router";
 import type { PublicImageDetail } from "../types";
 
@@ -30,6 +31,16 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
   const [error, setError] = createSignal<string | null>(null);
   const [downloading, setDownloading] = createSignal(false);
   const [downloadError, setDownloadError] = createSignal<string | null>(null);
+  const [failedSource, setFailedSource] = createSignal<string | null>(null);
+  const [failedFallback, setFailedFallback] = createSignal<string | null>(null);
+  const [playLivePhoto, setPlayLivePhoto] = createSignal(false);
+
+  useProcessingPolling(() => {
+    const photo = detail()?.data;
+    return photo ? [photo] : [];
+  }, true, (patches) => {
+    if (patches.size) setDetail((current) => current ? { ...current, data: mergeProcessing(current.data, patches) } : current);
+  });
 
   // 快速切换上一张/下一张时丢弃过期响应，避免旧数据覆盖新照片
   let requestSeq = 0;
@@ -56,6 +67,9 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
   createEffect(
     () => props.id,
     () => {
+      setFailedSource(null);
+      setFailedFallback(null);
+      setPlayLivePhoto(false);
       void load();
     },
   );
@@ -218,7 +232,16 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
               {downloadError()}
             </span>
           </Show>
-          <Show when={detail()?.data.url}>
+          <Show when={detail()?.data.media_managed && (detail()?.data.url || detail()?.data.video_url)}>
+            <a
+              class="cursor-pointer text-[0.78rem] text-inherit no-underline transition-colors hover:text-gallery-primary"
+              href={`/api/public/download/${encodeURIComponent(props.id)}`}
+              download={detail()?.data.image_name ?? ""}
+            >
+              {detail()?.data.url ? "下载原图" : "下载原视频"}
+            </a>
+          </Show>
+          <Show when={!detail()?.data.media_managed && detail()?.data.url}>
             <button
               class="cursor-pointer border-0 bg-none p-0 font-[inherit] text-[0.78rem] text-inherit transition-colors hover:text-gallery-primary disabled:cursor-default disabled:opacity-60"
               type="button"
@@ -268,12 +291,19 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
       <Show when={!loading() && detail()}>
         {(payload) => {
           const current = () => payload().data;
-          const source = () => current().preview_url || current().url;
+          const primarySource = () => photoDetailSource(current());
+          const source = () => {
+            const primary = primarySource();
+            const fallback = current().preview_url;
+            if (primary !== failedSource()) return primary;
+            return fallback && fallback !== primary && fallback !== failedFallback() ? fallback : null;
+          };
+          const live = () => current().media_managed && current().url && current().video_url;
           return (
             <main class={mainGridCls}>
               <section class={stageCls}>
                 <Show
-                  when={current().type !== 2}
+                  when={current().type !== 2 || (live() && !playLivePhoto())}
                   fallback={
                     <video
                       class="block h-[calc(100dvh-116px)] w-full object-contain max-[760px]:h-[56dvh]"
@@ -286,22 +316,28 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                     />
                   }
                 >
-                  <Show
-                    when={source()}
-                    fallback={
-                      <div class="grid h-full min-h-[150px] w-full place-items-center text-[0.62rem] tracking-[0.12em]">
-                        NO IMAGE
-                      </div>
-                    }
-                  >
-                    <BlurhashImage
-                      class={mediaCls}
-                      src={source() ?? ""}
-                      blurhash={current().blurhash}
-                      fit="contain"
-                      alt={current().title ?? current().image_name ?? ""}
-                    />
+                  <BlurhashImage
+                    class={mediaCls}
+                    src={source()}
+                    blurhash={current().blurhash}
+                    fit="contain"
+                    loading="eager"
+                    alt={current().title ?? current().image_name ?? ""}
+                    onError={() => {
+                      if (source() === primarySource()) setFailedSource(primarySource());
+                      else setFailedFallback(source());
+                    }}
+                  />
+                  <Show when={failedSource()}>
+                    <span class="absolute bottom-4 rounded-full bg-gallery-bg/90 px-3 py-1.5 text-xs text-gallery-ink" role="status">
+                      {source() ? "原图无法在浏览器中显示，当前显示缩略图" : photoProcessingLabel(current().processing_status) || "无法预览，请下载原图"}
+                    </span>
                   </Show>
+                </Show>
+                <Show when={live()}>
+                  <button class="absolute right-4 top-4 cursor-pointer rounded-full border border-gallery-border bg-gallery-bg/90 px-3 py-1.5 text-xs text-gallery-ink" type="button" onClick={() => setPlayLivePhoto((playing) => !playing)}>
+                    {playLivePhoto() ? "查看静态照片" : "播放 Live Photo"}
+                  </button>
                 </Show>
                 <Show when={payload().neighbors.previous}>
                   {(previous) => (

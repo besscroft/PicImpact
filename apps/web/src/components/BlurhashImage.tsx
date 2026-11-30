@@ -51,7 +51,7 @@ export function blurhashDataUrl(hash: string | null | undefined): string | null 
  * 以防动态拼接 class 导致 Tailwind 扫描不到。
  */
 export function BlurhashImage(props: {
-  src: string;
+  src?: string | null;
   alt?: string;
   blurhash?: string | null;
   fit?: "cover" | "contain";
@@ -87,20 +87,22 @@ export function BlurhashImage(props: {
           />
         )}
       </Show>
-      <div
-        class="absolute inset-0 transition-opacity duration-700 ease-out"
-        style={{ opacity: loaded() ? 1 : 0 }}
-      >
-        <img
-          class="block size-full"
-          style={{ "object-fit": fit() }}
-          src={props.src}
-          alt={props.alt ?? ""}
-          loading={props.loading}
-          onLoad={() => setLoaded(true)}
-          onError={(event) => props.onError?.(event)}
-        />
-      </div>
+      <Show when={props.src}>
+        <div
+          class="absolute inset-0 transition-opacity duration-700 ease-out"
+          style={{ opacity: loaded() ? 1 : 0 }}
+        >
+          <img
+            class={`block size-full ${props.imgClass ?? ""}`}
+            style={{ "object-fit": fit() }}
+            src={props.src ?? ""}
+            alt={props.alt ?? ""}
+            loading={props.loading ?? "lazy"}
+            onLoad={() => setLoaded(true)}
+            onError={(event) => props.onError?.(event)}
+          />
+        </div>
+      </Show>
     </div>
   );
 }

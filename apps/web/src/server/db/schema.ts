@@ -1,5 +1,6 @@
 import {
   boolean,
+  bigint,
   index,
   integer,
   jsonb,
@@ -59,6 +60,60 @@ export const configs = pgTable(
     configKeyIdx: uniqueIndex("configs_config_key_idx").on(table.config_key),
   }),
 );
+
+export const photoSources = pgTable("photo_sources", {
+  imageId: varchar("image_id", { length: 50 }).primaryKey().references(() => images.id),
+  provider: text("provider").$type<"s3" | "r2">().notNull(),
+  location: text("location").notNull(),
+  key: text("object_key").notNull(),
+  size: bigint("size", { mode: "number" }).notNull(),
+  etag: text("etag").notNull(),
+  modified: text("last_modified").notNull(),
+  mime: text("mime").notNull(),
+  filename: text("filename").notNull(),
+  videoKey: text("video_key"),
+  videoMime: text("video_mime"),
+  revision: text("revision").notNull(),
+}, (table) => [uniqueIndex("photo_sources_location_key_idx").on(table.location, table.key)]);
+
+export const photoResources = pgTable("photo_resources", {
+  imageId: varchar("image_id", { length: 50 }).notNull().references(() => images.id),
+  kind: text("kind").$type<import("../processing/model").ResourceKind>().notNull(),
+  revision: text("revision").notNull(),
+  version: text("version").notNull(),
+  location: text("location"),
+  key: text("object_key"),
+  width: integer("width"),
+  height: integer("height"),
+}, (table) => [primaryKey({ columns: [table.imageId, table.kind] })]);
+
+export const photoJobs = pgTable("photo_jobs", {
+  imageId: varchar("image_id", { length: 50 }).primaryKey().references(() => images.id),
+  revision: text("revision").notNull(),
+  status: text("status").$type<import("../processing/model").ProcessingStatus>().notNull().default("pending"),
+  resources: jsonb("resources").$type<import("../processing/model").ResourceKind[]>().notNull(),
+  force: boolean("force").notNull().default(false),
+  priority: integer("priority").notNull().default(0),
+  attempts: integer("attempts").notNull().default(0),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  token: text("token"),
+  error: text("error"),
+}, (table) => [index("photo_jobs_claim_idx").on(table.status, table.priority, table.availableAt)]);
+
+export const photoUploads = pgTable("photo_uploads", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  provider: text("provider").$type<"s3" | "r2">().notNull(),
+  location: text("location").notNull(),
+  key: text("object_key").notNull(),
+  filename: text("filename").notNull(),
+  mime: text("mime").notNull(),
+  size: bigint("size", { mode: "number" }).notNull(),
+  videoKey: text("video_key"),
+  videoMime: text("video_mime"),
+  videoSize: bigint("video_size", { mode: "number" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
 
 export const albums = pgTable(
   "albums",
@@ -226,6 +281,10 @@ export const passkey = pgTable(
 
 export const schema = {
   images,
+  photoSources,
+  photoResources,
+  photoJobs,
+  photoUploads,
   configs,
   albums,
   imagesAlbumsRelation,

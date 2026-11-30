@@ -1,0 +1,125 @@
+import { z } from "zod";
+import type { StorageProvider } from "../../storage-provider";
+import type { StorageResolver } from "../storage-config";
+import type { BackupImageRecord } from "../backup/types";
+import { classifyUpload, MANAGED_FOLDER, mediaUrl, RESOURCE_KINDS, type ResourceKind } from "./model";
+import { ProcessingRepository, type Source, type Upload } from "./repository";
+
+const file = z.object({ name: z.string().min(1).max(255), mime: z.string().max(120), size: z.number().int().positive().safe() });
+export const uploadRequest = z.object({ provider: z.enum(["r2", "s3"]), file, video: file.optional() });
+export const uploadConfirmation = z.object({ album: z.string().min(1), title: z.string().max(200).optional(), detail: z.string().optional(), labels: z.array(z.string()).max(100).optional() });
+export const jobRequest = z.object({ action: z.enum(["retry", "rebuild", "pause", "resume"]), resources: z.array(z.enum(RESOURCE_KINDS)).min(1).optional(), priority: z.number().int().min(-100).max(100).default(0) });
+
+export class ProcessingError extends Error {
+  constructor(message: string, readonly status: 400 | 404 | 409 | 503) { super(message); }
+}
+
+export function sourceRevision(source: Pick<Source, "location" | "key" | "size" | "etag" | "modified">) {
+  return JSON.stringify([source.location, source.key, source.size, source.etag, source.modified]);
+}
+
+export class ProcessingService {
+  constructor(readonly repo: ProcessingRepository, readonly resolve: StorageResolver) {}
+
+  async available() {
+    return Boolean((await this.resolve("r2")).managed);
+  }
+
+  async authorize(input: z.infer<typeof uploadRequest>) {
+    if (input.provider !== "r2") throw new ProcessingError("受管上传仅支持 R2，请使用兼容上传入口。", 503);
+    const resolution = await this.resolve(input.provider);
+    const target = resolution.managed;
+    if (!target?.storage.presignedPutUrl || !(await this.available())) throw new ProcessingError("需要配置 R2 API 凭据及所选存储。", 503);
+    const mime = input.file.mime || "application/octet-stream";
+    const videoMime = input.video ? input.video.mime || "application/octet-stream" : null;
+    const kind = classifyUpload(input.file.name, mime);
+    if (!kind || (input.video && (kind !== "image" || classifyUpload(input.video.name, videoMime!) !== "video"))) {
+      throw new ProcessingError("所选图片或视频格式不受支持。", 400);
+    }
+    if (input.file.size > resolution.maxUploadBytes || (input.video?.size ?? 0) > resolution.maxUploadBytes) {
+      throw new ProcessingError(`文件超过上传限制（${resolution.maxUploadBytes} 字节）。`, 400);
+    }
+    const id = crypto.randomUUID();
+    const folder = [resolution.storageFolder, MANAGED_FOLDER, id].filter(Boolean).join("/");
+    const objectKey = (role: string, name: string) => `${folder}/${role}${name.match(/\.[a-z0-9]{1,10}$/i)?.[0].toLowerCase() ?? ""}`;
+    const key = objectKey("original", input.file.name);
+    const videoKey = input.video ? objectKey("video", input.video.name) : null;
+    const ttl = 30 * 60;
+    const upload: Upload = { id, provider: input.provider, location: target.location, key, filename: input.file.name, mime,
+      size: input.file.size, videoKey, videoMime, videoSize: input.video?.size ?? null, expiresAt: new Date(Date.now() + ttl * 1000) };
+    await this.repo.createUpload(upload);
+    const sign = async (object: string, type: string, size: number) => ({
+      url: await target.storage.presignedPutUrl!(object, type, size, ttl), headers: { "Content-Type": type },
+    });
+    return { id, original: await sign(key, mime, upload.size), video: videoKey ? await sign(videoKey, videoMime!, upload.videoSize!) : null };
+  }
+
+  async confirm(id: string, input: z.infer<typeof uploadConfirmation>) {
+    const existing = await this.repo.seen(id);
+    if (existing) return { id, processing_status: existing.job?.status ?? null };
+    const upload = await this.repo.getUpload(id);
+    if (!upload || upload.expiresAt <= new Date()) throw new ProcessingError("上传会话已过期。", 409);
+    const target = await this.locate(upload.provider, upload.location);
+    const verify = async (key: string, size: number, mime: string) => {
+      const info = await target.head!(key, AbortSignal.timeout(15_000));
+      if (!info) {
+        throw new ProcessingError("无法确认上传对象，请检查上传结果。", 409);
+      }
+      if (info.size !== size || info.mime !== mime || !info.etag || !info.modified) {
+        await target.delete?.(key);
+        throw new ProcessingError("上传对象与授权内容不一致。", 409);
+      }
+      return info;
+    };
+    const info = await verify(upload.key, upload.size, upload.mime);
+    if (upload.videoKey) await verify(upload.videoKey, upload.videoSize!, upload.videoMime!);
+    const source = { ...info, imageId: id, provider: upload.provider, location: upload.location, key: upload.key,
+      filename: upload.filename, videoKey: upload.videoKey, videoMime: upload.videoMime };
+    const videoOnly = classifyUpload(upload.filename, upload.mime) === "video";
+    if (!(await this.repo.confirm(upload, { ...source, revision: sourceRevision(source) }, { ...input, videoOnly }))) {
+      throw new ProcessingError("上传会话已过期。", 409);
+    }
+    return { id, processing_status: videoOnly ? null : "pending" };
+  }
+
+  async locate(provider: StorageProvider, location: string) {
+    const target = (await this.resolve(provider)).managed;
+    if (!target || target.location !== location) throw new ProcessingError("照片所在的对象存储不可用。", 503);
+    return target.storage;
+  }
+
+  async presentation(ids: string[], publicOnly: boolean) {
+    const rows = await this.repo.presentation(ids, publicOnly);
+    return rows.map(({ image, job, thumbnail, source }) => {
+      const videoOnly = !job && classifyUpload(source.filename, source.mime) === "video";
+      return {
+        id: image.id, url: videoOnly ? null : mediaUrl(image.id, "original"),
+        video_url: videoOnly || source.videoKey ? mediaUrl(image.id, "video") : null,
+        preview_url: thumbnail ? mediaUrl(image.id, "thumbnail", thumbnail.version) : null,
+        processing_status: job?.status ?? null, media_managed: true,
+        width: image.width, height: image.height, blurhash: image.blurhash, exif: image.exif, lat: image.lat, lon: image.lon,
+      };
+    });
+  }
+
+  async decorate<T extends Pick<BackupImageRecord, "id">>(items: T[], publicOnly: boolean) {
+    const values = new Map((await this.presentation(items.map((item) => item.id), publicOnly)).map((item) => [item.id, item]));
+    return items.map((item) => {
+      const managed = values.get(item.id);
+      if (!managed) return item;
+      const { image_key: _, ...safe } = item as T & { image_key?: string };
+      return { ...safe, ...managed };
+    });
+  }
+
+  async manage(id: string, input: { action: "retry" | "rebuild" | "pause" | "resume"; resources?: ResourceKind[]; priority: number }) {
+    if (input.action === "pause" || input.action === "resume") return this.repo.control(id, input.action);
+    const current = await this.repo.seen(id);
+    if (!current || classifyUpload(current.source.filename, current.source.mime) !== "image") throw new ProcessingError("找不到可处理的原图。", 404);
+    const storage = await this.locate(current.source.provider, current.source.location);
+    const info = await storage.head!(current.source.key, AbortSignal.timeout(15_000));
+    if (!info?.etag || !info.modified) throw new ProcessingError("原图不存在。", 404);
+    const source = { ...current.source, ...info };
+    return this.repo.schedule({ ...source, revision: sourceRevision(source) }, [...new Set(input.resources ?? RESOURCE_KINDS)], input.action === "rebuild", input.priority);
+  }
+}

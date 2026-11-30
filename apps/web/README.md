@@ -158,6 +158,32 @@ value remains a fallback for uploads and proxy links without a provider.
   the app serves the files through `/api/storage/`. A hostname without a scheme
   is treated as HTTPS.
 
+### Managed image derivatives
+
+When R2 API credentials are configured, the upload page uses a managed upload
+session that sends original bytes directly to object storage. The API confirms
+the object with a HEAD request before creating the photo row and its persistent
+processing job; the original file is never replaced or converted.
+The R2 bucket must allow browser `PUT` requests from the site origin and expose
+the `ETag` response header for the confirmation step.
+
+Run the derivative worker separately from the web process:
+
+```shell
+pnpm --filter @picimpact/web process
+```
+
+The worker reads the PostgreSQL-backed queue, generates the thumbnail and
+ThumbHash with Sharp, and writes immutable WebP objects to R2.
+`PICIMPACT_PROCESSING_CONCURRENCY` controls the maximum number of jobs in
+flight (default `1`); `PICIMPACT_PROCESSING_LEASE_MS` controls the job lease
+(default ten minutes). `PICIMPACT_THUMBNAIL_EDGE` and
+`PICIMPACT_THUMBNAIL_QUALITY` set the long-edge size and WebP quality (defaults
+`320` and `80`). `PICIMPACT_PROCESSING_MAX_BYTES` bounds one source read
+(default `512 MiB`) and `PICIMPACT_PROCESSING_FETCH_TIMEOUT_MS` bounds the
+read timeout (default five minutes). If the worker is unavailable, originals remain
+available to authorized viewers and new photos stay in a pending state.
+
 ## Backup compatibility
 
 The API accepts the v3 `picimpact-backup` version 1 envelope:
