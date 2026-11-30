@@ -59,6 +59,8 @@ import type { AdminPhotoPage, Album, Photo } from "../types";
 /* 卡片操作统一为图标按钮，参考 v3 的简约样式 */
 const iconActionCls = `inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
 
+type PhotoVisibilityField = "show" | "show_on_mainpage";
+
 export function PhotosView(props: {
   albums: Album[];
   /** 概览「最近上传」跳转过来时要定位并打开详情的图片 id（仅挂载时消费一次） */
@@ -82,6 +84,7 @@ export function PhotosView(props: {
   const [version, setVersion] = createSignal(0);
   const [editing, setEditing] = createSignal<Photo | null>(null);
   const [viewing, setViewing] = createSignal<Photo | null>(null);
+  const [savingVisibility, setSavingVisibility] = createSignal(false);
   const [binding, setBinding] = createSignal<Photo | null>(null);
   const [bindAlbum, setBindAlbum] = createSignal("");
   const [batchSelecting, setBatchSelecting] = createSignal(false);
@@ -256,23 +259,26 @@ export function PhotosView(props: {
     }
   }
 
-  async function updateShow(photo: Photo, show: number) {
+  async function updateVisibility(field: PhotoVisibilityField, checked: boolean) {
+    const photo = viewing();
+    if (!photo || savingVisibility()) return;
+    const patch = { [field]: checked ? 0 : 1 };
+    setSavingVisibility(true);
     try {
       const response = await fetch(`/api/photos/${encodeURIComponent(photo.id)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ show }),
+        body: JSON.stringify(patch),
       });
       if (!response.ok) throw new Error("更新失败");
       // 静默更新本地数据（列表徽标与详情开关即时反映），不重载列表、不触发骨架屏
-      setPhotos((list) => list.map((item) => (item.id === photo.id ? { ...item, show } : item)));
-      const viewingCurrent = viewing();
-      if (viewingCurrent && viewingCurrent.id === photo.id) {
-        setViewing({ ...viewingCurrent, show });
-      }
+      setPhotos((list) => list.map((item) => (item.id === photo.id ? { ...item, ...patch } : item)));
+      setViewing((current) => current?.id === photo.id ? { ...current, ...patch } : current);
       void props.onChanged();
     } catch (cause) {
       setListError(cause instanceof Error ? cause.message : "更新失败");
+    } finally {
+      setSavingVisibility(false);
     }
   }
 
@@ -569,10 +575,8 @@ export function PhotosView(props: {
                   const current = viewing();
                   if (current) setEditing(current);
                 }}
-                onToggleShow={(checked) => {
-                  const current = viewing();
-                  if (current) void updateShow(current, checked ? 0 : 1);
-                }}
+                savingVisibility={savingVisibility()}
+                onToggleVisibility={(field, checked) => void updateVisibility(field, checked)}
                 onRetryProcessing={() => {
                   const current = viewing();
                   if (current) void retryProcessing(current);
@@ -790,11 +794,15 @@ function PhotoEditDialog(props: { photo: Photo; onClose: () => void; onSaved: ()
 }
 
 /* 图片详情栏 —— 替代弹窗，宽约两张卡片，滑入动画；窄容器时悬浮在右侧 */
-function PhotoInspector(props: {
+type InspectorBodyProps = {
   photo: Photo;
+  savingVisibility: boolean;
+  onToggleVisibility: (field: PhotoVisibilityField, checked: boolean) => void;
+};
+
+function PhotoInspector(props: InspectorBodyProps & {
   onBind: () => void;
   onEdit: () => void;
-  onToggleShow: (checked: boolean) => void;
   onRetryProcessing: () => void;
   onClose: () => void;
 }) {
@@ -881,7 +889,11 @@ function PhotoInspector(props: {
       </header>
       <div class="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
         <Show when={ready()} fallback={<InspectorSkeleton />}>
-          <InspectorBody photo={photo()} onToggleShow={props.onToggleShow} />
+          <InspectorBody
+            photo={photo()}
+            savingVisibility={props.savingVisibility}
+            onToggleVisibility={props.onToggleVisibility}
+          />
         </Show>
       </div>
     </aside>
@@ -890,7 +902,7 @@ function PhotoInspector(props: {
 
 /* 详情栏重内容：大图/视频、标签、EXIF、元信息与开关。骨架期不挂载，滑入动画结束后整块上屏，
    数据渲染和入场动画错开，互不抢帧 */
-function InspectorBody(props: { photo: Photo; onToggleShow: (checked: boolean) => void }) {
+function InspectorBody(props: InspectorBodyProps) {
   const photo = () => props.photo;
 
   const exifRows = () =>
@@ -970,9 +982,15 @@ function InspectorBody(props: { photo: Photo; onToggleShow: (checked: boolean) =
           label="显示状态"
           detail="关闭后图片不会在前台显示"
           checked={photo().show === 0}
-          onChange={(checked) => props.onToggleShow(checked)}
+          disabled={props.savingVisibility}
+          onChange={(checked) => props.onToggleVisibility("show", checked)}
         />
-        <SwitchRow label="首页显示" checked={photo().show_on_mainpage === 0} disabled />
+        <SwitchRow
+          label="首页显示"
+          checked={photo().show_on_mainpage === 0}
+          disabled={props.savingVisibility}
+          onChange={(checked) => props.onToggleVisibility("show_on_mainpage", checked)}
+        />
       </div>
     </>
   );

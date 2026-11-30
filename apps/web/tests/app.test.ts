@@ -839,7 +839,7 @@ describe("PicImpact web API", () => {
   it("resolves storage settings from the config store at request time", async () => {
     const store = new MemoryPicImpactStore();
     const resolveStorage = createStorageResolver(store);
-    expect((await resolveStorage()).maxUploadBytes).toBe(25 * 1024 * 1024);
+    expect((await resolveStorage()).maxUploadBytes).toBe(200 * 1024 * 1024);
     // 未配置驱动时不提供任何对象存储
     expect((await resolveStorage()).storage).toBeNull();
 

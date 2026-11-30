@@ -156,7 +156,7 @@ export function createApp(options: {
   const resolveStorage: StorageResolver = async (provider) =>
     options.storageResolver?.(provider) ?? {
       storage: options.storage ?? null,
-      maxUploadBytes: options.maxUploadBytes ?? 25 * 1024 * 1024,
+      maxUploadBytes: options.maxUploadBytes ?? 200 * 1024 * 1024,
       storageFolder: "",
     };
   app.use(

@@ -71,7 +71,7 @@ function buildS3BucketUrl(endpoint: string | undefined, bucket: string, forcePat
   return forcePathStyle ? `https://${host}/${bucket}` : `https://${bucket}.${host}`;
 }
 
-const DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const DEFAULT_MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
 export function createStorageResolver(store: PicImpactStore, runtime: StorageRuntime = {}): StorageResolver {
   let cachedFingerprint: string | undefined;

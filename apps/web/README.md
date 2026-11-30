@@ -138,7 +138,7 @@ the database integration tests are skipped.
 - Uploading to an unconfigured destination returns 503.
 
 `POST /api/photos/upload` accepts multipart `file`, `storage` (`s3` or `r2`),
-and optional `preview` fields. The upload limit defaults to 25 MiB. Existing
+and optional `preview` fields. The upload limit defaults to 200 MiB per file. Existing
 `storage.max_upload_bytes` values are still honored. The old `storage.driver`
 value remains a fallback for uploads and proxy links without a provider.
 

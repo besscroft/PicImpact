@@ -302,6 +302,7 @@ export function SwitchRow(props: {
       </span>
       <Switch
         class={switchCls}
+        aria-label={props.label}
         checked={props.checked}
         disabled={props.disabled}
         onCheckedChange={(checked) => props.onChange?.(checked)}
