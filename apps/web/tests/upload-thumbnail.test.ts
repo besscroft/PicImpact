@@ -1,6 +1,30 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createUploadThumbnail } from "../src/photo-client";
+import { compressPreviewImage, createUploadThumbnail } from "../src/photo-client";
+
+describe("compressPreviewImage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([true, false])("only returns a persisted preview when Canvas can encode AVIF (%s)", async (supportsAvif) => {
+    const bitmap = { width: 1600, height: 800, close: vi.fn() };
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage: vi.fn() }),
+      toBlob: (callback: BlobCallback, type: string) => callback(new Blob(["preview"], {
+        type: supportsAvif && type === "image/avif" ? "image/avif" : "image/png",
+      })),
+    };
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(bitmap));
+    vi.stubGlobal("document", { createElement: () => canvas });
+
+    const preview = await compressPreviewImage(new Blob(["original"]));
+
+    expect(preview?.type ?? null).toBe(supportsAvif ? "image/avif" : null);
+    expect([canvas.width, canvas.height]).toEqual([640, 320]);
+    expect(bitmap.close).toHaveBeenCalledOnce();
+  });
+});
 
 describe("createUploadThumbnail", () => {
   afterEach(() => {

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { AVIF_PREVIEW } from "../../avif-preview";
 import type { ObjectStorage } from "../storage";
 import { generateDerivatives } from "./derive";
 import { PROCESSING_VERSIONS, RESOURCE_KINDS, type ResourceKind } from "./model";
@@ -8,8 +9,6 @@ import { sourceRevision, type ProcessingService } from "./service";
 
 const LEASE_MS = positiveEnv("PICIMPACT_PROCESSING_LEASE_MS", 10 * 60 * 1000);
 const MAX_CONCURRENCY = positiveEnv("PICIMPACT_PROCESSING_CONCURRENCY", 1);
-const THUMBNAIL_QUALITY = Math.min(100, positiveEnv("PICIMPACT_THUMBNAIL_QUALITY", 100));
-const THUMBNAIL_WIDTH = positiveEnv("PICIMPACT_THUMBNAIL_EDGE", 640);
 const MAX_SOURCE_BYTES = positiveEnv("PICIMPACT_PROCESSING_MAX_BYTES", 512 * 1024 * 1024);
 const FETCH_TIMEOUT_MS = positiveEnv("PICIMPACT_PROCESSING_FETCH_TIMEOUT_MS", 5 * 60 * 1000);
 
@@ -88,18 +87,15 @@ export class ProcessingWorker {
       });
       if (!input) throw new Error("Original object no longer exists or changed");
       const resources = job.resources.filter((kind): kind is ResourceKind => RESOURCE_KINDS.includes(kind));
-      const derived = await generateDerivatives(await readBoundedBody(input, MAX_SOURCE_BYTES), row.source.filename, resources, {
-        quality: THUMBNAIL_QUALITY,
-        maxWidth: THUMBNAIL_WIDTH,
-      });
+      const derived = await generateDerivatives(await readBoundedBody(input, MAX_SOURCE_BYTES), row.source.filename, resources);
       const rows = [];
       const remaining: ResourceKind[] = [...derived.failures];
       const derivativeTarget = (await this.service.resolve("r2")).managed;
       if (!derivativeTarget) throw new Error("R2 API storage is not configured for derivatives");
       if (derived.thumbnail) {
         const version = resourceVersion(row.source.revision, "thumbnail");
-        const key = derivativeKey(derivativeTarget.storageFolder, row.source.imageId, row.source.revision, "thumbnail", "webp");
-        await put(derivativeTarget.storage, key, derived.thumbnail.data, "image/webp");
+        const key = derivativeKey(derivativeTarget.storageFolder, row.source.imageId, row.source.revision, "thumbnail", AVIF_PREVIEW.extension);
+        await put(derivativeTarget.storage, key, derived.thumbnail.data, AVIF_PREVIEW.mime);
         rows.push({ imageId: job.imageId, kind: "thumbnail" as const, revision: row.source.revision, version, location: derivativeTarget.location, key,
           width: derived.thumbnail.width, height: derived.thumbnail.height });
       }
@@ -161,7 +157,8 @@ export class ProcessingWorker {
 
 export function resourceVersionFor(revision: string, kind: ResourceKind) {
   const version = kind === "thumbnail" ? PROCESSING_VERSIONS.thumbnail : kind === "thumbhash" ? PROCESSING_VERSIONS.thumbhash : PROCESSING_VERSIONS.metadata;
-  const configuration = kind === "thumbnail" ? `${THUMBNAIL_WIDTH}-${THUMBNAIL_QUALITY}` : "1";
+  const { maxWidth, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
+  const configuration = kind === "thumbnail" ? `${maxWidth}-${quality}-${effort}-${chromaSubsampling.replaceAll(":", "")}` : "1";
   return `${version}-${configuration}-${hash(revision).slice(0, 16)}`;
 }
 

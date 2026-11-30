@@ -231,7 +231,7 @@ function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
           {photoProcessingLabel(props.photo.processing_status)}
         </span>
       </Show>
-      <BlurhashImage class="size-full" src={source()} blurhash={props.photo.blurhash} loading={props.priority ? "eager" : "lazy"} />
+      <BlurhashImage class="size-full" src={source()} originalSrc={props.photo.url} blurhash={props.photo.blurhash} loading={props.priority ? "eager" : "lazy"} />
       <div class="pointer-events-none absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-3 text-white opacity-0 transition-opacity duration-300 group-focus-visible:opacity-100 group-hover:opacity-100">
         <strong class="truncate text-sm font-medium">{title()}</strong>
         <Show when={exif().length > 0}>

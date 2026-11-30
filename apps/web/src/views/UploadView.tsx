@@ -26,6 +26,8 @@ import type { Album } from "../types";
 
 type UploadStatus = "pending" | "processing" | "ready" | "uploading" | "done" | "saving" | "error";
 
+const MAX_CONCURRENT_UPLOADS = 3;
+
 type UploadItemKind = "image" | "video" | "livephoto";
 
 type UploadItem = {
@@ -338,7 +340,7 @@ export function UploadView(props: {
 
   // 延迟到微任务再启动，避免事件批处理内同步读到旧的 items 快照
   function scheduleQueue() {
-    queueMicrotask(() => void runQueue());
+    queueMicrotask(runQueue);
   }
 
   function loadUploadCapabilities() {
@@ -351,39 +353,60 @@ export function UploadView(props: {
       .catch(() => ({ error: "无法检查上传配置，请重试" }) as const);
   }
 
-  // 顺序处理队列，逐文件更新状态，避免并发压缩多张图的内存压力
-  async function runQueue() {
-    if (running()) return;
-    const provider = storage();
-    const albumValue = album();
-    let capabilities: ReturnType<typeof loadUploadCapabilities> | undefined;
-    let savedCount = 0;
-    setRunning(true);
+  let uploadRun: {
+    provider: StorageProvider;
+    albumValue: string;
+    active: Set<string>;
+    capabilities?: ReturnType<typeof loadUploadCapabilities>;
+    saving: boolean;
+    savedCount: number;
+  } | undefined;
+
+  function runQueue() {
+    const pending = items().filter((item) => item.status === "pending");
+    const needsSave = batch() && !!album() && doneCount() > 0;
+    if (!uploadRun) {
+      if (pending.length === 0 && !needsSave) return;
+      uploadRun = { provider: storage(), albumValue: album(), active: new Set(), saving: false, savedCount: 0 };
+      setRunning(true);
+    }
+    const run = uploadRun;
+    const available = MAX_CONCURRENT_UPLOADS - run.active.size;
+    for (const item of pending.filter((entry) => !run.active.has(entry.id)).slice(0, available)) {
+      run.active.add(item.id);
+      patchItem(item.id, { status: "ready" });
+      void runUpload(item.id, run.provider, (run.capabilities ??= loadUploadCapabilities())).finally(() => {
+        run.active.delete(item.id);
+        scheduleQueue();
+      });
+    }
+    if (needsSave && !run.saving) {
+      run.saving = true;
+      void saveUploaded(true).then((count) => {
+        run.savedCount += count;
+      }).finally(() => {
+        run.saving = false;
+        scheduleQueue();
+      });
+    }
+    if (run.active.size > 0 || run.saving) return;
+    uploadRun = undefined;
+    setRunning(false);
+    if (run.savedCount > 0) void reportSaved(run.savedCount, run.albumValue);
+  }
+
+  async function runUpload(id: string, provider: StorageProvider, capabilities: ReturnType<typeof loadUploadCapabilities>) {
     try {
-      for (;;) {
-        if (batch() && album() && doneCount() > 0) {
-          savedCount += await saveUploaded(true);
-          continue;
-        }
-        const next = items().find((item) => item.status === "pending");
-        if (!next) break;
-        // 单项失败不中断整个队列
-        try {
-          const result = await (capabilities ??= loadUploadCapabilities());
-          if (result && "error" in result) throw new Error(result.error);
-          await uploadItem(next.id, provider, result?.data?.[provider] === true);
-        } catch (error) {
-          console.error("上传处理异常", error);
-          patchItem(next.id, {
-            status: "error",
-            error: error instanceof Error ? error.message : "上传失败",
-            progress: 0,
-          });
-        }
-      }
-    } finally {
-      setRunning(false);
-      if (savedCount > 0) await reportSaved(savedCount, albumValue);
+      const result = await capabilities;
+      if (result && "error" in result) throw new Error(result.error);
+      await uploadItem(id, provider, result?.data?.[provider] === true);
+    } catch (error) {
+      console.error("上传处理异常", error);
+      patchItem(id, {
+        status: "error",
+        error: error instanceof Error ? error.message : "上传失败",
+        progress: 0,
+      });
     }
   }
 
@@ -410,11 +433,10 @@ export function UploadView(props: {
       try {
         const previewSource = isHeicFile(item.file) ? await convertHeicToJpeg(item.file) : item.file;
         const size = await readImageSize(previewSource);
-        const previewBlob = await compressPreviewImage(previewSource, { maxWidth: 640 });
-        formData.set(
-          "preview",
-          new File([previewBlob], "preview.webp", { type: "image/webp" }),
-        );
+        const previewBlob = await compressPreviewImage(previewSource).catch(() => null);
+        if (previewBlob) {
+          formData.set("preview", new File([previewBlob], "preview.avif", { type: previewBlob.type }));
+        }
         // EXIF 从原始文件读取（转换后的 JPG 可能丢元数据）
         const { exif, gpsLat, gpsLon } = await readImageExif(await item.file.arrayBuffer());
         formData.set("exif", JSON.stringify(exif));

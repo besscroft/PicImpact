@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { photoDetailSource, photoPreviewSource, photoProcessingLabel, startProcessingPolling } from "../src/media-client";
+import { originalImageFallback, photoDetailSource, photoPreviewSource, photoProcessingLabel, startProcessingPolling } from "../src/media-client";
 
 describe("managed media source selection", () => {
   it("never falls back to an original for a managed list card", () => {
@@ -10,7 +10,21 @@ describe("managed media source selection", () => {
 
   it("uses the original only for the detail viewer", () => {
     expect(photoDetailSource({ media_managed: true, preview_url: "/thumb", url: "/original" })).toBe("/original");
-    expect(photoDetailSource({ media_managed: false, preview_url: "/preview", url: "/original" })).toBe("/preview");
+    expect(photoDetailSource({ media_managed: false, preview_url: "/preview.avif", url: "/original" })).toBe("/original");
+  });
+
+  it("uses the preview URL returned by storage without requiring a filename suffix", () => {
+    expect(photoPreviewSource({ preview_url: "/media/preview?id=photo", url: "/original.webp" })).toBe("/media/preview?id=photo");
+  });
+
+  it("uses the original for a compatibility upload without a preview", () => {
+    expect(photoPreviewSource({ preview_url: null, url: "/original.jpg" })).toBe("/original.jpg");
+  });
+
+  it("only falls back from a distinct preview to the original once", () => {
+    expect(originalImageFallback("/preview.avif", "/original.jpg")).toBe("/original.jpg");
+    expect(originalImageFallback("/original.jpg", "/original.jpg")).toBeNull();
+    expect(originalImageFallback(null, "/original.jpg")).toBeNull();
   });
 
   it("explains pending processing without inventing an image URL", () => {

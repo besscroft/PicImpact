@@ -7,7 +7,7 @@ import Supercluster from "supercluster";
 import { exifField } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage, blurhashDataUrl } from "../components/BlurhashImage";
-import { mergeProcessing, photoPreviewSource, useProcessingPolling } from "../media-client";
+import { mergeProcessing, originalImageFallback, photoPreviewSource, useProcessingPolling } from "../media-client";
 import type { PublicImage } from "../types";
 import { GalleryIcon, PublicNav, iconPaths, type IconName } from "./HomeView";
 
@@ -143,16 +143,22 @@ function buildPhotoElement(photo: PublicImage, onOpen: () => void) {
   frame.className =
     "relative h-10 w-10 overflow-hidden rounded-full border-2 border-gallery-bg bg-gallery-bg shadow-lg transition-transform duration-300 group-hover:scale-110";
   const image = document.createElement("img");
-  const source = photoPreviewSource(photo);
-  if (source) image.src = source;
+  let source = photoPreviewSource(photo);
   const placeholder = blurhashDataUrl(photo.blurhash);
   if (placeholder) frame.style.backgroundImage = `url(${placeholder})`;
   image.alt = title;
   image.loading = "lazy";
   image.draggable = false;
   image.onerror = () => {
-    image.style.opacity = "0";
+    const original = originalImageFallback(source, photo.url);
+    if (original) {
+      source = original;
+      image.src = original;
+    } else {
+      image.style.opacity = "0";
+    }
   };
+  if (source) image.src = source;
   image.className = "size-full object-cover";
   frame.appendChild(image);
 
@@ -361,6 +367,7 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
             <BlurhashImage
               class="size-full"
               src={src()}
+              originalSrc={props.photo.url}
               alt={title()}
               blurhash={props.photo.blurhash}
             />

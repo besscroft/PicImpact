@@ -1,5 +1,6 @@
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
 import { thumbHashToDataURL } from "thumbhash";
+import { originalImageFallback } from "../media-client";
 
 /**
  * thumbhash base64 → data URL，模块级 LRU 缓存（同 v3 use-blurhash 的策略）：
@@ -52,6 +53,7 @@ export function blurhashDataUrl(hash: string | null | undefined): string | null 
  */
 export function BlurhashImage(props: {
   src?: string | null;
+  originalSrc?: string | null;
   alt?: string;
   blurhash?: string | null;
   fit?: "cover" | "contain";
@@ -63,11 +65,16 @@ export function BlurhashImage(props: {
   onError?: (event: Event) => void;
 }) {
   const [loaded, setLoaded] = createSignal(false);
+  const [failedPreview, setFailedPreview] = createSignal<string>();
+  const src = () => props.src === failedPreview()
+    ? originalImageFallback(props.src, props.originalSrc) ?? props.src
+    : props.src;
   // src 变化（如预览页切换上一张/下一张）时回到占位态，等待新图加载。
   createEffect(
     () => props.src,
     () => {
       setLoaded(false);
+      setFailedPreview(undefined);
     },
   );
 
@@ -87,7 +94,7 @@ export function BlurhashImage(props: {
           />
         )}
       </Show>
-      <Show when={props.src}>
+      <Show when={src()}>
         <div
           class="absolute inset-0 transition-opacity duration-700 ease-out"
           style={{ opacity: loaded() ? 1 : 0 }}
@@ -95,11 +102,16 @@ export function BlurhashImage(props: {
           <img
             class={`block size-full ${props.imgClass ?? ""}`}
             style={{ "object-fit": fit() }}
-            src={props.src ?? ""}
+            src={src() ?? ""}
             alt={props.alt ?? ""}
             loading={props.loading ?? "lazy"}
             onLoad={() => setLoaded(true)}
-            onError={(event) => props.onError?.(event)}
+            onError={(event) => {
+              setLoaded(false);
+              const failed = src();
+              if (failed && originalImageFallback(failed, props.originalSrc)) setFailedPreview(failed);
+              else props.onError?.(event);
+            }}
           />
         </div>
       </Show>

@@ -92,10 +92,14 @@ export class ProcessingService {
     const rows = await this.repo.presentation(ids, publicOnly);
     return rows.map(({ image, job, thumbnail, source }) => {
       const videoOnly = !job && classifyUpload(source.filename, source.mime) === "video";
+      const originalUrl = videoOnly ? null : mediaUrl(image.id, "original");
+      const previewUrl = thumbnail
+        ? mediaUrl(image.id, "thumbnail", thumbnail.version)
+        : job?.status === "failed" ? originalUrl : null;
       return {
-        id: image.id, url: videoOnly ? null : mediaUrl(image.id, "original"),
+        id: image.id, url: originalUrl,
         video_url: videoOnly || source.videoKey ? mediaUrl(image.id, "video") : null,
-        preview_url: thumbnail ? mediaUrl(image.id, "thumbnail", thumbnail.version) : null,
+        preview_url: previewUrl,
         processing_status: job?.status ?? null, media_managed: true,
         width: image.width, height: image.height, blurhash: image.blurhash, exif: image.exif, lat: image.lat, lon: image.lon,
       };

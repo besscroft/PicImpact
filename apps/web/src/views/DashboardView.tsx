@@ -43,6 +43,7 @@ export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto:
                           <BlurhashImage
                             class="block aspect-video w-full bg-secondary"
                             src={photoPreviewSource(photo)}
+                            originalSrc={photo.url}
                             blurhash={photo.blurhash}
                             alt={photo.title ?? photo.image_name ?? ""}
                             loading="lazy"

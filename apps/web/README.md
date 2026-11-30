@@ -128,6 +128,12 @@ authentication integration tests. They create and remove an isolated schema and
 require a database role with permission to create schemas. Without this variable,
 the database integration tests are skipped.
 
+To exercise the upload queue in a browser, run the script in
+`tests/browser/upload-queue.js` from the browser console on a fresh local Vite
+dev page. It mounts the real upload view and uses controlled upload responses,
+without writing to storage or the database. It checks the three-upload limit,
+queue refill, retry, automatic batch saves, and manual single-file saves.
+
 ## Uploads
 
 - Configure S3 and R2 independently under the admin sidebar's storage settings
@@ -174,16 +180,22 @@ pnpm --filter @picimpact/web process
 ```
 
 The worker reads the PostgreSQL-backed queue, generates the thumbnail and
-ThumbHash with Sharp, and writes immutable WebP objects to R2.
+ThumbHash with Sharp, and writes only immutable AVIF thumbnails to R2. The
+AVIF profile is fixed in source: maximum width 640 px (no upscaling), quality
+50, effort 2, and 4:2:0 chroma subsampling. Originals and LivePhoto videos are
+not transcoded. In the compatibility upload path, an AVIF preview is saved
+only when the browser can encode one; otherwise only the original is saved.
 `PICIMPACT_PROCESSING_CONCURRENCY` controls the maximum number of jobs in
 flight (default `1`); `PICIMPACT_PROCESSING_LEASE_MS` controls the job lease
-(default ten minutes). `PICIMPACT_THUMBNAIL_EDGE` and
-`PICIMPACT_THUMBNAIL_QUALITY` set the maximum width and WebP quality (defaults
-`640` and `100`). Height follows the original aspect ratio, without upscaling.
+(default ten minutes).
 `PICIMPACT_PROCESSING_MAX_BYTES` bounds one source read
 (default `512 MiB`) and `PICIMPACT_PROCESSING_FETCH_TIMEOUT_MS` bounds the
 read timeout (default five minutes). If the worker is unavailable, originals remain
 available to authorized viewers and new photos stay in a pending state.
+
+A browser that cannot decode an AVIF preview falls back to the original when
+it can display that format. Formats such as camera RAW may require downloading
+the original.
 
 ## Backup compatibility
 

@@ -508,6 +508,7 @@ export function PhotosView(props: {
                         <BlurhashImage
                           class="h-[180px] w-full bg-secondary"
                           src={photoPreviewSource(photo)}
+                          originalSrc={photo.url}
                           blurhash={photo.blurhash}
                           loading="lazy"
                         />
@@ -922,6 +923,7 @@ function InspectorBody(props: InspectorBodyProps) {
           <BlurhashImage
             class="aspect-[3/2] w-full rounded-lg bg-secondary"
             src={photoPreviewSource(photo())}
+            originalSrc={photo().url}
             blurhash={photo().blurhash}
             alt={photo().detail ?? ""}
           />

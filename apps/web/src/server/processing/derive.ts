@@ -2,6 +2,7 @@ import ExifReader from "exifreader";
 import sharp from "sharp";
 import { rgbaToThumbHash } from "thumbhash";
 
+import { AVIF_PREVIEW } from "../../avif-preview";
 import { readImageExif } from "../../photo-client";
 import type { ResourceKind } from "./model";
 
@@ -22,7 +23,7 @@ export async function generateDerivatives(
   input: Buffer,
   filename: string,
   resources: ResourceKind[],
-  { quality = 100, maxWidth = 640, maxPixels = 150_000_000 } = {},
+  { maxPixels = 150_000_000 } = {},
 ): Promise<Derivatives> {
   const result: Derivatives = { failures: [] };
   const raw = /\.(?:raf|cr2|cr3|nef|arw|dng|rw2|orf|pef|srw)$/i.test(filename);
@@ -47,8 +48,9 @@ export async function generateDerivatives(
           .toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
         result.thumbhash = Buffer.from(rgbaToThumbHash(info.width, info.height, data)).toString("base64");
       } else {
+        const { maxWidth, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
         const { data, info } = await image.clone().resize({ width: maxWidth, withoutEnlargement: true })
-          .webp({ quality }).toBuffer({ resolveWithObject: true });
+          .avif({ quality, effort, chromaSubsampling }).toBuffer({ resolveWithObject: true });
         result.thumbnail = { data, width: info.width, height: info.height };
       }
     } catch {

@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import { type Context, type Next } from "hono";
 
+import { AVIF_PREVIEW, hasAvifBrand } from "../avif-preview";
 import { isStorageProvider, type StorageProvider } from "../storage-provider";
 import { BackupValidationError, parseBackupEnvelope } from "./backup/format";
 import type { BackupImageRecord, BackupJsonValue } from "./backup/types";
@@ -258,7 +259,7 @@ export function createApp(options: {
       const headers = new Headers({
         "Cache-Control": publicPhoto && isThumbnail ? "private, no-cache" : "private, no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Type": isThumbnail ? "image/webp" : kind === "video" ? source.videoMime ?? source.mime : source.mime,
+        "Content-Type": isThumbnail ? AVIF_PREVIEW.mime : kind === "video" ? source.videoMime ?? source.mime : source.mime,
       });
       if (etag) headers.set("ETag", etag);
       if (etag && publicPhoto && c.req.header("If-None-Match") === etag) return new Response(null, { status: 304, headers });
@@ -562,21 +563,24 @@ export function createApp(options: {
     const origin = new URL(c.req.url).origin;
     const url = uploadObjectUrl(storage, key, origin, selection);
 
-    // Optional compressed preview image produced on the client (v3 behavior).
     let previewUrl = url;
-    const previewFile = formData?.get("preview");
-    if (previewFile instanceof File && previewFile.size > 0 && previewFile.size <= maxUploadBytes) {
-      const previewKey = createUploadKey(previewFile.name, "preview", storageFolder);
-      await storage.put({
-        key: previewKey,
-        body: await previewFile.arrayBuffer(),
-        contentType: previewFile.type || "image/webp",
-        contentLength: previewFile.size,
-      });
-      previewUrl = uploadObjectUrl(storage, previewKey, origin, selection);
-    }
-
     const isVideo = file.type.startsWith("video/");
+    const previewFile = formData?.get("preview");
+    if (!isVideo && previewFile instanceof File && previewFile.type === AVIF_PREVIEW.mime &&
+      previewFile.size > 0 && previewFile.size <= maxUploadBytes) {
+      const previewBody = await previewFile.arrayBuffer();
+      if (hasAvifBrand(previewBody)) {
+        const name = previewFile.name.replace(/\.[^.]*$/, "").slice(0, 80) || "preview";
+        const previewKey = createUploadKey(`${name}.${AVIF_PREVIEW.extension}`, "preview", storageFolder);
+        await storage.put({
+          key: previewKey,
+          body: previewBody,
+          contentType: AVIF_PREVIEW.mime,
+          contentLength: previewFile.size,
+        });
+        previewUrl = uploadObjectUrl(storage, previewKey, origin, selection);
+      }
+    }
 
     // persist=0 时仅上传到对象存储，不入库；由客户端拿到对象信息后按需调用 /api/photos 保存
     if (stringField(formData?.get("persist")) === "0") {

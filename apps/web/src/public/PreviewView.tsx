@@ -4,7 +4,7 @@ import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { albumHref, exifField, labelsOf } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
-import { mergeProcessing, photoDetailSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
+import { mergeProcessing, photoDetailSource, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import { closePreview, navigate } from "../router";
 import type { PublicImageDetail } from "../types";
 
@@ -294,11 +294,15 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
           const primarySource = () => photoDetailSource(current());
           const source = () => {
             const primary = primarySource();
-            const fallback = current().preview_url;
+            const fallback = photoPreviewSource(current());
             if (primary !== failedSource()) return primary;
             return fallback && fallback !== primary && fallback !== failedFallback() ? fallback : null;
           };
           const live = () => current().media_managed && current().url && current().video_url;
+          const poster = () => {
+            const preview = photoPreviewSource(current());
+            return preview === current().video_url ? undefined : preview ?? undefined;
+          };
           return (
             <main class={mainGridCls}>
               <section class={stageCls}>
@@ -308,7 +312,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                     <video
                       class="block h-[calc(100dvh-116px)] w-full object-contain max-[760px]:h-[56dvh]"
                       src={current().video_url ?? current().url ?? ""}
-                      poster={current().preview_url ?? undefined}
+                      poster={poster()}
                       controls
                       autoplay
                       muted

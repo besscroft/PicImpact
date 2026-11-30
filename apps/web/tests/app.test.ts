@@ -5,12 +5,33 @@ import { MemoryObjectStorage, MemoryPicImpactStore } from "./helpers";
 import { schema } from "../src/server/db/schema";
 import { createStorageResolver } from "../src/server/storage-config";
 import { S3FetchObjectStorage } from "../src/server/storage-s3-fetch";
+import sharp from "sharp";
+
+async function avifPreview(name: string) {
+  const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: "red" } }).avif().toBuffer();
+  return new File([new Uint8Array(bytes)], name, { type: "image/avif" });
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe("PicImpact web API", () => {
+  it.each(["image/webp", "image/avif"])("does not persist a non-AVIF preview declared as %s", async (mime) => {
+    const storage = new MemoryObjectStorage();
+    const put = vi.spyOn(storage, "put");
+    const app = createApp({ store: new MemoryPicImpactStore(), storage });
+    const body = new FormData();
+    body.set("file", new File(["original"], "original.jpg", { type: "image/jpeg" }));
+    body.set("preview", new File(["not an AVIF"], "preview.avif", { type: mime }));
+
+    const response = await app.request("/api/photos/upload", { method: "POST", body });
+
+    expect(response.status).toBe(201);
+    const result = await response.json() as { data: { url: string; preview_url: string } };
+    expect(result.data.preview_url).toBe(result.data.url);
+    expect(put).toHaveBeenCalledTimes(1);
+  });
   it("serves the public homepage feed and albums without admin auth", async () => {
     const store = new MemoryPicImpactStore();
     await store.upsertAlbum({
@@ -620,7 +641,7 @@ describe("PicImpact web API", () => {
     for (const [provider, target, other] of [["s3", s3, r2], ["r2", r2, s3]] as const) {
       const body = new FormData();
       body.set("file", new File([provider], "photo.jpg", { type: "image/jpeg" }));
-      body.set("preview", new File(["preview"], "photo.webp", { type: "image/webp" }));
+      body.set("preview", await avifPreview("photo.avif"));
       body.set("storage", provider);
       const response = await app.request("/api/photos/upload", { method: "POST", body });
       expect(response.status).toBe(201);
@@ -634,7 +655,7 @@ describe("PicImpact web API", () => {
       expect(new URL(object.url).searchParams.get("storage")).toBe(provider);
       expect(new URL(data.preview_url).searchParams.get("storage")).toBe(provider);
       expect(await (await app.request(object.url)).text()).toBe(provider);
-      expect(await (await app.request(data.preview_url)).text()).toBe("preview");
+      expect((await app.request(data.preview_url)).headers.get("content-type")).toBe("image/avif");
     }
 
     const legacy = await app.request("/api/storage/legacy/photo.jpg");
@@ -913,7 +934,7 @@ describe("PicImpact web API", () => {
     }
     const form = new FormData();
     form.set("file", new File(["original"], "sample.jpg", { type: "image/jpeg" }));
-    form.set("preview", new File(["preview"], "sample.webp", { type: "image/webp" }));
+    form.set("preview", await avifPreview("sample.avif"));
 
     const upload = await app.request("http://localhost/api/photos/upload", {
       method: "POST",
@@ -923,7 +944,7 @@ describe("PicImpact web API", () => {
     expect(upload.status).toBe(201);
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
       expect.stringMatching(/^https:\/\/picimpact\.s3\.example\.test\/gallery\/uploads\/photos\/.*-sample\.jpg$/),
-      expect.stringMatching(/^https:\/\/picimpact\.s3\.example\.test\/gallery\/uploads\/photos\/preview\/.*-sample\.webp$/),
+      expect.stringMatching(/^https:\/\/picimpact\.s3\.example\.test\/gallery\/uploads\/photos\/preview\/.*-sample\.avif$/),
     ]);
   });
 
@@ -950,7 +971,7 @@ describe("PicImpact web API", () => {
     }
     const form = new FormData();
     form.set("file", new File(["original"], "sample.jpg", { type: "image/jpeg" }));
-    form.set("preview", new File(["preview"], "sample.webp", { type: "image/webp" }));
+    form.set("preview", await avifPreview("sample.avif"));
 
     const upload = await app.request("http://localhost/api/photos/upload", {
       method: "POST",
@@ -961,7 +982,7 @@ describe("PicImpact web API", () => {
     expect(await upload.json()).toMatchObject({
       data: {
         url: expect.stringMatching(/^https:\/\/images\.example\.test\/gallery\/photos\/.*-sample\.jpg$/),
-        preview_url: expect.stringMatching(/^https:\/\/images\.example\.test\/gallery\/photos\/preview\/.*-sample\.webp$/),
+        preview_url: expect.stringMatching(/^https:\/\/images\.example\.test\/gallery\/photos\/preview\/.*-sample\.avif$/),
       },
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);

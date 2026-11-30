@@ -6,7 +6,11 @@ export function photoPreviewSource(photo: Pick<Photo, "media_managed" | "preview
 }
 
 export function photoDetailSource(photo: Pick<Photo, "media_managed" | "preview_url" | "url">) {
-  return photo.media_managed ? photo.url ?? photo.preview_url : photo.preview_url ?? photo.url;
+  return photo.url ?? photoPreviewSource(photo);
+}
+
+export function originalImageFallback(src: string | null | undefined, original: string | null | undefined) {
+  return src && original && src !== original ? original : null;
 }
 
 export function photoProcessingLabel(status: Photo["processing_status"]) {

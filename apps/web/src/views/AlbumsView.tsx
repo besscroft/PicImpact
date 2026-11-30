@@ -471,6 +471,7 @@ function AlbumDetails(props: {
           <BlurhashImage
             class="mx-4 mt-3 block h-[108px] w-[calc(100%-32px)] rounded-md bg-secondary"
             src={photoPreviewSource(photo())}
+            originalSrc={photo().url}
             blurhash={photo().blurhash}
             alt={photo().title || `${props.album.name}中的照片`}
           />

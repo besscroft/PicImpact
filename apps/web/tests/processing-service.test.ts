@@ -2,6 +2,36 @@ import { expect, it } from "vite-plus/test";
 
 import type { ObjectStorage } from "../src/server/storage";
 import { ProcessingService } from "../src/server/processing/service";
+import { createApp } from "../src/server/app";
+import { MemoryPicImpactStore } from "./helpers";
+
+it("serves managed thumbnails as AVIF and keeps the original available", async () => {
+  const target = { ...storage(), stream: async () => new Response("thumbnail") };
+  const repo = {
+    presentation: async () => [{
+      image: { id: "photo", show: 0 }, job: { status: "completed" },
+      source: { key: "original.jpg", mime: "image/jpeg", filename: "original.jpg", provider: "r2", location: "r2-location" },
+      thumbnail: { key: "thumbnail.avif", location: "r2-location", version: "version" },
+    }],
+  } as never;
+  const service = new ProcessingService(repo, async () => ({
+    storage: target, maxUploadBytes: 100, storageFolder: "photos",
+    managed: { storage: target, location: "r2-location", storageFolder: "photos" },
+  }));
+  const app = createApp({ store: new MemoryPicImpactStore(), processing: service });
+  const url = "/api/media/photo/thumbnail/version";
+  const response = await app.request(url);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("image/avif");
+  expect(await service.presentation(["photo"], true)).toMatchObject([{
+    preview_url: url,
+    url: "/api/media/photo/original",
+  }]);
+  const original = await app.request("/api/media/photo/original");
+  expect(original.status).toBe(200);
+  expect(original.headers.get("content-type")).toBe("image/jpeg");
+});
 
 function storage() {
   return {

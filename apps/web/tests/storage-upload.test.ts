@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import sharp from "sharp";
 
 import { createApp } from "../src/server/app";
 import { S3FetchObjectStorage } from "../src/server/storage-s3-fetch";
@@ -47,7 +48,8 @@ it.each(["Node original", "Worker preview"])(
     const app = createApp({ store: new MemoryPicImpactStore(), storage });
     const body = new FormData();
     body.set("file", new File(["original"], "original.jpg", { type: "image/jpeg" }));
-    body.set("preview", new File(["preview"], "preview.webp", { type: "image/webp" }));
+    const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: "red" } }).avif().toBuffer();
+    body.set("preview", new File([new Uint8Array(bytes)], "preview.avif", { type: "image/avif" }));
 
     const response = await app.request("/api/photos/upload", { method: "POST", body });
 

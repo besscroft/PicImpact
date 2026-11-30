@@ -1,5 +1,6 @@
 import ExifReader from "exifreader";
 import { rgbaToThumbHash } from "thumbhash";
+import { AVIF_PREVIEW } from "./avif-preview";
 
 export type ExifInfo = {
   make: string;
@@ -141,33 +142,27 @@ export async function encodeThumbHash(file: Blob) {
 }
 
 /**
- * 压缩生成预览图（canvas 实现，webp 输出，对应 v3 的 compressPreviewImage）。
+ * 只有 Canvas 能输出 AVIF 时才生成可上传的预览图。
  */
-export async function compressPreviewImage(
-  file: Blob,
-  options: { quality?: number; maxWidth?: number } = {},
-) {
-  const quality = options.quality ?? 1;
+export async function compressPreviewImage(file: Blob) {
   const bitmap = await createImageBitmap(file);
-  const maxWidth = options.maxWidth && options.maxWidth > 0 ? options.maxWidth : bitmap.width;
-  const scale = Math.min(1, maxWidth / bitmap.width);
+  const scale = Math.min(1, AVIF_PREVIEW.maxWidth / bitmap.width);
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) {
+  try {
+    if (!context) throw new Error("Canvas 不可用");
+    context.drawImage(bitmap, 0, 0, width, height);
+  } finally {
     bitmap.close();
-    throw new Error("Canvas 不可用");
   }
-  context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob((result) => resolve(result), "image/webp", quality),
+    canvas.toBlob(resolve, AVIF_PREVIEW.mime, AVIF_PREVIEW.quality / 100),
   );
-  if (!blob) throw new Error("预览图压缩失败");
-  return blob;
+  return blob?.type === AVIF_PREVIEW.mime && blob.size > 0 ? blob : null;
 }
 
 export async function createUploadThumbnail(file: Blob) {
