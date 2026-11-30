@@ -2,7 +2,7 @@ export const RESOURCE_KINDS = ["thumbnail", "thumbhash", "metadata"] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 export type ProcessingStatus = "pending" | "processing" | "completed" | "partial" | "failed" | "paused";
 export const MANAGED_FOLDER = "picimpact-media-v1";
-export const PROCESSING_VERSIONS = { pipeline: 1, thumbnail: 1, thumbhash: 1, metadata: 1 } as const;
+export const PROCESSING_VERSIONS = { pipeline: 1, thumbnail: 2, thumbhash: 1, metadata: 1 } as const;
 
 export function classifyUpload(filename: string, mime: string) {
   if (/^video\/(mp4|quicktime|webm|x-m4v)$/.test(mime) ||

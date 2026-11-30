@@ -22,7 +22,7 @@ export async function generateDerivatives(
   input: Buffer,
   filename: string,
   resources: ResourceKind[],
-  { quality = 80, maxEdge = 320, maxPixels = 150_000_000 } = {},
+  { quality = 100, maxWidth = 640, maxPixels = 150_000_000 } = {},
 ): Promise<Derivatives> {
   const result: Derivatives = { failures: [] };
   const raw = /\.(?:raf|cr2|cr3|nef|arw|dng|rw2|orf|pef|srw)$/i.test(filename);
@@ -47,7 +47,7 @@ export async function generateDerivatives(
           .toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
         result.thumbhash = Buffer.from(rgbaToThumbHash(info.width, info.height, data)).toString("base64");
       } else {
-        const { data, info } = await image.clone().resize({ width: maxEdge, height: maxEdge, fit: "inside", withoutEnlargement: true })
+        const { data, info } = await image.clone().resize({ width: maxWidth, withoutEnlargement: true })
           .webp({ quality }).toBuffer({ resolveWithObject: true });
         result.thumbnail = { data, width: info.width, height: info.height };
       }

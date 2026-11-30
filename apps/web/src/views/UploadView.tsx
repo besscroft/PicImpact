@@ -1,9 +1,10 @@
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { toast } from "@ui-sdk/solid/toast";
 
 import {
   compressPreviewImage,
   convertHeicToJpeg,
+  createUploadThumbnail,
   encodeThumbHash,
   isHeicFile,
   readImageExif,
@@ -23,7 +24,7 @@ import {
 import { isStorageProvider, STORAGE_PROVIDERS, type StorageProvider } from "../storage-provider";
 import type { Album } from "../types";
 
-type UploadStatus = "pending" | "processing" | "uploading" | "done" | "error";
+type UploadStatus = "pending" | "processing" | "ready" | "uploading" | "done" | "saving" | "error";
 
 type UploadItemKind = "image" | "video" | "livephoto";
 
@@ -36,7 +37,7 @@ type UploadItem = {
   videoFile?: File;
   status: UploadStatus;
   error?: string;
-  previewUrl?: string;
+  thumbnailUrl?: string;
   degraded?: boolean;
   progress: number;
   width?: number;
@@ -45,7 +46,7 @@ type UploadItem = {
   gpsLat?: string;
   gpsLon?: string;
   blurhash?: string;
-  uploaded?: { key: string; url: string; previewUrl: string };
+  uploaded?: { photoId: string; key: string; url: string; previewUrl: string };
   managedUpload?: { id: string };
   /** livephoto 视频部分的上传结果 */
   videoUploaded?: { key: string; url: string };
@@ -86,17 +87,31 @@ function exifEntries(exif?: ExifInfo) {
 }
 
 const STATUS_LABEL: Record<UploadStatus, string> = {
-  pending: "待上传",
-  processing: "处理中",
+  pending: "待处理",
+  processing: "解析中",
+  ready: "待上传",
   uploading: "上传中",
   done: "已上传",
+  saving: "已上传",
   error: "失败",
 };
 
+function isBusy(status: UploadStatus) {
+  return status === "processing" || status === "ready" || status === "uploading" || status === "saving";
+}
+
 function uploadStatusCls(status: UploadStatus) {
   if (status === "error") return badgeDestructive;
-  if (status === "done") return badgeSecondary;
+  if (status === "done" || status === "saving") return badgeSecondary;
   return `${badgeCls} border border-border text-muted-foreground`;
+}
+
+function UploadThumbnailPlaceholder(props: { kind: UploadItemKind }) {
+  return (
+    <Show when={props.kind === "video"} fallback={<div class="size-full bg-foreground/5" aria-hidden="true" />}>
+      <span class="text-xs text-muted-foreground">视频</span>
+    </Show>
+  );
 }
 
 function formatSize(bytes: number) {
@@ -121,6 +136,8 @@ function uploadWithProgress(
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {
         onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      } else {
+        onProgress(0);
       }
     };
     xhr.onload = () => {
@@ -155,17 +172,25 @@ export function UploadView(props: {
   const [dragOver, setDragOver] = createSignal(false);
   const [running, setRunning] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
+  const [batch, setBatch] = createSignal(false);
+  const [thumbnailRoot, setThumbnailRoot] = createSignal<HTMLDivElement>();
+  let thumbnailObserver: IntersectionObserver | undefined;
+  let thumbnailQueue: UploadItem[] = [];
+  const requestedThumbnails = new Map<string, File>();
+  let activeThumbnailJobs = 0;
+  let thumbnailsDisposed = false;
 
   const selectedItem = () => {
     const list = items();
     return list.find((entry) => entry.id === selectedId()) ?? list[0];
   };
 
-  const doneCount = () => items().filter((item) => item.status === "done").length;
-  const errorCount = () => items().filter((item) => item.status === "error").length;
-  const pendingCount = () => items().filter((item) => item.status === "pending").length;
-  const hasActive = () =>
-    items().some((item) => item.status === "processing" || item.status === "uploading");
+  const counts = createMemo(() => {
+    const result: Record<UploadStatus, number> = { pending: 0, processing: 0, ready: 0, uploading: 0, done: 0, saving: 0, error: 0 };
+    for (const item of items()) result[item.status] += 1;
+    return result;
+  });
+  const doneCount = () => counts().done;
 
   function patchItem(id: string, patch: Partial<UploadItem>) {
     setItems((current) =>
@@ -173,12 +198,77 @@ export function UploadView(props: {
     );
   }
 
+  function releaseThumbnail(id: string) {
+    thumbnailQueue = thumbnailQueue.filter((queued) => queued.id !== id);
+    requestedThumbnails.delete(id);
+    const url = items().find((item) => item.id === id)?.thumbnailUrl;
+    if (url) URL.revokeObjectURL(url);
+  }
+
+  function enqueueThumbnail(item: UploadItem) {
+    if (item.kind !== "video" && !item.thumbnailUrl && requestedThumbnails.get(item.id) !== item.file) {
+      requestedThumbnails.set(item.id, item.file);
+      thumbnailQueue.push(item);
+      void runThumbnailQueue();
+    }
+  }
+
+  async function runThumbnailQueue() {
+    if (activeThumbnailJobs >= 2) return;
+    const item = thumbnailQueue.shift();
+    if (!item) return;
+    if (!items().some((entry) => entry.id === item.id && entry.file === item.file)) {
+      void runThumbnailQueue();
+      return;
+    }
+    activeThumbnailJobs += 1;
+    try {
+      const thumbnail = await createUploadThumbnail(item.file);
+      if (!thumbnailsDisposed && items().some((entry) => entry.id === item.id && entry.file === item.file)) {
+        patchItem(item.id, { thumbnailUrl: URL.createObjectURL(thumbnail) });
+      }
+    } catch {
+    } finally {
+      activeThumbnailJobs -= 1;
+      void runThumbnailQueue();
+    }
+  }
+
+  const thumbnailListKey = createMemo(() => JSON.stringify(items().map(({ id, kind }) => [id, kind])));
+
+  createEffect(
+    () => [thumbnailRoot(), thumbnailListKey()] as const,
+    ([root]) => {
+      thumbnailObserver?.disconnect();
+      if (!root || typeof IntersectionObserver === "undefined") return;
+      thumbnailObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const id = (entry.target as HTMLElement).dataset.uploadThumbnail;
+            if (entry.isIntersecting) {
+              const item = items().find((candidate) => candidate.id === id);
+              if (item) enqueueThumbnail(item);
+            } else if (id && thumbnailQueue.some((queued) => queued.id === id)) {
+              thumbnailQueue = thumbnailQueue.filter((queued) => queued.id !== id);
+              requestedThumbnails.delete(id);
+            }
+          }
+        },
+        { root, rootMargin: "240px 0px" },
+      );
+      root.querySelectorAll<HTMLElement>("[data-upload-thumbnail]").forEach((element) =>
+        thumbnailObserver?.observe(element),
+      );
+    },
+  );
+
   function addFiles(fileList: FileList | File[]) {
     if (!album()) {
       toast.error("请先选择相册", { description: "选择相册后才能上传文件" });
       return;
     }
-    const next = [...items()];
+    const previous = items();
+    const next = [...previous];
     for (const file of Array.from(fileList)) {
       const image = file.type.startsWith("image/") || /\.(jpe?g|png|webp|avif|heic|heif|tiff?|gif|raf|cr2|cr3|nef|arw|dng|rw2|orf|pef|srw)$/i.test(file.name);
       const video = file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
@@ -187,7 +277,7 @@ export function UploadView(props: {
       // LivePhoto 自动配对：同名（主文件名相同）的图 + 视频合并为一个条目，支持分多次拖入
       if (video) {
         const target = next.find(
-          (item) => item.kind === "image" && !item.videoFile && fileStem(item.file.name) === stem,
+          (item) => !isBusy(item.status) && item.kind === "image" && !item.videoFile && fileStem(item.file.name) === stem,
         );
         if (target) {
           const index = next.indexOf(target);
@@ -204,7 +294,7 @@ export function UploadView(props: {
           continue;
         }
       } else {
-        const target = next.find((item) => item.kind === "video" && fileStem(item.file.name) === stem);
+        const target = next.find((item) => !isBusy(item.status) && item.kind === "video" && fileStem(item.file.name) === stem);
         if (target) {
           const index = next.indexOf(target);
           // 视频部分若已上传，结果转移到 videoUploaded；图片重新提供
@@ -212,7 +302,7 @@ export function UploadView(props: {
             ...target,
             kind: "livephoto",
             file,
-            previewUrl: URL.createObjectURL(file),
+            thumbnailUrl: undefined,
             videoUploaded: target.uploaded
               ? { key: target.uploaded.key, url: target.uploaded.url }
               : target.videoUploaded,
@@ -228,6 +318,7 @@ export function UploadView(props: {
             error: undefined,
             progress: 0,
           };
+          releaseThumbnail(target.id);
           continue;
         }
       }
@@ -237,12 +328,11 @@ export function UploadView(props: {
         file,
         status: "pending",
         progress: 0,
-        previewUrl: image ? URL.createObjectURL(file) : undefined,
       };
       next.push(item);
     }
+    if (previous.length === 0 || next.length > 1) setBatch(next.length > 1);
     setItems(next);
-    // 选择文件后自动开始上传（仅上传到对象存储；批量在队列结束后自动入库，单张需手动「保存」）
     scheduleQueue();
   }
 
@@ -251,26 +341,37 @@ export function UploadView(props: {
     queueMicrotask(() => void runQueue());
   }
 
+  function loadUploadCapabilities() {
+    return fetch("/api/photos/uploads/capabilities")
+      .then(async (response) => {
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error("无法检查上传配置，请重试");
+        return (await response.json()) as { data?: Partial<Record<StorageProvider, boolean>> };
+      })
+      .catch(() => ({ error: "无法检查上传配置，请重试" }) as const);
+  }
+
   // 顺序处理队列，逐文件更新状态，避免并发压缩多张图的内存压力
   async function runQueue() {
     if (running()) return;
     const provider = storage();
+    const albumValue = album();
+    let capabilities: ReturnType<typeof loadUploadCapabilities> | undefined;
+    let savedCount = 0;
     setRunning(true);
     try {
-      const capabilities = await fetch("/api/photos/uploads/capabilities")
-        .then(async (response) => {
-          if (response.status === 404) return null;
-          if (!response.ok) throw new Error("无法检查上传配置，请重试");
-          return (await response.json()) as { data?: Partial<Record<StorageProvider, boolean>> };
-        })
-        .catch(() => ({ error: "无法检查上传配置，请重试" }) as const);
       for (;;) {
+        if (batch() && album() && doneCount() > 0) {
+          savedCount += await saveUploaded(true);
+          continue;
+        }
         const next = items().find((item) => item.status === "pending");
         if (!next) break;
         // 单项失败不中断整个队列
         try {
-          if (capabilities && "error" in capabilities) throw new Error(capabilities.error);
-          await uploadItem(next.id, provider, capabilities?.data?.[provider] === true);
+          const result = await (capabilities ??= loadUploadCapabilities());
+          if (result && "error" in result) throw new Error(result.error);
+          await uploadItem(next.id, provider, result?.data?.[provider] === true);
         } catch (error) {
           console.error("上传处理异常", error);
           patchItem(next.id, {
@@ -282,8 +383,7 @@ export function UploadView(props: {
       }
     } finally {
       setRunning(false);
-      // 批量上传无需手动保存：队列结束后自动入库；单张/单个 LivePhoto 仍需手动「保存」
-      if (items().length > 1) void saveUploaded();
+      if (savedCount > 0) await reportSaved(savedCount, albumValue);
     }
   }
 
@@ -296,43 +396,21 @@ export function UploadView(props: {
       return;
     }
 
-    // LivePhoto：视频部分先独立上传（无预览/EXIF 处理），占进度前半程
-    let baseProgress = 0;
-    let progressScale = 1;
-    if (item.kind === "livephoto") {
-      if (!item.videoFile) throw new Error("LivePhoto 缺少视频部分");
-      if (!item.videoUploaded) {
-        patchItem(id, { status: "uploading", error: undefined, progress: 0 });
-        const videoForm = new FormData();
-        videoForm.set("file", item.videoFile);
-        videoForm.set("storage", provider);
-        videoForm.set("persist", "0");
-        const videoResult = await uploadWithProgress(videoForm, (percent) =>
-          patchItem(id, { progress: Math.round(percent / 2) }),
-        );
-        if (!videoResult.ok) {
-          throw new Error(videoResult.body?.message ?? "LivePhoto 视频上传失败");
-        }
-        const videoObject = videoResult.body?.object;
-        if (!videoObject) throw new Error("上传响应缺少对象信息");
-        patchItem(id, { videoUploaded: { key: videoObject.key, url: videoObject.url } });
-      }
-      baseProgress = 50;
-      progressScale = 0.5;
-    }
-
-    const isVideo = item.kind === "video";
+    const isLivePhoto = item.kind === "livephoto";
+    if (isLivePhoto && !item.videoFile) throw new Error("LivePhoto 缺少视频部分");
+    const baseProgress = isLivePhoto ? 50 : 0;
+    const progressScale = isLivePhoto ? 0.5 : 1;
+    const initialProgress = item.videoUploaded ? baseProgress : 0;
     const formData = new FormData();
     formData.set("file", item.file);
     formData.set("storage", provider);
     formData.set("persist", "0");
-    if (!isVideo) {
-      patchItem(id, { status: "processing", error: undefined, progress: baseProgress });
+    if (item.kind !== "video") {
+      patchItem(id, { status: "processing", error: undefined, progress: initialProgress });
       try {
         const previewSource = isHeicFile(item.file) ? await convertHeicToJpeg(item.file) : item.file;
         const size = await readImageSize(previewSource);
-        const maxWidth = Math.max(1, Math.round(size.width * Math.min(1, 320 / Math.max(size.width, size.height))));
-        const previewBlob = await compressPreviewImage(previewSource, { quality: 0.8, maxWidth });
+        const previewBlob = await compressPreviewImage(previewSource, { maxWidth: 640 });
         formData.set(
           "preview",
           new File([previewBlob], "preview.webp", { type: "image/webp" }),
@@ -353,10 +431,23 @@ export function UploadView(props: {
         patchItem(id, { degraded: true });
       }
     }
-    patchItem(id, { status: "uploading", error: undefined, progress: baseProgress });
+    patchItem(id, { status: "ready", error: undefined, progress: initialProgress });
+    if (isLivePhoto && item.videoFile && !item.videoUploaded) {
+      const videoForm = new FormData();
+      videoForm.set("file", item.videoFile);
+      videoForm.set("storage", provider);
+      videoForm.set("persist", "0");
+      const videoResult = await uploadWithProgress(videoForm, (percent) =>
+        patchItem(id, { status: "uploading", progress: Math.round(percent / 2) }),
+      );
+      if (!videoResult.ok) throw new Error(videoResult.body?.message ?? "LivePhoto 视频上传失败");
+      const videoObject = videoResult.body?.object;
+      if (!videoObject) throw new Error("上传响应缺少对象信息");
+      patchItem(id, { videoUploaded: { key: videoObject.key, url: videoObject.url }, progress: baseProgress });
+    }
     try {
       const result = await uploadWithProgress(formData, (percent) =>
-        patchItem(id, { progress: baseProgress + Math.round(percent * progressScale) }),
+        patchItem(id, { status: "uploading", progress: baseProgress + Math.round(percent * progressScale) }),
       );
       if (!result.ok) {
         throw new Error(result.body?.message ?? "上传失败");
@@ -369,7 +460,7 @@ export function UploadView(props: {
         status: "done",
         error: undefined,
         progress: 100,
-        uploaded: { key: object.key, url: object.url, previewUrl: object.previewUrl },
+        uploaded: { photoId: crypto.randomUUID(), key: object.key, url: object.url, previewUrl: object.previewUrl },
       });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "上传失败";
@@ -386,6 +477,7 @@ export function UploadView(props: {
     const file = item.file;
     const video = item.kind === "livephoto" ? item.videoFile : undefined;
     if (item.kind === "livephoto" && !video) throw new Error("LivePhoto 缺少视频部分");
+    patchItem(item.id, { status: "ready", error: undefined, progress: 0 });
     const payload = {
       provider,
       file: {
@@ -406,10 +498,9 @@ export function UploadView(props: {
     if (!authorization.ok || !authBody?.id || !authBody.original || (video && !authBody.video)) {
       throw new Error(authBody?.message ?? "无法创建受管上传任务");
     }
-    patchItem(item.id, { status: "uploading", error: undefined, progress: 0 });
-    await putManagedObject(authBody.original, file, (value) => patchItem(item.id, { progress: video ? Math.round(value / 2) : value }));
+    await putManagedObject(authBody.original, file, (value) => patchItem(item.id, { status: "uploading", progress: video ? Math.round(value / 2) : value }));
     if (video && authBody.video) {
-      await putManagedObject(authBody.video, video, (value) => patchItem(item.id, { progress: 50 + Math.round(value / 2) }));
+      await putManagedObject(authBody.video, video, (value) => patchItem(item.id, { status: "uploading", progress: 50 + Math.round(value / 2) }));
     }
     patchItem(item.id, {
       status: "done",
@@ -429,7 +520,7 @@ export function UploadView(props: {
       xhr.open("PUT", target.url);
       for (const [name, value] of Object.entries(target.headers ?? {})) xhr.setRequestHeader(name, value);
       xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && event.total > 0) onProgress(Math.round((event.loaded / event.total) * 100));
+        onProgress(event.lengthComputable && event.total > 0 ? Math.round((event.loaded / event.total) * 100) : 0);
       };
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) resolve();
@@ -440,11 +531,10 @@ export function UploadView(props: {
     });
   }
 
-  // 入库请求串行化：手动保存与队列结束的自动入库可能交错，排队执行而非跳过
   let saveChain: Promise<void> = Promise.resolve();
 
-  function saveUploaded() {
-    const run = saveChain.then(() => saveUploadedNow());
+  function saveUploaded(automatic: boolean) {
+    const run = saveChain.then(() => saveUploadedNow(automatic));
     saveChain = run.then(
       () => undefined,
       () => undefined,
@@ -452,18 +542,26 @@ export function UploadView(props: {
     return run;
   }
 
-  // 把已上传的图片数据入库。批量（自动触发）单项失败仅标记该条目、其余继续入库；
-  // 单张（手动保存）失败则中断并提示，条目保留可再次点击保存
-  async function saveUploadedNow() {
+  async function saveSingle() {
+    const albumValue = album();
+    const savedCount = await saveUploaded(false);
+    if (savedCount > 0) await reportSaved(savedCount, albumValue);
+  }
+
+  async function reportSaved(count: number, albumValue: string) {
+    toast.success(`已保存 ${count} 个文件`, {
+      description: `相册：${props.albums.find((entry) => entry.album_value === albumValue)?.name ?? albumValue}`,
+    });
+    await props.onChanged();
+  }
+
+  async function saveUploadedNow(automatic: boolean) {
     const done = items().filter(
       (item) => item.status === "done" && (item.uploaded || item.managedUpload),
     );
     const albumValue = album();
-    if (!albumValue || done.length === 0) return;
-    // 批量在队列结束时触发且此时尚未移除条目，计数即模式；
-    // 单张（含单个 LivePhoto 对）填写基本信息，批量不填，入库为空值
-    const batch = items().length > 1;
-    const meta = batch
+    if (!albumValue || done.length === 0 || automatic !== batch()) return 0;
+    const meta = automatic
       ? { title: null, detail: null, labels: null }
       : {
           title: title().trim() || null,
@@ -471,11 +569,11 @@ export function UploadView(props: {
           labels: labels().length > 0 ? [...labels()] : null,
         };
     setSaving(true);
-    const failed: string[] = [];
-    let firstError = "";
+    let savedCount = 0;
     try {
-      let savedCount = 0;
       for (const item of done) {
+        if (!items().some((entry) => entry.id === item.id && entry.status === "done")) continue;
+        patchItem(item.id, { status: "saving" });
         try {
           if (item.managedUpload) {
             const response = await fetch(`/api/photos/uploads/${encodeURIComponent(item.managedUpload.id)}/confirm`, {
@@ -483,7 +581,7 @@ export function UploadView(props: {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 album: albumValue,
-                ...(batch ? {} : {
+                ...(automatic ? {} : {
                   title: meta.title ?? undefined,
                   detail: meta.detail ?? undefined,
                   labels: meta.labels ?? undefined,
@@ -492,13 +590,13 @@ export function UploadView(props: {
             });
             const payload = (await response.json().catch(() => null)) as { message?: string } | null;
             if (!response.ok) throw new Error(payload?.message ?? `保存失败（${response.status}）`);
-            if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+            releaseThumbnail(item.id);
             setItems((current) => current.filter((entry) => entry.id !== item.id));
             savedCount++;
             continue;
           }
           const uploaded = item.uploaded!;
-          const photoId = crypto.randomUUID();
+          const photoId = uploaded.photoId;
           const response = await fetch("/api/photos", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -541,41 +639,28 @@ export function UploadView(props: {
           if (!bindResponse.ok) {
             throw new Error("相册绑定失败");
           }
+          releaseThumbnail(item.id);
           setItems((current) => current.filter((entry) => entry.id !== item.id));
           savedCount++;
         } catch (cause) {
-          if (!batch) throw cause;
           const message = cause instanceof Error ? cause.message : "请稍后重试";
-          if (!firstError) firstError = message;
-          failed.push(item.file.name);
-          // 自动入库失败：保留条目并标记失败，可「重试」重新上传入库
           patchItem(item.id, { status: "error", error: `入库失败：${message}` });
+          if (!automatic) toast.error("保存失败", { description: message });
         }
       }
-      if (savedCount > 0) {
-        toast.success(`已保存 ${savedCount} 个文件`, {
-          description: `相册：${props.albums.find((entry) => entry.album_value === albumValue)?.name ?? albumValue}`,
-        });
-        await props.onChanged();
-      }
-    } catch (cause) {
-      toast.error("保存失败", {
-        description: cause instanceof Error ? cause.message : "请稍后重试",
-      });
     } finally {
       setSaving(false);
     }
-    if (failed.length > 0) {
-      toast.error(`保存失败 ${failed.length} 个文件`, { description: firstError });
-    }
+    return savedCount;
   }
 
   function retry(id: string) {
     const item = items().find((entry) => entry.id === id);
     if (!item || item.status !== "error") return;
-    if (item.managedUpload) {
+    if (item.uploaded || item.managedUpload) {
       patchItem(id, { status: "done", error: undefined, progress: 100 });
-      queueMicrotask(() => void saveUploaded());
+      if (batch()) scheduleQueue();
+      else void saveSingle();
       return;
     }
     patchItem(id, { status: "pending", error: undefined, degraded: false, progress: 0 });
@@ -585,20 +670,16 @@ export function UploadView(props: {
   function removeItem(id: string) {
     const item = items().find((entry) => entry.id === id);
     if (!item) return;
-    if (item.status === "processing" || item.status === "uploading") return;
-    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    if (isBusy(item.status)) return;
+    releaseThumbnail(id);
     setItems((current) => current.filter((entry) => entry.id !== id));
   }
 
   function clearDone() {
-    setItems((current) => {
-      for (const item of current) {
-        if (item.status === "done" && item.previewUrl) {
-          URL.revokeObjectURL(item.previewUrl);
-        }
-      }
-      return current.filter((item) => item.status !== "done");
-    });
+    for (const item of items()) {
+      if (item.status === "done") releaseThumbnail(item.id);
+    }
+    setItems((current) => current.filter((item) => item.status !== "done"));
   }
 
   // 注册保存 API 到页面右上角工具栏（由 App 渲染「保存」按钮；批量上传自动入库，按钮不显示）
@@ -606,28 +687,31 @@ export function UploadView(props: {
     () => true,
     () => {
       props.registerSave?.({
-        save: saveUploaded,
+        save: saveSingle,
         ready: () => album() !== "" && doneCount() > 0 && !saving(),
         hint: () => (doneCount() > 0 && !album() ? "请选择相册后保存" : ""),
         // 仅单张（含 LivePhoto 对与单个视频）需要手动保存；批量上传走自动入库
-        visible: () => items().length === 1,
+        visible: () => !batch() && items().length === 1,
       });
     },
   );
 
   onCleanup(() => {
     props.registerSave?.(null);
+    thumbnailsDisposed = true;
+    thumbnailQueue = [];
+    thumbnailObserver?.disconnect();
     for (const item of items()) {
-      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      if (item.thumbnailUrl) URL.revokeObjectURL(item.thumbnailUrl);
     }
   });
 
   return (
-    <section class="grid gap-3.5">
-      <div class="grid grid-cols-2 items-start gap-3.5 max-[767px]:grid-cols-1">
-        <div class="grid content-start gap-3.5">
+    <section class="grid md:min-h-0 md:flex-1 md:grid-rows-[minmax(0,1fr)]">
+      <div class="grid gap-3.5 md:grid-cols-2">
+        <div class="grid min-w-0 content-start gap-3.5 md:flex md:min-h-0 md:flex-col">
             <div
-          class={`grid min-h-[180px] place-items-center gap-2 rounded-xl border border-dashed p-6 text-center text-sm transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+          class={`grid min-h-[180px] shrink-0 place-items-center gap-2 rounded-xl border border-dashed p-6 text-center text-sm transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
             album() ? "cursor-pointer border-input text-muted-foreground hover:bg-muted/50" : "cursor-not-allowed border-input text-muted-foreground opacity-60"
           } ${dragOver() ? "border-ring bg-muted/50" : ""}`}
           role="button"
@@ -698,18 +782,20 @@ export function UploadView(props: {
           <p class="m-0 text-[0.88rem] text-foreground">
             {album() ? "拖拽文件到这里，或点击选择文件（可多选）" : "请先选择相册，再上传文件"}
           </p>
-          <small class="text-xs">支持图片与视频；选择后自动上传到对象存储，批量上传完成后自动入库，单张需点击「保存」入库。</small>
+          <small class="text-xs">支持图片与视频；批量上传时每个文件传完即自动入库，单张需点击「保存」入库。</small>
         </div>
 
         <Show when={items().length > 0}>
-          <div class="flex flex-wrap items-center justify-between gap-2.5 text-[0.8rem] text-muted-foreground">
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 text-[0.8rem] text-muted-foreground">
             <span>
-              共 {items().length} 个 · 待上传 {pendingCount()} · 已上传 {doneCount()} · 失败{" "}
-              {errorCount()}
-              {running() ? " · 上传中…" : ""}
+              共 {items().length} 个 · 待处理 {counts().pending}
+              <Show when={counts().processing > 0}> · 解析中 {counts().processing}</Show>
+              {" "}· 待上传 {counts().ready}
+              <Show when={counts().uploading > 0}> · 上传中 {counts().uploading}</Show>
+              {" "}· 已上传 {counts().done + counts().saving} · 失败 {counts().error}
             </span>
             <div class="flex items-center gap-2">
-              <Show when={doneCount() > 0}>
+              <Show when={!batch() && doneCount() > 0}>
                 <button class={rowAction} type="button" onClick={clearDone}>
                   清空已上传
                 </button>
@@ -717,75 +803,79 @@ export function UploadView(props: {
             </div>
           </div>
 
-          <div class="grid gap-2.5">
-            <For each={items()}>
+          <div
+            ref={setThumbnailRoot}
+            class="no-scrollbar grid content-start gap-2.5 overflow-y-auto max-md:max-h-[50dvh] md:min-h-20 md:overscroll-y-contain"
+          >
+            <For each={items()} keyed={(item) => item.id}>
               {(item) => (
                 <div
-                  class={`flex cursor-pointer items-center gap-3 rounded-lg border bg-card px-3 py-2.5 transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-                    selectedItem()?.id === item.id ? "border-ring" : "border-border"
+                  data-upload-thumbnail={item().id}
+                  class={`flex cursor-pointer items-center gap-3 rounded-lg border bg-card px-3 py-2.5 transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset ${
+                    selectedItem()?.id === item().id ? "border-ring" : "border-border"
                   }`}
                   role="button"
                   tabindex="0"
-                  onClick={() => setSelectedId(item.id)}
+                  onClick={() => setSelectedId(item().id)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
-                      setSelectedId(item.id);
+                      setSelectedId(item().id);
                     }
                   }}
                 >
                   <div class="grid size-14 flex-none place-items-center overflow-hidden rounded-lg border border-border bg-secondary">
                     <Show
-                      when={item.previewUrl}
-                      fallback={<span class="text-xs text-muted-foreground">视频</span>}
+                      when={item().thumbnailUrl}
+                      fallback={<UploadThumbnailPlaceholder kind={item().kind} />}
                     >
-                      <img class="size-full object-cover" src={item.previewUrl ?? ""} alt="" />
+                      {(url) => <img class="size-full object-cover" src={url()} alt="" />}
                     </Show>
                   </div>
                   <div class="grid min-w-0 flex-1 gap-0.5">
                     <div class="flex min-w-0 items-center gap-1.5">
-                      <strong class="min-w-0 truncate text-sm font-medium text-foreground" title={item.file.name}>
-                        {item.file.name}
+                      <strong class="min-w-0 truncate text-sm font-medium text-foreground" title={item().file.name}>
+                        {item().file.name}
                       </strong>
-                      <Show when={item.kind === "livephoto"}>
+                      <Show when={item().kind === "livephoto"}>
                         <span class={`${badgeSecondary} flex-none`}>LivePhoto</span>
                       </Show>
-                      <Show when={item.kind === "video"}>
+                      <Show when={item().kind === "video"}>
                         <span class={`${badgeSecondary} flex-none`}>视频</span>
                       </Show>
                     </div>
                     <span class="text-xs text-muted-foreground">
-                      {formatSize(item.file.size)}
-                      <Show when={item.kind === "livephoto" && item.videoFile}>
+                      {formatSize(item().file.size)}
+                      <Show when={item().kind === "livephoto" && item().videoFile}>
                         {" "}
-                        + {item.videoFile!.name}（{formatSize(item.videoFile!.size)}）
+                        + {item().videoFile!.name}（{formatSize(item().videoFile!.size)}）
                       </Show>
-                      <Show when={item.status === "done" && item.degraded}> · 未生成预览图</Show>
-                      <Show when={item.error}> · {item.error}</Show>
+                      <Show when={item().status === "done" && item().degraded}> · 未生成预览图</Show>
+                      <Show when={item().error}> · {item().error}</Show>
                     </span>
-                    <Show when={item.status === "uploading"}>
+                    <Show when={item().status === "uploading"}>
                       <div
                         class="h-1 w-full overflow-hidden rounded-full bg-muted"
                         role="progressbar"
                         aria-valuemin={0}
                         aria-valuemax={100}
-                        aria-valuenow={item.progress}
+                        aria-valuenow={item().progress}
                       >
                         <div
                           class="h-full rounded-full bg-primary transition-[width] duration-150"
-                          style={{ width: `${item.progress}%` }}
+                          style={{ width: `${item().progress}%` }}
                         />
                       </div>
                     </Show>
                   </div>
-                  <span class={uploadStatusCls(item.status)}>
-                    {item.status === "uploading"
-                      ? `上传中 ${item.progress}%`
-                      : STATUS_LABEL[item.status]}
+                  <span class={uploadStatusCls(item().status)}>
+                    {item().status === "uploading"
+                      ? `${STATUS_LABEL.uploading} ${item().progress}%`
+                      : STATUS_LABEL[item().status]}
                   </span>
                   <div class="flex flex-none items-center gap-1.5">
-                    <Show when={item.status === "error"}>
-                      <button class={rowAction} type="button" onClick={() => retry(item.id)}>
+                    <Show when={item().status === "error"}>
+                      <button class={rowAction} type="button" onClick={() => retry(item().id)}>
                         重试
                       </button>
                     </Show>
@@ -793,8 +883,8 @@ export function UploadView(props: {
                       class={rowAction}
                       type="button"
                       aria-label="移除"
-                      disabled={item.status === "processing" || item.status === "uploading"}
-                      onClick={() => removeItem(item.id)}
+                      disabled={isBusy(item().status)}
+                      onClick={() => removeItem(item().id)}
                     >
                       移除
                     </button>
@@ -830,6 +920,7 @@ export function UploadView(props: {
               <select
                 class={selectCls}
                 value={album()}
+                disabled={saving() || (running() && batch())}
                 onChange={(event) => setAlbum(event.currentTarget.value)}
               >
                 <option value="">请选择相册</option>
@@ -840,10 +931,10 @@ export function UploadView(props: {
             </label>
           </div>
           <Show
-            when={items().length <= 1}
+            when={!batch() || items().length === 0}
             fallback={
               <p class="m-0 text-xs text-muted-foreground">
-                批量上传不填写标题、描述与标签，上传完成后自动入库，可在图片管理中逐张编辑。
+                批量上传不填写标题、描述与标签，每个文件上传成功后自动入库，可在图片管理中逐张编辑。
               </p>
             }
           >
@@ -887,10 +978,10 @@ export function UploadView(props: {
               <div class="flex min-w-0 items-center gap-2.5">
                 <div class="grid size-14 flex-none place-items-center overflow-hidden rounded-lg border border-border bg-card">
                   <Show
-                    when={selectedItem()!.previewUrl}
-                    fallback={<span class="text-xs text-muted-foreground">视频</span>}
+                    when={selectedItem()!.thumbnailUrl}
+                    fallback={<UploadThumbnailPlaceholder kind={selectedItem()!.kind} />}
                   >
-                    <img class="size-full object-cover" src={selectedItem()!.previewUrl ?? ""} alt="" />
+                    <img class="size-full object-cover" src={selectedItem()!.thumbnailUrl ?? ""} alt="" />
                   </Show>
                 </div>
                 <strong

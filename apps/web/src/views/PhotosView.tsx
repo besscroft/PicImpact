@@ -1,4 +1,14 @@
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@ui-sdk/solid/alert-dialog";
 import { Button } from "@ui-sdk/solid/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox";
 import {
   Dialog,
   DialogBackdrop,
@@ -6,7 +16,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@ui-sdk/solid/dialog";
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { animate } from "motion";
 
@@ -18,6 +28,8 @@ import {
   SwitchRow,
   TagInput,
   badgeSecondary,
+  btnDanger,
+  btnOutline,
   btnPrimary,
   cardCls,
   dialogBackdropCls,
@@ -72,9 +84,12 @@ export function PhotosView(props: {
   const [viewing, setViewing] = createSignal<Photo | null>(null);
   const [binding, setBinding] = createSignal<Photo | null>(null);
   const [bindAlbum, setBindAlbum] = createSignal("");
-  const [batchOpen, setBatchOpen] = createSignal(false);
+  const [batchSelecting, setBatchSelecting] = createSignal(false);
   const [batchIds, setBatchIds] = createSignal<string[]>([]);
   const [batchDeleting, setBatchDeleting] = createSignal(false);
+  const loadedIds = createMemo(() => [...new Set(photos().map((photo) => photo.id))]);
+  const selectedIds = createMemo(() => new Set(batchIds()));
+  const allLoadedSelected = () => loadedIds().length > 0 && loadedIds().every((id) => selectedIds().has(id));
 
   // focus 只在首次加载时生效，消费后清除，避免刷新被拉回定位页
   let pendingFocus = props.focusPhotoId ?? "";
@@ -160,7 +175,9 @@ export function PhotosView(props: {
   async function resetAndLoad() {
     const gen = generation + 1;
     generation = gen;
+    setBatchIds([]);
     setListLoading(true);
+    setLoadingMore(false);
     setListError(null);
     try {
       const params = new URLSearchParams(buildParams(1));
@@ -296,18 +313,24 @@ export function PhotosView(props: {
     }
   }
 
+  function exitBatchSelection() {
+    setBatchSelecting(false);
+    setBatchIds([]);
+  }
+
   async function submitBatchDelete() {
-    if (batchIds().length === 0) return;
+    const ids = batchIds();
+    if (!batchSelecting() || listLoading() || batchDeleting() || ids.length === 0) return;
     setBatchDeleting(true);
+    setListError(null);
     try {
       const response = await fetch("/api/photos/batch-delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: batchIds() }),
+        body: JSON.stringify({ ids }),
       });
       if (!response.ok) throw new Error("删除失败");
-      setBatchOpen(false);
-      setBatchIds([]);
+      exitBatchSelection();
       reload();
       void props.onChanged();
     } catch (cause) {
@@ -318,9 +341,18 @@ export function PhotosView(props: {
   }
 
   function toggleBatch(id: string, checked: boolean) {
-    setBatchIds(
-      checked ? [...batchIds(), id] : batchIds().filter((value) => value !== id),
-    );
+    if (listLoading() || batchDeleting()) return;
+    if (selectedIds().has(id) === checked) return;
+    setBatchIds((ids) => checked ? [...ids, id] : ids.filter((value) => value !== id));
+  }
+
+  function handlePhotoClick(photo: Photo) {
+    if (batchSelecting()) {
+      toggleBatch(photo.id, !selectedIds().has(photo.id));
+      return;
+    }
+    preloadDetailImage(photo);
+    setViewing(photo);
   }
 
   const albumOptions = () =>
@@ -360,19 +392,67 @@ export function PhotosView(props: {
             onChange={(value) => setLens(value)}
           />
         </div>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <Show when={total() > 0}>
             <span class={`${metaCls} self-center`} aria-live="polite">共 {total()} 张</span>
           </Show>
-          <button
+          <Button
             class={rowAction}
-            type="button"
-            disabled={listLoading() || total() === 0}
-            onClick={() => setBatchOpen(true)}
+            disabled={batchDeleting() || (!batchSelecting() && (listLoading() || total() === 0))}
+            onClick={() => {
+              if (batchSelecting()) {
+                exitBatchSelection();
+              } else {
+                setViewing(null);
+                setBatchSelecting(true);
+              }
+            }}
           >
-            批量删除
-          </button>
-          <button class={rowAction} type="button" disabled={listLoading()} onClick={reload}>
+            {batchSelecting() ? "取消批量删除" : "批量删除"}
+          </Button>
+          <Show when={batchSelecting()}>
+            <Button
+              class={rowAction}
+              disabled={listLoading() || batchDeleting() || loadedIds().length === 0}
+              onClick={() => setBatchIds(allLoadedSelected() ? [] : loadedIds())}
+            >
+              {allLoadedSelected() ? "取消全选" : "全选已加载"}
+            </Button>
+            <span class={metaCls} aria-live="polite">已选 {batchIds().length} 张</span>
+            <AlertDialog onOpenChange={(open, details) => {
+              if (!open && details.returnValue === "confirm") void submitBatchDelete();
+            }}>
+              <AlertDialogTrigger
+                class={btnDanger}
+                disabled={listLoading() || batchDeleting() || batchIds().length === 0}
+              >
+                {batchDeleting() ? "删除中…" : "删除所选"}
+              </AlertDialogTrigger>
+              <AlertDialogBackdrop class={dialogBackdropCls} />
+              <AlertDialogContent
+                class={`${cardCls} fixed z-50 flex w-[min(420px,calc(100%-24px))] flex-col p-0`}
+              >
+                <header class={dialogHeadingCls}>
+                  <AlertDialogTitle class={dialogTitleCls}>批量删除照片</AlertDialogTitle>
+                </header>
+                <AlertDialogDescription class="m-0 px-4 py-4 text-sm text-foreground">
+                  确定删除选中的 {batchIds().length} 张照片？此操作无法撤销。
+                </AlertDialogDescription>
+                <footer class={dialogFooterCls}>
+                  <AlertDialogClose class={btnOutline}>取消</AlertDialogClose>
+                  <AlertDialogClose
+                    class={btnDanger}
+                    value="confirm"
+                    disabled={listLoading() || batchDeleting() || batchIds().length === 0}
+                    data-agent-confirm={`删除已选的 ${batchIds().length} 张照片`}
+                  >
+                    确认删除
+                  </AlertDialogClose>
+                </footer>
+              </AlertDialogContent>
+            </AlertDialog>
+          </Show>
+          <button class={rowAction} type="button" disabled={listLoading() || batchDeleting()} onClick={reload}>
             刷新
           </button>
         </div>
@@ -402,7 +482,7 @@ export function PhotosView(props: {
             <div class="min-w-0 flex-1 min-[1010px]:flex min-[1010px]:min-h-0 min-[1010px]:flex-col">
               <div
                 ref={listGrid}
-                class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-y-auto"
+                class="no-scrollbar grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-y-auto"
               >
                 {/* 卡片 min-h 对齐图高：overflow-hidden 的 flex 卡片在 Chromium 里
                     会被压缩行高（行轨平分容器高度），显式下限避免整批卡片被压扁 */}
@@ -415,11 +495,9 @@ export function PhotosView(props: {
                       <button
                         class="block h-[180px] w-full cursor-pointer border-0 bg-secondary p-0 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                         type="button"
-                        aria-label={`查看 ${photo.title || photo.image_name || "图片"}`}
-                        onClick={() => {
-                          preloadDetailImage(photo);
-                          setViewing(photo);
-                        }}
+                        aria-label={`${batchSelecting() ? (selectedIds().has(photo.id) ? "取消选择" : "选择") : "查看"} ${photo.title || photo.image_name || "图片"}`}
+                        aria-pressed={batchSelecting() ? (selectedIds().has(photo.id) ? "true" : "false") : undefined}
+                        onClick={() => handlePhotoClick(photo)}
                       >
                         <BlurhashImage
                           class="h-[180px] w-full bg-secondary"
@@ -454,6 +532,17 @@ export function PhotosView(props: {
                             </div>
                           </Show>
                         </div>
+                      </Show>
+                      <Show when={batchSelecting()}>
+                        <Checkbox
+                          class={`absolute top-2 right-2 z-10 size-7 cursor-pointer rounded-md border border-foreground/30 bg-background/95 text-foreground shadow-sm data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground disabled:cursor-default ${focusRing}`}
+                          aria-label={`选择 ${photo.title || photo.image_name || photo.id}`}
+                          checked={selectedIds().has(photo.id)}
+                          disabled={listLoading() || batchDeleting()}
+                          onCheckedChange={(checked) => toggleBatch(photo.id, checked === true)}
+                        >
+                          <CheckboxIndicator aria-hidden="true" />
+                        </Checkbox>
                       </Show>
                     </article>
                   )}
@@ -550,64 +639,6 @@ export function PhotosView(props: {
         )}
       </Show>
 
-      <Show when={batchOpen()}>
-        <Dialog
-          defaultOpen
-          onOpenChange={(open) => {
-            if (!open) {
-              setBatchOpen(false);
-              setBatchIds([]);
-            }
-          }}
-        >
-          <DialogBackdrop class={dialogBackdropCls} />
-          <DialogContent aria-label="批量删除">
-            <form class="flex min-h-0 flex-1 flex-col" onSubmit={(event) => event.preventDefault()}>
-              <header class={dialogHeadingCls}>
-                <DialogTitle class={dialogTitleCls}>批量删除</DialogTitle>
-                <DialogClose class={rowAction}>关闭</DialogClose>
-              </header>
-              <div class={`${dialogBodyCls} !flex !grid-cols-1 flex-col`}>
-                <div class="flex flex-col gap-2">
-                  <For each={photos()}>
-                    {(photo) => (
-                      <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary px-3 py-2.5 transition-colors has-checked:border-ring">
-                        <input
-                          type="checkbox"
-                          class="accent-primary"
-                          checked={batchIds().includes(photo.id)}
-                          onChange={(event) => toggleBatch(photo.id, event.currentTarget.checked)}
-                        />
-                        <BlurhashImage
-                          class="size-11 shrink-0 rounded-lg bg-secondary"
-                          src={photoPreviewSource(photo)}
-                          blurhash={photo.blurhash}
-                          loading="lazy"
-                        />
-                        <span class="grid min-w-0 gap-0.5">
-                          <strong class="truncate text-[0.82rem] font-medium text-foreground">
-                            {photo.id.length > 16 ? `${photo.id.slice(0, 16)}…` : photo.id}
-                          </strong>
-                          <small class="text-xs text-muted-foreground">{photo.title || "N/A"}</small>
-                        </span>
-                      </label>
-                    )}
-                  </For>
-                </div>
-              </div>
-              <footer class={dialogFooterCls}>
-                <Button
-                  class={btnPrimary}
-                  disabled={batchIds().length === 0 || batchDeleting()}
-                  onClick={() => void submitBatchDelete()}
-                >
-                  {batchDeleting() ? "删除中…" : `删除 ${batchIds().length} 项`}
-                </Button>
-              </footer>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </Show>
     </section>
   );
 }

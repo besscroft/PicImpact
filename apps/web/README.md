@@ -178,8 +178,9 @@ ThumbHash with Sharp, and writes immutable WebP objects to R2.
 `PICIMPACT_PROCESSING_CONCURRENCY` controls the maximum number of jobs in
 flight (default `1`); `PICIMPACT_PROCESSING_LEASE_MS` controls the job lease
 (default ten minutes). `PICIMPACT_THUMBNAIL_EDGE` and
-`PICIMPACT_THUMBNAIL_QUALITY` set the long-edge size and WebP quality (defaults
-`320` and `80`). `PICIMPACT_PROCESSING_MAX_BYTES` bounds one source read
+`PICIMPACT_THUMBNAIL_QUALITY` set the maximum width and WebP quality (defaults
+`640` and `100`). Height follows the original aspect ratio, without upscaling.
+`PICIMPACT_PROCESSING_MAX_BYTES` bounds one source read
 (default `512 MiB`) and `PICIMPACT_PROCESSING_FETCH_TIMEOUT_MS` bounds the
 read timeout (default five minutes). If the worker is unavailable, originals remain
 available to authorized viewers and new photos stay in a pending state.

@@ -7,6 +7,6 @@ it("rejects a source body that exceeds the processing byte limit", async () => {
   await expect(readBoundedBody(response, 3)).rejects.toThrow("processing input exceeds");
 });
 
-it("includes pipeline and thumbnail configuration in derivative versions", () => {
-  expect(resourceVersionFor("source-revision", "thumbnail")).toMatch(/^1-/);
+it("uses a new thumbnail cache version for width-based scaling", () => {
+  expect(resourceVersionFor("source-revision", "thumbnail")).toMatch(/^2-/);
 });

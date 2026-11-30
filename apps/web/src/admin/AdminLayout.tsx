@@ -240,7 +240,11 @@ export function AdminLayout(props: {
           albumFormApi={props.albumFormApi}
         />
         {/* 红框 3：内容区 */}
-        <div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pb-4 pt-1">
+        <div
+          class={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pb-4 pt-1 ${
+            props.view() === "upload" ? "md:flex md:flex-col" : ""
+          }`}
+        >
           {props.children}
         </div>
       </div>

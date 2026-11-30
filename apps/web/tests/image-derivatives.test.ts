@@ -5,12 +5,12 @@ import sharp from "sharp";
 describe("image derivatives", () => {
   it("orients the original before sizing the thumbnail and ThumbHash", async () => {
     const { generateDerivatives } = await import("../src/server/processing/derive");
-    const input = await sharp({ create: { width: 600, height: 300, channels: 3, background: "red" } })
+    const input = await sharp({ create: { width: 1600, height: 800, channels: 3, background: "red" } })
       .jpeg().withMetadata({ orientation: 6 }).toBuffer();
     const original = Buffer.from(input);
     const result = await generateDerivatives(input, "sample.jpg", ["thumbnail", "thumbhash", "metadata"]);
-    expect(await sharp(result.thumbnail!.data).metadata()).toMatchObject({ format: "webp", width: 160, height: 320 });
-    expect(result.metadata).toMatchObject({ width: 300, height: 600 });
+    expect(await sharp(result.thumbnail!.data).metadata()).toMatchObject({ format: "webp", width: 640, height: 1280 });
+    expect(result.metadata).toMatchObject({ width: 800, height: 1600 });
     expect(thumbHashToApproximateAspectRatio(Buffer.from(result.thumbhash!, "base64"))).toBeLessThan(1);
     expect(input).toEqual(original);
   });

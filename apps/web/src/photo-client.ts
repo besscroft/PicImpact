@@ -147,7 +147,7 @@ export async function compressPreviewImage(
   file: Blob,
   options: { quality?: number; maxWidth?: number } = {},
 ) {
-  const quality = options.quality ?? 0.2;
+  const quality = options.quality ?? 1;
   const bitmap = await createImageBitmap(file);
   const maxWidth = options.maxWidth && options.maxWidth > 0 ? options.maxWidth : bitmap.width;
   const scale = Math.min(1, maxWidth / bitmap.width);
@@ -168,6 +168,28 @@ export async function compressPreviewImage(
   );
   if (!blob) throw new Error("预览图压缩失败");
   return blob;
+}
+
+export async function createUploadThumbnail(file: Blob) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 128 / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas 不可用");
+    context.drawImage(bitmap, 0, 0, width, height);
+    const thumbnail = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/webp", 0.8),
+    );
+    if (!thumbnail) throw new Error("缩略图生成失败");
+    return thumbnail;
+  } finally {
+    bitmap.close();
+  }
 }
 
 /**
