@@ -1,7 +1,7 @@
 export const AVIF_PREVIEW = {
   extension: "avif",
   mime: "image/avif",
-  maxWidth: 640,
+  maxEdge: 640,
   quality: 50,
   effort: 2,
   chromaSubsampling: "4:2:0",

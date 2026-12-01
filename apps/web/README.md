@@ -180,10 +180,11 @@ pnpm --filter @picimpact/web process
 
 The worker reads the PostgreSQL-backed queue, generates the thumbnail and
 ThumbHash with Sharp, and writes only immutable AVIF thumbnails to R2. The
-AVIF profile is fixed in source: maximum width 640 px (no upscaling), quality
+AVIF profile is fixed in source: longest edge at most 640 px (no upscaling), quality
 50, effort 2, and 4:2:0 chroma subsampling. Originals and LivePhoto videos are
-not transcoded. In the compatibility upload path, an AVIF preview is saved
-only when the browser can encode one; otherwise only the original is saved.
+not transcoded. In the compatibility upload path, the browser generates the
+AVIF preview, loading a WebAssembly encoder on demand when Canvas cannot
+encode AVIF. If preview generation fails, only the original is saved.
 `PICIMPACT_PROCESSING_CONCURRENCY` controls the maximum number of jobs in
 flight (default `1`); `PICIMPACT_PROCESSING_LEASE_MS` controls the job lease
 (default ten minutes).

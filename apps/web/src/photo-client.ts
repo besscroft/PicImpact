@@ -141,20 +141,20 @@ export async function encodeThumbHash(file: Blob) {
   return btoa(binary);
 }
 
-/**
- * 只有 Canvas 能输出 AVIF 时才生成可上传的预览图。
- */
 export async function compressPreviewImage(file: Blob) {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, AVIF_PREVIEW.maxWidth / bitmap.width);
+  const scale = Math.min(1, AVIF_PREVIEW.maxEdge / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
+  if (!context) {
+    bitmap.close();
+    throw new Error("Canvas 不可用");
+  }
   try {
-    if (!context) throw new Error("Canvas 不可用");
     context.drawImage(bitmap, 0, 0, width, height);
   } finally {
     bitmap.close();
@@ -162,7 +162,9 @@ export async function compressPreviewImage(file: Blob) {
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, AVIF_PREVIEW.mime, AVIF_PREVIEW.quality / 100),
   );
-  return blob?.type === AVIF_PREVIEW.mime && blob.size > 0 ? blob : null;
+  if (blob?.type === AVIF_PREVIEW.mime && blob.size > 0) return blob;
+  const { encodeAvifPreview } = await import("./avif-encoder");
+  return encodeAvifPreview(context.getImageData(0, 0, width, height));
 }
 
 export async function createUploadThumbnail(file: Blob) {

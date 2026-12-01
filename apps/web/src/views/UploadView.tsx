@@ -432,7 +432,6 @@ export function UploadView(props: {
     formData.set("file", item.file);
     formData.set("storage", provider);
     formData.set("persist", "0");
-    let previewDegraded = false;
     if (item.kind !== "video") {
       patchItem(id, { status: "processing", progress: initialProgress });
       try {
@@ -454,8 +453,6 @@ export function UploadView(props: {
         patchItem(id, { blurhash, exif, gpsLat, gpsLon });
         formData.set("blurhash", blurhash);
       } catch {
-        // 浏览器无法解码时降级：原样上传，由后端回退 preview_url 为原图
-        previewDegraded = true;
       }
     }
     patchItem(id, { status: "ready", progress: initialProgress });
@@ -488,7 +485,9 @@ export function UploadView(props: {
         progress: 100,
         uploaded: { photoId: crypto.randomUUID(), key: object.key, url: object.url, previewUrl: object.previewUrl },
       });
-      if (previewDegraded) toast.warning(`${item.file.name} 未生成预览图`, { description: "原图已上传" });
+      if (item.kind !== "video" && object.previewUrl === object.url) {
+        toast.warning(`${item.file.name} 未生成预览图`, { description: "原图已上传" });
+      }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "上传失败";
       patchItem(id, {

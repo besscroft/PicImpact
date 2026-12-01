@@ -157,8 +157,8 @@ export class ProcessingWorker {
 
 export function resourceVersionFor(revision: string, kind: ResourceKind) {
   const version = kind === "thumbnail" ? PROCESSING_VERSIONS.thumbnail : kind === "thumbhash" ? PROCESSING_VERSIONS.thumbhash : PROCESSING_VERSIONS.metadata;
-  const { maxWidth, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
-  const configuration = kind === "thumbnail" ? `${maxWidth}-${quality}-${effort}-${chromaSubsampling.replaceAll(":", "")}` : "1";
+  const { maxEdge, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
+  const configuration = kind === "thumbnail" ? `${maxEdge}-${quality}-${effort}-${chromaSubsampling.replaceAll(":", "")}` : "1";
   return `${version}-${configuration}-${hash(revision).slice(0, 16)}`;
 }
 

@@ -48,8 +48,13 @@ export async function generateDerivatives(
           .toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
         result.thumbhash = Buffer.from(rgbaToThumbHash(info.width, info.height, data)).toString("base64");
       } else {
-        const { maxWidth, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
-        const { data, info } = await image.clone().resize({ width: maxWidth, withoutEnlargement: true })
+        const { maxEdge, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
+        const { data, info } = await image.clone().resize({
+          width: maxEdge,
+          height: maxEdge,
+          fit: "inside",
+          withoutEnlargement: true,
+        })
           .avif({ quality, effort, chromaSubsampling }).toBuffer({ resolveWithObject: true });
         result.thumbnail = { data, width: info.width, height: info.height };
       }

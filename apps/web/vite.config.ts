@@ -73,7 +73,7 @@ function apiMiddleware() {
 export default defineConfig({
   plugins: [tailwindcss(), solid(), apiMiddleware()],
   optimizeDeps: {
-    exclude: ["@ui-sdk/core"],
+    exclude: ["@ui-sdk/core", "@jsquash/avif"],
   },
   server: {
     port: 5173,
