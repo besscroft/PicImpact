@@ -61,6 +61,8 @@ export type AdminImagePage = {
   pages: number;
 };
 
+export type ImageVisibilityField = "show" | "show_on_mainpage";
+
 export type PublicImageQuery = {
   album?: string;
   page?: number;
@@ -128,6 +130,11 @@ export interface PicImpactStore {
   setImageAlbum(imageId: string, albumValue: string): Promise<void>;
   deleteImage(id: string): Promise<boolean>;
   deleteImages(ids: string[]): Promise<number>;
+  updateImagesVisibility(
+    ids: string[],
+    field: ImageVisibilityField,
+    value: number,
+  ): Promise<number>;
   listPublicAlbums(): Promise<BackupAlbumRecord[]>;
   listPublicImages(query?: PublicImageQuery): Promise<PublicImagePage>;
   listMapImages(): Promise<PublicImageRecord[]>;
@@ -885,6 +892,17 @@ export class DrizzlePicImpactStore implements PicImpactStore {
         .where(inArray(imagesAlbumsRelation.imageId, idSet));
     });
     return deleted;
+  }
+
+  async updateImagesVisibility(ids: string[], field: ImageVisibilityField, value: number) {
+    const idSet = [...new Set(ids)];
+    if (idSet.length === 0) return 0;
+    const updated = await this.db
+      .update(images)
+      .set({ [field]: value, updatedAt: new Date() })
+      .where(and(inArray(images.id, idSet), eq(images.del, 0)))
+      .returning({ id: images.id });
+    return updated.length;
   }
 
   private async loadPublicData() {

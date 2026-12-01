@@ -20,6 +20,29 @@
   line-height: 1.5;
 }
 
+.gallery-nav-overlay {
+  --gallery-muted: var(--gallery-ink);
+}
+
+.gallery-nav-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -0.5rem;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--gallery-bg) 94%, transparent);
+  mask-image: linear-gradient(to bottom, black 45%, rgb(0 0 0 / 75%) 65%, transparent);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .gallery-nav-overlay::before {
+    background: color-mix(in oklab, var(--gallery-bg) 64%, transparent);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+}
+
 @theme inline {
   /* 后台语义映射 */
   --color-background: var(--background);
@@ -61,6 +84,7 @@
   --radius-xs: 0.25rem;
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
+  --radius-icon: 0.625rem;
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   /* 前台画廊语义映射 */

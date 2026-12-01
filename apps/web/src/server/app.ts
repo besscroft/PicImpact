@@ -58,6 +58,12 @@ const batchDeleteSchema = z.object({
   ids: z.array(z.string().min(1)).min(1),
 });
 
+const batchVisibilitySchema = z.object({
+  ids: z.array(z.string().min(1)).min(1),
+  field: z.enum(["show", "show_on_mainpage"]),
+  value: z.number().int().min(0).max(1),
+});
+
 const albumInputSchema = z.object({
   album_value: z.string().min(1),
   name: z.string().min(1),
@@ -500,6 +506,12 @@ export function createApp(options: {
     const input = parseBody(batchDeleteSchema, await c.req.json().catch(() => null));
     const deleted = await options.store.deleteImages(input.ids);
     return c.json({ data: { deleted } });
+  });
+
+  app.post("/api/photos/batch-visibility", async (c) => {
+    const input = parseBody(batchVisibilitySchema, await c.req.json().catch(() => null));
+    const updated = await options.store.updateImagesVisibility(input.ids, input.field, input.value);
+    return c.json({ data: { updated } });
   });
 
   app.post("/api/photos", async (c) => {

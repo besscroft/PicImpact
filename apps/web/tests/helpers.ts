@@ -180,6 +180,26 @@ export class MemoryPicImpactStore implements PicImpactStore {
     return deleted;
   }
 
+  async updateImagesVisibility(
+    ids: string[],
+    field: "show" | "show_on_mainpage",
+    value: number,
+  ) {
+    const idSet = new Set(ids);
+    let updated = 0;
+    for (const id of idSet) {
+      const existing = this.imageMap.get(id);
+      if (!existing || existing.del !== 0) continue;
+      this.imageMap.set(id, {
+        ...existing,
+        [field]: value,
+        updatedAt: nowIso(),
+      });
+      updated += 1;
+    }
+    return updated;
+  }
+
   private relationValues(): BackupImageAlbumRelationRecord[] {
     return [...this.relations].map((value) => {
       const [imageId, album_value] = value.split("::");

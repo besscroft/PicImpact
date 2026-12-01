@@ -234,6 +234,61 @@ describe("PicImpact web API", () => {
     });
   });
 
+  it("updates only the requested visibility field on selected active photos", async () => {
+    const store = new MemoryPicImpactStore();
+    await store.upsertImage({ id: "one", show: 0, show_on_mainpage: 1 });
+    await store.upsertImage({ id: "two", show: 1, show_on_mainpage: 1 });
+    await store.upsertImage({ id: "unselected", show: 1, show_on_mainpage: 1 });
+    await store.upsertImage({ id: "deleted", show: 1, show_on_mainpage: 1, del: 1 });
+    const app = createApp({ store });
+    const update = (field: string, value: number) => app.request("/api/photos/batch-visibility", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: ["one", "two", "two", "missing", "deleted"], field, value }),
+    });
+
+    const homepage = await update("show_on_mainpage", 0);
+    expect(homepage.status).toBe(200);
+    expect(await homepage.json()).toEqual({ data: { updated: 2 } });
+    expect(await (await app.request("/api/public/images?album=/")).json()).toMatchObject({
+      total: 1,
+      data: [{ id: "one" }],
+    });
+
+    const visibility = await update("show", 0);
+    expect(visibility.status).toBe(200);
+    expect(await visibility.json()).toEqual({ data: { updated: 2 } });
+    expect(await (await app.request("/api/public/images?album=/")).json()).toMatchObject({ total: 2 });
+
+    for (const field of ["show", "show_on_mainpage"]) {
+      const response = await update(field, 1);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ data: { updated: 2 } });
+    }
+    expect(await (await app.request("/api/public/images?album=/")).json()).toMatchObject({ total: 0 });
+    expect((await store.listImages()).map(({ id, show, show_on_mainpage, del }) => ({ id, show, show_on_mainpage, del })))
+      .toEqual(expect.arrayContaining([
+        { id: "one", show: 1, show_on_mainpage: 1, del: 0 },
+        { id: "two", show: 1, show_on_mainpage: 1, del: 0 },
+        { id: "unselected", show: 1, show_on_mainpage: 1, del: 0 },
+        { id: "deleted", show: 1, show_on_mainpage: 1, del: 1 },
+      ]));
+  });
+
+  it.each([
+    { ids: [], field: "show", value: 0 },
+    { ids: ["photo"], field: "del", value: 1 },
+    { ids: ["photo"], field: "show_on_mainpage", value: 2 },
+  ])("rejects an invalid batch visibility request: %j", async (body) => {
+    const app = createApp({ store: new MemoryPicImpactStore() });
+    const response = await app.request("/api/photos/batch-visibility", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(400);
+  });
+
   it("locates the page containing the focused image for admin list", async () => {
     const store = new MemoryPicImpactStore();
     // 9 张图、默认每页 8 张：p01 最旧，位于第 2 页

@@ -65,8 +65,8 @@ function AdminSidebar(props: {
       <a
         href="/"
         aria-label={siteConfig().title}
-        class={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-          props.rail() ? "justify-center px-0" : ""
+        class={`flex w-full cursor-pointer items-center gap-2.5 px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+          props.rail() ? "justify-center rounded-icon px-0" : "rounded-lg"
         }`}
       >
         <span
@@ -218,7 +218,7 @@ export function AdminLayout(props: {
   viewport.addEventListener("change", updateViewport);
   onCleanup(() => viewport.removeEventListener("change", updateViewport));
   const rail = () => !props.sidebarOpen();
-  const toggleClass = "sidebar-toggle grid shrink-0 cursor-pointer place-items-center rounded-lg bg-transparent p-0 text-muted-foreground shadow-none transition-colors hover:bg-muted hover:text-foreground";
+  const toggleClass = "sidebar-toggle grid shrink-0 cursor-pointer place-items-center rounded-icon bg-transparent p-0 text-muted-foreground shadow-none transition-colors hover:bg-muted hover:text-foreground";
   return (
     <main class="grid h-dvh grid-cols-[auto_minmax(0,1fr)] overflow-hidden max-[760px]:grid-cols-1">
       <Show when={!mobile()}>

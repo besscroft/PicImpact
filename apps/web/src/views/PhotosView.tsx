@@ -58,7 +58,7 @@ import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessin
 import type { AdminPhotoPage, Album, Photo } from "../types";
 
 /* 卡片操作统一为图标按钮，参考 v3 的简约样式 */
-const iconActionCls = `inline-flex size-(--glass-control-height) shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-background p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
+const iconActionCls = `inline-flex size-(--glass-control-height) shrink-0 cursor-pointer items-center justify-center rounded-icon border border-border bg-background p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
 
 type PhotoVisibilityField = "show" | "show_on_mainpage";
 
@@ -89,10 +89,11 @@ export function PhotosView(props: {
   const [bindAlbum, setBindAlbum] = createSignal("");
   const [batchSelecting, setBatchSelecting] = createSignal(false);
   const [batchIds, setBatchIds] = createSignal<string[]>([]);
-  const [batchDeleting, setBatchDeleting] = createSignal(false);
+  const [batchBusy, setBatchBusy] = createSignal(false);
   const loadedIds = createMemo(() => [...new Set(photos().map((photo) => photo.id))]);
   const selectedIds = createMemo(() => new Set(batchIds()));
   const allLoadedSelected = () => loadedIds().length > 0 && loadedIds().every((id) => selectedIds().has(id));
+  const batchActionsDisabled = () => listLoading() || batchBusy() || batchIds().length === 0;
 
   // focus 只在首次加载时生效，消费后清除，避免刷新被拉回定位页
   let pendingFocus = props.focusPhotoId ?? "";
@@ -328,8 +329,8 @@ export function PhotosView(props: {
 
   async function submitBatchDelete() {
     const ids = batchIds();
-    if (!batchSelecting() || listLoading() || batchDeleting() || ids.length === 0) return;
-    setBatchDeleting(true);
+    if (!batchSelecting() || listLoading() || batchBusy() || ids.length === 0) return;
+    setBatchBusy(true);
     try {
       const response = await fetch("/api/photos/batch-delete", {
         method: "POST",
@@ -344,12 +345,38 @@ export function PhotosView(props: {
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "删除失败");
     } finally {
-      setBatchDeleting(false);
+      setBatchBusy(false);
+    }
+  }
+
+  async function submitBatchVisibility(
+    field: PhotoVisibilityField,
+    value: 0 | 1,
+    successMessage: string,
+  ) {
+    const ids = batchIds();
+    if (!batchSelecting() || listLoading() || batchBusy() || ids.length === 0) return;
+    setBatchBusy(true);
+    try {
+      const response = await fetch("/api/photos/batch-visibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, field, value }),
+      });
+      if (!response.ok) throw new Error("批量更新失败");
+      setBatchIds([]);
+      toast.success(successMessage);
+      reload();
+      void props.onChanged();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "批量更新失败");
+    } finally {
+      setBatchBusy(false);
     }
   }
 
   function toggleBatch(id: string, checked: boolean) {
-    if (listLoading() || batchDeleting()) return;
+    if (listLoading() || batchBusy()) return;
     if (selectedIds().has(id) === checked) return;
     setBatchIds((ids) => checked ? [...ids, id] : ids.filter((value) => value !== id));
   }
@@ -369,7 +396,7 @@ export function PhotosView(props: {
   const initialLoading = () => listLoading() && photos().length === 0;
 
   return (
-    <section class="@container flex flex-col gap-5 min-[1010px]:h-full">
+    <section class={`@container flex flex-col gap-5 min-[1010px]:h-full ${batchSelecting() ? "pb-[calc(9rem+env(safe-area-inset-bottom))] min-[760px]:pb-20" : ""}`}>
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div class="flex flex-wrap gap-2">
           <FilterSelect
@@ -406,7 +433,7 @@ export function PhotosView(props: {
           </Show>
           <Button
             class={rowAction}
-            disabled={batchDeleting() || (!batchSelecting() && (listLoading() || total() === 0))}
+            disabled={batchBusy() || (!batchSelecting() && (listLoading() || total() === 0))}
             onClick={() => {
               if (batchSelecting()) {
                 exitBatchSelection();
@@ -416,51 +443,9 @@ export function PhotosView(props: {
               }
             }}
           >
-            {batchSelecting() ? "取消批量删除" : "批量删除"}
+            {batchSelecting() ? "退出批量操作" : "批量操作"}
           </Button>
-          <Show when={batchSelecting()}>
-            <Button
-              class={rowAction}
-              disabled={listLoading() || batchDeleting() || loadedIds().length === 0}
-              onClick={() => setBatchIds(allLoadedSelected() ? [] : loadedIds())}
-            >
-              {allLoadedSelected() ? "取消全选" : "全选已加载"}
-            </Button>
-            <span class={metaCls} aria-live="polite">已选 {batchIds().length} 张</span>
-            <AlertDialog onOpenChange={(open, details) => {
-              if (!open && details.returnValue === "confirm") void submitBatchDelete();
-            }}>
-              <AlertDialogTrigger
-                class={btnDanger}
-                disabled={listLoading() || batchDeleting() || batchIds().length === 0}
-              >
-                {batchDeleting() ? "删除中…" : "删除所选"}
-              </AlertDialogTrigger>
-              <AlertDialogBackdrop class={dialogBackdropCls} />
-              <AlertDialogContent
-                class={`${cardCls} fixed z-50 flex w-[min(420px,calc(100%-24px))] flex-col p-0`}
-              >
-                <header class={dialogHeadingCls}>
-                  <AlertDialogTitle class={dialogTitleCls}>批量删除照片</AlertDialogTitle>
-                </header>
-                <AlertDialogDescription class="m-0 px-4 py-4 text-sm text-foreground">
-                  确定删除选中的 {batchIds().length} 张照片？此操作无法撤销。
-                </AlertDialogDescription>
-                <footer class={dialogFooterCls}>
-                  <AlertDialogClose class={btnOutline}>取消</AlertDialogClose>
-                  <AlertDialogClose
-                    class={btnDanger}
-                    value="confirm"
-                    disabled={listLoading() || batchDeleting() || batchIds().length === 0}
-                    data-agent-confirm={`删除已选的 ${batchIds().length} 张照片`}
-                  >
-                    确认删除
-                  </AlertDialogClose>
-                </footer>
-              </AlertDialogContent>
-            </AlertDialog>
-          </Show>
-          <Button class={rowAction} type="button" disabled={listLoading() || batchDeleting()} onClick={reload}>
+          <Button class={rowAction} type="button" disabled={listLoading() || batchBusy()} onClick={reload}>
             刷新
           </Button>
         </div>
@@ -522,9 +507,9 @@ export function PhotosView(props: {
                               .filter(Boolean)
                               .join(" · ")}
                           </span>
-                          <Show when={photo.show === 0 || (photo.labels?.length ?? 0) > 0}>
+                          <Show when={photo.show !== 0 || (photo.labels?.length ?? 0) > 0}>
                             <div class="flex flex-wrap gap-1.5">
-                              <Show when={photo.show === 0}>
+                              <Show when={photo.show !== 0}>
                                 <span class="rounded-full bg-white/25 px-2 py-0.5 text-xs text-white">私有</span>
                               </Show>
                               <For each={(photo.labels ?? []).slice(0, 3)}>
@@ -541,7 +526,7 @@ export function PhotosView(props: {
                           class={`absolute top-2 right-2 z-10 size-6 cursor-pointer rounded-md border border-foreground/30 bg-background/95 text-foreground shadow-sm data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground disabled:cursor-default ${focusRing}`}
                           aria-label={`选择 ${photo.title || photo.image_name || photo.id}`}
                           checked={selectedIds().has(photo.id)}
-                          disabled={listLoading() || batchDeleting()}
+                          disabled={listLoading() || batchBusy()}
                           onCheckedChange={(checked) => toggleBatch(photo.id, checked === true)}
                         >
                           <CheckboxIndicator aria-hidden="true" />
@@ -632,6 +617,73 @@ export function PhotosView(props: {
             </DialogContent>
           </Dialog>
         )}
+      </Show>
+
+      <Show when={batchSelecting()}>
+        <div class="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3 pb-[env(safe-area-inset-bottom)]">
+          <div role="group" aria-label="图片批量操作" class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1.5 rounded-2xl border border-border bg-card/95 px-2.5 py-2 shadow-xl supports-[backdrop-filter]:backdrop-blur-md">
+            <div class="flex items-center gap-1.5 whitespace-nowrap max-[699px]:w-full max-[699px]:justify-center">
+              <span class={`${metaCls} px-2 tabular-nums`} aria-live="polite">
+                {batchBusy() ? "处理中…" : `已选 ${batchIds().length} 张`}
+              </span>
+              <Button
+                class={rowAction}
+                disabled={listLoading() || batchBusy() || loadedIds().length === 0}
+                onClick={() => setBatchIds(allLoadedSelected() ? [] : loadedIds())}
+              >
+                {allLoadedSelected() ? "取消全选" : "全选已加载"}
+              </Button>
+            </div>
+            <div class="flex items-center gap-1.5 whitespace-nowrap">
+              <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show", 0, "已显示所选图片")}>
+                显示所选
+              </Button>
+              <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show", 1, "已隐藏所选图片")}>
+                隐藏所选
+              </Button>
+            </div>
+            <div class="flex items-center gap-1.5 whitespace-nowrap">
+              <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show_on_mainpage", 0, "已将所选图片设为首页显示")}>
+                首页显示
+              </Button>
+              <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show_on_mainpage", 1, "已取消所选图片的首页显示")}>
+                取消首页显示
+              </Button>
+            </div>
+            <AlertDialog onOpenChange={(open, details) => {
+              if (!open && details.returnValue === "confirm") void submitBatchDelete();
+            }}>
+              <AlertDialogTrigger
+                class={btnDanger}
+                disabled={batchActionsDisabled()}
+              >
+                删除所选
+              </AlertDialogTrigger>
+              <AlertDialogBackdrop class={dialogBackdropCls} />
+              <AlertDialogContent
+                class={`${cardCls} fixed z-50 flex w-[min(420px,calc(100%-24px))] flex-col p-0`}
+              >
+                <header class={dialogHeadingCls}>
+                  <AlertDialogTitle class={dialogTitleCls}>批量删除照片</AlertDialogTitle>
+                </header>
+                <AlertDialogDescription class="m-0 px-4 py-4 text-sm text-foreground">
+                  确定删除选中的 {batchIds().length} 张照片？此操作无法撤销。
+                </AlertDialogDescription>
+                <footer class={dialogFooterCls}>
+                  <AlertDialogClose class={btnOutline}>取消</AlertDialogClose>
+                  <AlertDialogClose
+                    class={btnDanger}
+                    value="confirm"
+                    disabled={batchActionsDisabled()}
+                    data-agent-confirm={`删除已选的 ${batchIds().length} 张照片`}
+                  >
+                    确认删除
+                  </AlertDialogClose>
+                </footer>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        </div>
       </Show>
 
     </section>
