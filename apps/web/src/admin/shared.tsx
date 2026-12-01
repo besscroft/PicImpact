@@ -1,3 +1,7 @@
+import { Button } from "@ui-sdk/solid/button";
+import { Field, FieldLabel } from "@ui-sdk/solid/field";
+import { Input } from "@ui-sdk/solid/input";
+import { Select, SelectContent, SelectTrigger, SelectValue } from "@ui-sdk/solid/select";
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
 import type { JSX } from "@solidjs/web";
 import { For, Show, createSignal } from "solid-js";
@@ -5,41 +9,32 @@ import { For, Show, createSignal } from "solid-js";
 // 图片管理无限滚动每批拉取的数量
 export const PHOTO_PAGE_SIZE = 24;
 
-/* ===== Nova（shadcn preset bcivVKXQ）共享样式常量 ===== */
-
 export const focusRing =
-  "focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-const btnBase = `inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
+const btnBase = `inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
 
-export const btnPrimary = `${btnBase} border border-transparent bg-primary text-primary-foreground hover:bg-primary/80`;
-export const btnOutline = `${btnBase} border border-border bg-background hover:bg-muted hover:text-foreground`;
-export const btnGhost = `${btnBase} border border-transparent text-foreground hover:bg-muted`;
-export const btnDanger = `${btnBase} bg-destructive/10 text-destructive hover:bg-destructive/20`;
+export const btnPrimary = `${btnBase} action-primary`;
+export const btnOutline = `${btnBase} action-outline`;
+export const btnGhost = `${btnBase} h-(--glass-control-height) border border-transparent text-foreground hover:bg-muted`;
+export const btnDanger = `${btnBase} action-danger border-0 bg-destructive/10 text-destructive hover:bg-destructive/20`;
 
-export const cardCls = "rounded-xl bg-card ring-1 ring-foreground/10";
-const inputBase = `h-8 cursor-text rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors placeholder:text-muted-foreground disabled:bg-input/50 disabled:opacity-60 ${focusRing}`;
+export const cardCls = "admin-panel bg-card";
+const inputBase = `cursor-text rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors placeholder:text-muted-foreground disabled:bg-input/50 disabled:opacity-60 ${focusRing}`;
 export const inputCls = `w-full ${inputBase}`;
-export const selectCls = `w-full ${inputBase} cursor-pointer`;
-export const selectAutoCls = `${inputBase} w-auto cursor-pointer`;
 export const labelCls = "text-sm font-medium text-foreground";
 export const fieldCls = "grid min-w-0 gap-1.5 text-left";
 export const metaCls = "text-xs text-muted-foreground";
 export const badgeCls = "inline-flex h-5 items-center rounded-full px-2 text-xs font-medium";
 export const badgeSecondary = `${badgeCls} max-w-full bg-secondary text-secondary-foreground`;
-export const badgeDestructive = `${badgeCls} bg-destructive/10 text-destructive`;
+export const badgeDestructive = `${badgeCls} bg-danger-soft text-destructive`;
 
-export const rowAction = `inline-flex cursor-pointer items-center rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
+export const rowAction = `inline-flex min-h-(--glass-control-height) cursor-pointer items-center border-0 bg-transparent px-2 py-1 text-sm text-muted-foreground shadow-none transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
 
 /* SegmentedControl —— 轨道无边框，选中态白底滑块由 styles.css 的指示器规则绘制 */
 export const segmentedTrackCls =
-  "relative inline-flex isolate gap-0.5 rounded-lg bg-muted p-1 data-disabled:opacity-[0.62]";
-export const segmentedItemCls = `min-h-7 cursor-pointer rounded-md border-0 bg-transparent px-3 py-1 text-[0.8rem] font-medium text-muted-foreground transition-colors hover:text-foreground data-checked:text-foreground ${focusRing}`;
-
-export const errorBanner =
-  "rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive";
-export const noticeBanner =
-  "rounded-lg border border-border bg-secondary px-3.5 py-2.5 text-sm text-secondary-foreground";
+  "relative inline-flex isolate gap-0.5 rounded-lg bg-muted data-disabled:opacity-[0.62]";
+export const segmentedItemCls = `cursor-pointer rounded-md border-0 bg-transparent px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground data-checked:text-foreground ${focusRing}`;
 
 export const dialogBackdropCls =
   "fixed inset-0 z-50 bg-black/10 supports-[backdrop-filter]:backdrop-blur-[4px]";
@@ -219,24 +214,41 @@ export function EmptyState(props: { title: string; detail: string }) {
   );
 }
 
+export function ChoiceSelect(props: {
+  value: string;
+  label?: string;
+  placeholder: string;
+  options: Array<{ value: string; label: string }>;
+  disabled?: boolean;
+  class?: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field class={props.class ?? fieldCls}>
+      <FieldLabel class={props.label ? labelCls : "sr-only"}>{props.label ?? props.placeholder}</FieldLabel>
+      <Select
+        items={props.options}
+        value={props.value || null}
+        disabled={props.disabled}
+        placeholder={props.placeholder}
+        onValueChange={(value) => props.onChange(value ?? "")}
+      >
+        <SelectTrigger class="w-full min-w-0 text-sm">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent sideOffset={4} />
+      </Select>
+    </Field>
+  );
+}
+
 export function FilterSelect(props: {
   value: string;
   placeholder: string;
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
 }) {
-  return (
-    <select
-      class={selectAutoCls}
-      value={props.value}
-      onChange={(event) => props.onChange(event.currentTarget.value)}
-    >
-      <option value="">{props.placeholder}</option>
-      <For each={props.options}>
-        {(option) => <option value={option.value}>{option.label}</option>}
-      </For>
-    </select>
-  );
+  return <ChoiceSelect {...props} options={[{ value: "", label: props.placeholder }, ...props.options]} />;
 }
 
 export function TagInput(props: {
@@ -253,30 +265,31 @@ export function TagInput(props: {
   }
   return (
     <div
-      class={`flex min-h-8 w-full flex-wrap content-center items-center gap-1 rounded-lg border border-input bg-transparent px-2 py-1 text-sm transition-colors focus-within:border-ring focus-within:outline-none focus-within:ring-3 focus-within:ring-ring/50`}
+      class={`flex min-h-(--glass-control-height) w-full flex-wrap content-center items-center gap-1 rounded-lg border border-input bg-transparent px-2 py-1 text-sm transition-colors focus-within:border-ring focus-within:outline-none focus-within:ring-3 focus-within:ring-ring/50`}
     >
       <For each={props.tags}>
         {(tag) => (
           <span class={`${badgeSecondary} gap-1 pr-1`}>
             {tag}
-            <button
+            <Button
               type="button"
-              class="cursor-pointer bg-transparent text-muted-foreground hover:text-destructive"
+              class="h-auto cursor-pointer border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-transparent hover:text-destructive"
               aria-label={`移除标签 ${tag}`}
               onClick={() => props.onChange(props.tags.filter((item) => item !== tag))}
             >
               ×
-            </button>
+            </Button>
           </span>
         )}
       </For>
-      <input
-        class="min-w-[110px] flex-1 border-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+      <Input
+        class="tag-editor h-5 min-w-[110px] flex-1 border-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+        aria-label="添加标签"
         value={draft()}
         placeholder={props.placeholder}
-        onInput={(event) => setDraft(event.currentTarget.value)}
+        onValueChange={setDraft}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" && !event.isComposing) {
             event.preventDefault();
             commit();
           }

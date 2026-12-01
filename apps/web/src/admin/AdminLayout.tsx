@@ -1,5 +1,6 @@
 import { Button } from "@ui-sdk/solid/button";
-import { For, Show } from "solid-js";
+import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/solid/drawer";
+import { For, Show, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import type { AuthUser } from "../auth-client";
@@ -21,7 +22,6 @@ export const moduleLabels: Record<View, string> = {
 export type UploadSaveApi = {
   save: () => Promise<void>;
   ready: () => boolean;
-  hint: () => string;
   /** 是否显示「保存」按钮：批量上传自动入库不显示，仅单张（含 LivePhoto）手动保存时显示 */
   visible: () => boolean;
 };
@@ -49,6 +49,7 @@ function moduleLinkCls(active: boolean, rail: boolean) {
 function AdminSidebar(props: {
   view: () => View;
   rail: () => boolean;
+  mobile?: boolean;
   user: () => AuthUser | null;
   authConfigured: () => boolean;
   onNavigate: (view: View) => void;
@@ -56,22 +57,17 @@ function AdminSidebar(props: {
 }) {
   return (
     <aside
-      class={`flex flex-col overflow-hidden border-r border-sidebar-border bg-sidebar pb-3.5 pt-3 transition-[width,transform] duration-200 ${
-        props.rail() ? "w-[58px] px-2" : "w-[232px] px-3"
-      } ${
-        /* 移动端：侧栏滑出屏幕作为抽屉，点开时覆盖内容区；桌面端不受影响 */
-        "max-[760px]:fixed max-[760px]:inset-y-0 max-[760px]:left-0 max-[760px]:z-50 max-[760px]:shadow-xl"
-      } ${props.rail() ? "max-[760px]:-translate-x-full" : "max-[760px]:translate-x-0"}`}
-      aria-label="Admin sidebar"
+      class={`admin-sidebar flex flex-col overflow-y-auto border-sidebar-border pb-3.5 pt-3 transition-[width] duration-200 ${
+        props.mobile ? "min-h-0 flex-1 px-3" : props.rail() ? "w-[58px] border-r bg-sidebar px-2" : "w-[232px] border-r bg-sidebar px-3"
+      }`}
+      aria-label="管理侧栏"
     >
-      <button
+      <a
+        href="/"
+        aria-label={siteConfig().title}
         class={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
           props.rail() ? "justify-center px-0" : ""
         }`}
-        type="button"
-        onClick={() => {
-          window.location.href = "/";
-        }}
       >
         <span
           class="grid size-8 flex-none place-items-center rounded-full border border-sidebar-border text-sm font-semibold text-foreground"
@@ -80,13 +76,13 @@ function AdminSidebar(props: {
           P
         </span>
         <span
-          class={`overflow-hidden text-ellipsis whitespace-nowrap text-[0.93rem] font-bold tracking-wide text-foreground ${
+          class={`admin-brand overflow-hidden text-ellipsis whitespace-nowrap text-[0.93rem] font-bold tracking-wide text-foreground ${
             props.rail() ? "hidden" : ""
           }`}
         >
           {siteConfig().title}
         </span>
-      </button>
+      </a>
 
       <div class="mt-4 grid gap-0.5">
         <div class={`px-2.5 pb-1 text-xs text-muted-foreground ${props.rail() ? "hidden" : ""}`}>
@@ -95,10 +91,16 @@ function AdminSidebar(props: {
         <nav class="grid gap-0.5" aria-label="业务模块">
           <For each={Object.keys(moduleLabels) as View[]}>
             {(item) => (
-              <button
-                type="button"
+              <a
+                href={adminPathForView(item)}
+                aria-current={props.view() === item ? "page" : undefined}
+                aria-label={props.rail() ? moduleLabels[item] : undefined}
                 class={moduleLinkCls(props.view() === item, props.rail())}
-                onClick={() => props.onNavigate(item)}
+                onClick={(event) => {
+                  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  props.onNavigate(item);
+                }}
               >
                 <NavIcon view={item} />
                 <span
@@ -106,19 +108,17 @@ function AdminSidebar(props: {
                 >
                   {moduleLabels[item]}
                 </span>
-              </button>
+              </a>
             )}
           </For>
         </nav>
       </div>
 
       <div class="mt-auto grid gap-0.5">
-        <button
+        <a
+          href="/"
+          aria-label={props.rail() ? "回到首页" : undefined}
           class={moduleLinkCls(false, props.rail())}
-          type="button"
-          onClick={() => {
-            window.location.href = "/";
-          }}
         >
           <NavIcon view="home" />
           <span
@@ -126,7 +126,7 @@ function AdminSidebar(props: {
           >
             回到首页
           </span>
-        </button>
+        </a>
       </div>
 
       <div
@@ -147,13 +147,13 @@ function AdminSidebar(props: {
           <span class="truncate text-[0.7rem] text-muted-foreground">PicImpact v4</span>
         </div>
         <Show when={props.authConfigured() && !props.rail()}>
-          <button
+          <Button
             class={`ml-auto text-xs text-muted-foreground hover:text-foreground ${rowAction}`}
             type="button"
             onClick={props.onSignOut}
           >
             退出
-          </button>
+          </Button>
         </Show>
       </div>
     </aside>
@@ -163,20 +163,16 @@ function AdminSidebar(props: {
 /* 红框 2：顶栏（折叠触发 + 视图上下文操作） */
 function AdminHeader(props: {
   view: () => View;
-  onToggleSidebar: () => void;
+  sidebarToggle: JSX.Element;
   uploadSaveApi: () => UploadSaveApi | null;
   albumFormApi: () => { open: () => void } | null;
 }) {
   return (
-    <header class="flex items-center gap-3.5 px-4 pb-2 pt-3.5">
-      <button
-        class="grid size-[34px] cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        type="button"
-        aria-label="切换侧栏"
-        onClick={props.onToggleSidebar}
-      >
-        <ToolbarIcon />
-      </button>
+    <header class="admin-toolbar flex flex-wrap items-center gap-2 px-4 pb-2 pt-3.5 sm:gap-3.5">
+      {props.sidebarToggle}
+      <h1 class="text-xl leading-tight font-bold tracking-tight text-foreground sm:text-2xl">
+        {props.view() === "albums" ? "相册管理" : moduleLabels[props.view()]}
+      </h1>
       <div class="flex-1" />
       <Show when={props.view() === "albums" && props.albumFormApi()}>
         <Button class={btnPrimary} type="button" onClick={() => props.albumFormApi()!.open()}>
@@ -184,7 +180,6 @@ function AdminHeader(props: {
         </Button>
       </Show>
       <Show when={props.view() === "upload" && props.uploadSaveApi()?.visible()}>
-        <span class="text-xs text-destructive">{props.uploadSaveApi()!.hint()}</span>
         <Button
           class={btnPrimary}
           type="button"
@@ -213,29 +208,44 @@ export function AdminLayout(props: {
   albumFormApi: () => { open: () => void } | null;
   children: JSX.Element;
 }) {
+  const viewport = window.matchMedia("(max-width: 760px)");
+  const [mobile, setMobile] = createSignal(viewport.matches);
+  const [drawerOpen, setDrawerOpen] = createSignal(false);
+  const updateViewport = (event: MediaQueryListEvent) => {
+    setMobile(event.matches);
+    setDrawerOpen(false);
+  };
+  viewport.addEventListener("change", updateViewport);
+  onCleanup(() => viewport.removeEventListener("change", updateViewport));
   const rail = () => !props.sidebarOpen();
+  const toggleClass = "sidebar-toggle grid shrink-0 cursor-pointer place-items-center rounded-lg bg-transparent p-0 text-muted-foreground shadow-none transition-colors hover:bg-muted hover:text-foreground";
   return (
     <main class="grid h-dvh grid-cols-[auto_minmax(0,1fr)] overflow-hidden max-[760px]:grid-cols-1">
-      {/* 移动端抽屉打开时的遮罩：桌面端隐藏 */}
-      <Show when={props.sidebarOpen()}>
-        <div
-          class="fixed inset-0 z-40 bg-black/30 hidden max-[760px]:block"
-          aria-hidden="true"
-          onClick={props.onToggleSidebar}
-        />
+      <Show when={!mobile()}>
+        <AdminSidebar {...props} rail={rail} />
       </Show>
-      <AdminSidebar
-        view={props.view}
-        rail={rail}
-        user={props.user}
-        authConfigured={props.authConfigured}
-        onNavigate={props.onNavigate}
-        onSignOut={props.onSignOut}
-      />
       <div class="flex min-h-0 min-w-0 flex-col">
         <AdminHeader
           view={props.view}
-          onToggleSidebar={props.onToggleSidebar}
+          sidebarToggle={
+            <Show when={mobile()} fallback={
+              <Button class={toggleClass} aria-label="切换侧栏" aria-expanded={props.sidebarOpen() ? "true" : "false"} onClick={props.onToggleSidebar}>
+                <ToolbarIcon />
+              </Button>
+            }>
+              <Drawer side="left" open={drawerOpen()} onOpenChange={setDrawerOpen}>
+                <DrawerTrigger class={toggleClass} aria-label="打开导航"><ToolbarIcon /></DrawerTrigger>
+                <DrawerBackdrop />
+                <DrawerContent class="mobile-sidebar">
+                  <div class="flex items-center justify-between border-b border-border px-4 py-2">
+                    <DrawerTitle class="m-0 text-base font-semibold">管理菜单</DrawerTitle>
+                    <DrawerClose class={rowAction}>关闭</DrawerClose>
+                  </div>
+                  <AdminSidebar {...props} mobile rail={() => false} onNavigate={(view) => { setDrawerOpen(false); props.onNavigate(view); }} />
+                </DrawerContent>
+              </Drawer>
+            </Show>
+          }
           uploadSaveApi={props.uploadSaveApi}
           albumFormApi={props.albumFormApi}
         />

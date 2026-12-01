@@ -1,3 +1,5 @@
+import { Button } from "@ui-sdk/solid/button";
+import { toast } from "@ui-sdk/solid/toast";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { render } from "@solidjs/web";
 import maplibregl from "maplibre-gl";
@@ -15,7 +17,6 @@ import { GalleryIcon, PublicNav, iconPaths, type IconName } from "./HomeView";
 export function PublicMap() {
   const [photos, setPhotos] = createSignal<PublicImage[]>([]);
   const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal<string | null>(null);
 
   useProcessingPolling(photos, true, (patches) => {
     if (patches.size) setPhotos((current) => current.map((photo) => mergeProcessing(photo, patches)));
@@ -25,12 +26,11 @@ export function PublicMap() {
     () => true,
     () => {
       void (async () => {
-        setError(null);
         try {
           const response = await getJson<{ data: PublicImage[] }>("/api/public/map");
           setPhotos(response.data);
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "地图加载失败");
+          toast.error(cause instanceof Error ? cause.message : "地图加载失败");
         } finally {
           setLoading(false);
         }
@@ -42,13 +42,6 @@ export function PublicMap() {
     <div class="public-shell">
       <PublicNav />
       <main class="overflow-hidden pt-12">
-        <Show when={error()}>
-          {(message) => (
-            <div class="mx-3 my-4 rounded-lg border border-gallery-border px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400" role="alert">
-              {message()}
-            </div>
-          )}
-        </Show>
         <Show when={!loading()} fallback={<div class="h-[calc(100dvh-3rem)] w-full animate-pulse bg-gallery-accent/60" />}>
           <div class="h-[calc(100dvh-3rem)] w-full overflow-hidden">
             <MapCanvas photos={photos()} />
@@ -360,7 +353,7 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
   );
 
   return (
-    <div class="w-72 overflow-hidden rounded-xl bg-gallery-bg text-gallery-ink shadow-2xl">
+    <div class="gallery-map-popup w-72 overflow-hidden text-gallery-ink">
       <div class="relative aspect-[16/10] w-full overflow-hidden">
         <Show when={source()}>
           {(src) => (
@@ -374,17 +367,17 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
           )}
         </Show>
         <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-        <button
+        <Button
           type="button"
           aria-label="关闭"
-          class="absolute right-2 top-2 z-10 grid size-7 cursor-pointer place-items-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
+          class="absolute right-2 top-2 z-10 grid size-(--glass-control-height) cursor-pointer place-items-center rounded-full border-0 bg-black/50 p-0 text-white shadow-none backdrop-blur-sm transition-colors hover:bg-black/70"
           onClick={props.onClose}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-3.5">
             <path d="M18 6 6 18 M6 6l12 12" />
           </svg>
-        </button>
+        </Button>
         <div class="absolute bottom-0 left-0 right-0 p-3">
           <h3 class="truncate text-sm font-semibold text-white drop-shadow-md">{title()}</h3>
         </div>
@@ -411,7 +404,7 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
         </Show>
         <div class="flex justify-end">
           <a
-            class="inline-flex items-center gap-1.5 rounded-lg bg-gallery-ink px-3 py-1.5 text-xs text-gallery-bg no-underline transition-opacity hover:opacity-90"
+            class="action-primary inline-flex items-center gap-1.5 no-underline"
             href={`/preview/${encodeURIComponent(props.photo.id)}`}
           >
             查看详情 <GalleryIcon name="external" class="size-3" />

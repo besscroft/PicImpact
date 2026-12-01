@@ -1,4 +1,6 @@
 import { Button } from "@ui-sdk/solid/button";
+import { Input } from "@ui-sdk/solid/input";
+import { toast } from "@ui-sdk/solid/toast";
 import {
   Dialog,
   DialogBackdrop,
@@ -18,7 +20,6 @@ import {
   dialogFooterCls,
   dialogHeadingCls,
   dialogTitleCls,
-  errorBanner,
   fieldCls,
   focusRing,
   inputCls,
@@ -27,7 +28,7 @@ import {
 } from "../../admin/shared";
 import { twoFactor } from "../../auth-client";
 
-const btnDangerOutline = `inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-50 border border-destructive/40 bg-transparent text-destructive hover:bg-destructive/10 ${focusRing}`;
+const btnDangerOutline = `inline-flex h-(--glass-control-height) shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-(--glass-action-padding) text-sm font-medium transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-50 border border-destructive/40 bg-transparent text-destructive hover:bg-destructive/10 ${focusRing}`;
 
 /* 双因素验证设置行：标题 + 状态徽标 + 开关操作；流程弹窗见下方 */
 export function TwoFactorCard(props: {
@@ -41,11 +42,13 @@ export function TwoFactorCard(props: {
     setBackupCodes(codes);
     props.onEnabledChange(true);
     setFlow("idle");
+    toast.success("双因素验证已开启");
   }
 
   function handleDisabled() {
     props.onEnabledChange(false);
     setFlow("idle");
+    toast.success("双因素验证已关闭");
   }
 
   return (
@@ -109,16 +112,14 @@ function EnableFlow(props: { onClose: () => void; onEnabled: (backupCodes: strin
   const [totpURI, setTotpURI] = createSignal("");
   const [backupCodes, setBackupCodes] = createSignal<string[]>([]);
   const [code, setCode] = createSignal("");
-  const [error, setError] = createSignal<string | null>(null);
   const [pending, setPending] = createSignal(false);
 
   async function start() {
     setPending(true);
-    setError(null);
     const result = await twoFactor.enable(password());
     setPending(false);
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
     setTotpURI(result.data.totpURI);
@@ -128,11 +129,10 @@ function EnableFlow(props: { onClose: () => void; onEnabled: (backupCodes: strin
 
   async function verify() {
     setPending(true);
-    setError(null);
     const result = await twoFactor.verifyTotp(code());
     setPending(false);
     if (result.error) {
-      setError("验证码不正确，请重试");
+      toast.error("验证码不正确，请重试");
       return;
     }
     props.onEnabled(backupCodes());
@@ -162,21 +162,16 @@ function EnableFlow(props: { onClose: () => void; onEnabled: (backupCodes: strin
             >
               <label class={`${fieldCls} ${labelCls}`}>
                 当前密码
-                <input
+                <Input
                   class={inputCls}
                   type="password"
                   autocomplete="current-password"
                   required
                   value={password()}
-                  onInput={(event) => setPassword(event.currentTarget.value)}
+                  onValueChange={setPassword}
                   placeholder="确认身份后生成绑定二维码"
                 />
               </label>
-              <Show when={error()}>
-                <div class={errorBanner} role="alert">
-                  {error()}
-                </div>
-              </Show>
             </form>
           }
         >
@@ -192,21 +187,16 @@ function EnableFlow(props: { onClose: () => void; onEnabled: (backupCodes: strin
             />
             <label class={`${fieldCls} ${labelCls}`}>
               验证码
-              <input
+              <Input
                 class={`${inputCls} tracking-[0.5em]`}
                 inputmode="numeric"
                 autocomplete="one-time-code"
                 maxlength={6}
                 placeholder="000000"
                 value={code()}
-                onInput={(event) => setCode(event.currentTarget.value.replace(/\D/g, ""))}
+                onValueChange={(value) => setCode(value.replace(/\D/g, ""))}
               />
             </label>
-            <Show when={error()}>
-              <div class={errorBanner} role="alert">
-                {error()}
-              </div>
-            </Show>
           </div>
         </Show>
         <footer class={dialogFooterCls}>
@@ -243,17 +233,15 @@ function EnableFlow(props: { onClose: () => void; onEnabled: (backupCodes: strin
 
 function DisableFlow(props: { onClose: () => void; onDisabled: () => void }) {
   const [password, setPassword] = createSignal("");
-  const [error, setError] = createSignal<string | null>(null);
   const [pending, setPending] = createSignal(false);
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     setPending(true);
-    setError(null);
     const result = await twoFactor.disable(password());
     setPending(false);
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
     props.onDisabled();
@@ -275,20 +263,15 @@ function DisableFlow(props: { onClose: () => void; onDisabled: () => void }) {
           <div class="grid gap-4 px-5 py-5">
             <label class={`${fieldCls} ${labelCls}`}>
               当前密码
-              <input
+              <Input
                 class={inputCls}
                 type="password"
                 autocomplete="current-password"
                 required
                 value={password()}
-                onInput={(event) => setPassword(event.currentTarget.value)}
+                onValueChange={setPassword}
               />
             </label>
-            <Show when={error()}>
-              <div class={errorBanner} role="alert">
-                {error()}
-              </div>
-            </Show>
           </div>
           <footer class={dialogFooterCls}>
             <DialogClose class={btnOutline} disabled={pending()}>

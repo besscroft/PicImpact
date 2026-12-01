@@ -1,10 +1,12 @@
+import { Button } from "@ui-sdk/solid/button";
+import { toast } from "@ui-sdk/solid/toast";
 import { animate } from "motion";
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 
 import { albumHref, exifField, labelsOf } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
-import { mergeProcessing, photoDetailSource, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
+import { mergeProcessing, photoDetailSource, photoPreviewSource, useProcessingPolling } from "../media-client";
 import { closePreview, navigate } from "../router";
 import type { PublicImageDetail } from "../types";
 
@@ -28,9 +30,8 @@ const mediaCls = "block h-[calc(100dvh-116px)] w-full bg-gallery-accent max-[760
 export function PublicPreview(props: { id: string; overlay: boolean }) {
   const [detail, setDetail] = createSignal<PublicImageDetail | null>(null);
   const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal<string | null>(null);
+  const [loadFailed, setLoadFailed] = createSignal(false);
   const [downloading, setDownloading] = createSignal(false);
-  const [downloadError, setDownloadError] = createSignal<string | null>(null);
   const [failedSource, setFailedSource] = createSignal<string | null>(null);
   const [failedFallback, setFailedFallback] = createSignal<string | null>(null);
   const [playLivePhoto, setPlayLivePhoto] = createSignal(false);
@@ -48,7 +49,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
   async function load() {
     const requestToken = ++requestSeq;
     setLoading(true);
-    setError(null);
+    setLoadFailed(false);
     try {
       const response = await getJson<PublicImageDetail>(
         `/api/public/images/${encodeURIComponent(props.id)}`,
@@ -58,7 +59,9 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
       setDetail(response);
     } catch (cause) {
       if (requestToken !== requestSeq) return;
-      setError(cause instanceof Error ? cause.message : "图片不存在");
+      setDetail(null);
+      setLoadFailed(true);
+      toast.error("无法加载照片", { description: cause instanceof Error ? cause.message : undefined });
     } finally {
       if (requestToken === requestSeq) setLoading(false);
     }
@@ -111,7 +114,6 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
     const current = detail();
     if (!current?.data.url || downloading()) return;
     setDownloading(true);
-    setDownloadError(null);
     try {
       const configResponse = await fetch("/api/public/download/config");
       const config = (
@@ -180,7 +182,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
       document.body.removeChild(link);
       window.URL.revokeObjectURL(objectUrl);
     } catch {
-      setDownloadError("下载失败，请重试");
+      toast.error("下载失败，请重试");
       window.open(current?.data.url ?? "", "_blank");
     } finally {
       setDownloading(false);
@@ -203,7 +205,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
             when={props.overlay}
             fallback={
               <a
-                class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] no-underline transition-colors hover:text-gallery-primary ${accentCls}`}
+                class={`inline-flex h-(--glass-control-height) cursor-pointer items-center gap-2 border-0 bg-none p-0 text-sm no-underline transition-colors hover:text-gallery-primary max-[760px]:w-(--glass-control-height) ${accentCls}`}
                 href={backHref()}
                 aria-label="返回图库"
               >
@@ -212,29 +214,24 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
               </a>
             }
           >
-            <button
-              class={`inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-[0.78rem] transition-colors hover:text-gallery-primary ${accentCls}`}
+            <Button
+              class={`inline-flex h-(--glass-control-height) cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-sm shadow-none transition-colors hover:bg-transparent hover:text-gallery-primary max-[760px]:w-(--glass-control-height) ${accentCls}`}
               type="button"
               onClick={closePreview}
               aria-label="返回图库"
             >
               <span class="text-[1.45rem] leading-none">× </span>
               <span class="max-[760px]:hidden">返回图库</span>
-            </button>
+            </Button>
           </Show>
         </div>
                 <span class="max-w-[40vw] truncate text-[0.78rem] text-gallery-ink">
                   {detail()?.data.album_name}
                 </span>
         <div class="flex items-center justify-self-end gap-3">
-          <Show when={downloadError()}>
-            <span class={`text-[0.74rem] ${accentCls}`} role="alert">
-              {downloadError()}
-            </span>
-          </Show>
           <Show when={detail()?.data.media_managed && (detail()?.data.url || detail()?.data.video_url)}>
             <a
-              class="cursor-pointer text-[0.78rem] text-inherit no-underline transition-colors hover:text-gallery-primary"
+              class="inline-flex h-(--glass-control-height) cursor-pointer items-center text-sm text-inherit no-underline transition-colors hover:text-gallery-primary"
               href={`/api/public/download/${encodeURIComponent(props.id)}`}
               download={detail()?.data.image_name ?? ""}
             >
@@ -242,14 +239,14 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
             </a>
           </Show>
           <Show when={!detail()?.data.media_managed && detail()?.data.url}>
-            <button
-              class="cursor-pointer border-0 bg-none p-0 font-[inherit] text-[0.78rem] text-inherit transition-colors hover:text-gallery-primary disabled:cursor-default disabled:opacity-60"
+            <Button
+              class="h-(--glass-control-height) cursor-pointer border-0 bg-transparent p-0 text-sm text-inherit shadow-none transition-colors hover:bg-transparent hover:text-gallery-primary disabled:cursor-default disabled:opacity-60"
               type="button"
               disabled={downloading()}
               onClick={() => void handleDownload()}
             >
               {downloading() ? "下载中…" : "下载原图"}
-            </button>
+            </Button>
           </Show>
           <Show when={detail()?.data.album_license}>
             {(license) => (
@@ -274,14 +271,13 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
           </aside>
         </div>
       </Show>
-      <Show when={!loading() && error()}>
+      <Show when={!loading() && loadFailed()}>
         <div class="grid min-h-[calc(100dvh-48px)] content-center place-items-center gap-3 text-center">
           <h1 class="m-0 text-[clamp(2rem,5vw,3.75rem)] font-semibold leading-none tracking-[-0.06em] text-gallery-ink [overflow-wrap:anywhere]">
-            找不到这张照片
+            照片不可用
           </h1>
-          <p class={`m-0 ${mutedCls}`}>{error()}</p>
           <a
-            class="inline-flex cursor-pointer items-center rounded-full bg-gallery-ink px-[17px] py-2.5 text-gallery-bg transition-transform hover:-translate-y-px active:scale-[0.98]"
+            class="action-primary inline-flex cursor-pointer items-center no-underline"
             href="/"
           >
             返回图库
@@ -328,25 +324,24 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                     loading="eager"
                     alt={current().title ?? current().image_name ?? ""}
                     onError={() => {
-                      if (source() === primarySource()) setFailedSource(primarySource());
-                      else setFailedFallback(source());
+                      const failed = source();
+                      if (!failed) return;
+                      if (failed === primarySource()) setFailedSource(failed);
+                      else setFailedFallback(failed);
+                      if (source()) toast.warning("原图无法在浏览器中显示，当前显示缩略图");
+                      else toast.error("无法预览，请下载原图");
                     }}
                   />
-                  <Show when={failedSource()}>
-                    <span class="absolute bottom-4 rounded-full bg-gallery-bg/90 px-3 py-1.5 text-xs text-gallery-ink" role="status">
-                      {source() ? "原图无法在浏览器中显示，当前显示缩略图" : photoProcessingLabel(current().processing_status) || "无法预览，请下载原图"}
-                    </span>
-                  </Show>
                 </Show>
                 <Show when={live()}>
-                  <button class="absolute right-4 top-4 cursor-pointer rounded-full border border-gallery-border bg-gallery-bg/90 px-3 py-1.5 text-xs text-gallery-ink" type="button" onClick={() => setPlayLivePhoto((playing) => !playing)}>
+                  <Button class="action-secondary absolute right-4 top-4 cursor-pointer text-gallery-ink" type="button" onClick={() => { setPlayLivePhoto((playing) => !playing); }}>
                     {playLivePhoto() ? "查看静态照片" : "播放 Live Photo"}
-                  </button>
+                  </Button>
                 </Show>
                 <Show when={payload().neighbors.previous}>
                   {(previous) => (
                     <a
-                      class={`absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full border bg-gallery-bg/80 text-3xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:text-gallery-primary ${lineCls} left-[22px] max-[760px]:left-3 max-[760px]:size-9`}
+                      class={`absolute top-1/2 grid size-(--glass-control-height) -translate-y-1/2 place-items-center rounded-full border bg-gallery-bg/80 text-2xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:text-gallery-primary ${lineCls} left-[22px] max-[760px]:left-3`}
                       href={`/preview/${encodeURIComponent(previous().id)}`}
                       aria-label="上一张"
                     >
@@ -357,7 +352,7 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                 <Show when={payload().neighbors.next}>
                   {(next) => (
                     <a
-                      class={`absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full border bg-gallery-bg/80 text-3xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:text-gallery-primary ${lineCls} right-[22px] max-[760px]:right-3 max-[760px]:size-9`}
+                      class={`absolute top-1/2 grid size-(--glass-control-height) -translate-y-1/2 place-items-center rounded-full border bg-gallery-bg/80 text-2xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:text-gallery-primary ${lineCls} right-[22px] max-[760px]:right-3`}
                       href={`/preview/${encodeURIComponent(next().id)}`}
                       aria-label="下一张"
                     >
@@ -400,15 +395,20 @@ export function PublicPreview(props: { id: string; overlay: boolean }) {
                     </div>
                   </div>
                 </Show>
-                <button
-                  class={`w-fit cursor-pointer border-0 bg-transparent p-0 text-[0.76rem] transition-colors hover:text-gallery-primary ${mutedCls}`}
+                <Button
+                  class={`h-(--glass-control-height) w-fit cursor-pointer border-0 bg-transparent p-0 text-sm shadow-none transition-colors hover:bg-transparent hover:text-gallery-primary ${mutedCls}`}
                   type="button"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(window.location.href);
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(window.location.href);
+                      toast.success("链接已复制");
+                    } catch {
+                      toast.error("复制链接失败，请从地址栏复制");
+                    }
                   }}
                 >
                   复制分享链接
-                </button>
+                </Button>
               </aside>
             </main>
           );

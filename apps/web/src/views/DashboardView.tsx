@@ -1,3 +1,4 @@
+import { Button } from "@ui-sdk/solid/button";
 import { For, Show, createEffect, createSignal } from "solid-js";
 
 import { EmptyState, LoadingState, cardCls, metaCls } from "../admin/shared";
@@ -33,15 +34,15 @@ export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto:
                 <div class="grid grid-cols-3 gap-2.5 max-[760px]:grid-cols-2">
                   <For each={recentUploads()}>
                     {(photo) => (
-                      <button
+                      <Button
                         type="button"
-                        class="group grid cursor-pointer gap-2 border-0 bg-transparent p-0 text-left text-[0.8rem] text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        class="group grid h-auto min-w-0 cursor-pointer grid-cols-1 content-start items-start justify-stretch gap-2 border-0 bg-transparent p-0 text-left text-[0.8rem] text-foreground hover:bg-transparent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                         aria-label={`在图片管理中查看 ${photo.title || photo.image_name || "未命名照片"}`}
                         onClick={() => props.onOpenPhoto(photo.id)}
                       >
-                        <div class="relative">
+                        <div class="relative aspect-video w-full">
                           <BlurhashImage
-                            class="block aspect-video w-full bg-secondary"
+                            class="block size-full rounded-lg bg-secondary"
                             src={photoPreviewSource(photo)}
                             originalSrc={photo.url}
                             blurhash={photo.blurhash}
@@ -53,7 +54,7 @@ export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto:
                           </Show>
                         </div>
                         <span class="truncate">{photo.title || photo.image_name || "未命名照片"}</span>
-                      </button>
+                      </Button>
                     )}
                   </For>
                 </div>
@@ -83,59 +84,6 @@ export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto:
                     : 0}
                 />
               </div>
-            </section>
-          </div>
-
-          <div class="grid grid-cols-2 gap-5 max-[1100px]:grid-cols-1">
-            <section class={`${cardCls} p-5`}>
-              <DashboardHeading title="相册分布" detail="每个相册的图片与公开数量" />
-              <Show
-                when={dashboard().albumBreakdown.length > 0}
-                fallback={<EmptyState title="还没有相册数据" detail="为照片绑定相册后会显示在这里。" />}
-              >
-                <div class="grid">
-                  <For each={dashboard().albumBreakdown}>
-                    {(album) => (
-                      <BarRow
-                        title={album.name}
-                        subtitle={album.album_value}
-                        percent={album.total ? (album.publicCount / album.total) * 100 : 0}
-                        label={`${album.publicCount} / ${album.total}`}
-                      />
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </section>
-
-            <section class={`${cardCls} p-5`}>
-              <DashboardHeading
-                title="标签分布"
-                detail={
-                  dashboard().summary.totalTags
-                    ? `最常用的标签 · 共 ${dashboard().summary.totalTags} 个`
-                    : "最常用的标签"
-                }
-              />
-              <Show
-                when={dashboard().tagBreakdown.length > 0}
-                fallback={<EmptyState title="还没有标签" detail="在照片详情中添加标签后会显示在这里。" />}
-              >
-                <div class="grid">
-                  <For each={dashboard().tagBreakdown}>
-                    {(tag) => {
-                      const max = dashboard().tagBreakdown[0]?.count ?? 0;
-                      return (
-                        <BarRow
-                          title={tag.label}
-                          percent={max ? (tag.count / max) * 100 : 0}
-                          label={String(tag.count)}
-                        />
-                      );
-                    }}
-                  </For>
-                </div>
-              </Show>
             </section>
           </div>
 

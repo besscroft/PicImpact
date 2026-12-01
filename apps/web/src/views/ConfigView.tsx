@@ -1,4 +1,7 @@
 import { Button } from "@ui-sdk/solid/button";
+import { FileInput, FileInputTrigger } from "@ui-sdk/solid/file-input";
+import { Input } from "@ui-sdk/solid/input";
+import { toast } from "@ui-sdk/solid/toast";
 import {
   Dialog,
   DialogBackdrop,
@@ -25,7 +28,6 @@ import {
   dialogFooterCls,
   dialogHeadingCls,
   dialogTitleCls,
-  errorBanner,
   fieldCls,
   focusRing,
   inputCls,
@@ -105,11 +107,11 @@ function ProviderCard(props: {
 }) {
   const status = () => STATUS_META[props.status];
   return (
-    <button
+    <Button
       type="button"
       aria-pressed={props.active ? "true" : "false"}
       onClick={props.onSelect}
-      class={`grid cursor-pointer gap-1.5 rounded-xl p-4 text-left ring-1 transition-colors ${focusRing} ${
+      class={`grid h-auto min-w-0 cursor-pointer content-start items-start justify-stretch gap-1.5 rounded-xl border-0 p-4 text-left whitespace-normal ring-1 transition-colors ${focusRing} ${
         props.active
           ? "bg-muted/40 ring-foreground"
           : "bg-card ring-foreground/10 hover:ring-foreground/30"
@@ -123,7 +125,7 @@ function ProviderCard(props: {
         </span>
       </span>
       <span class="text-xs leading-relaxed text-muted-foreground">{props.description}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -182,8 +184,6 @@ function SiteConfigPanel() {
   });
   const [loading, setLoading] = createSignal(true);
   const [pending, setPending] = createSignal(false);
-  const [message, setMessage] = createSignal<string | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
 
   createEffect(
     () => true,
@@ -193,7 +193,7 @@ function SiteConfigPanel() {
           const response = await getJson<{ data: SiteConfigDraft }>("/api/site");
           setDraft(response.data);
         } catch {
-          setError("站点配置加载失败");
+          toast.error("站点配置加载失败");
         } finally {
           setLoading(false);
         }
@@ -204,8 +204,6 @@ function SiteConfigPanel() {
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     setPending(true);
-    setError(null);
-    setMessage(null);
     try {
       const response = await fetch("/api/site", {
         method: "PUT",
@@ -217,7 +215,7 @@ function SiteConfigPanel() {
         message?: string;
       } | null;
       if (!response.ok) {
-        setError(body?.message ?? "站点配置保存失败");
+        toast.error(body?.message ?? "站点配置保存失败");
         return;
       }
       if (body?.data) {
@@ -225,9 +223,9 @@ function SiteConfigPanel() {
         // 立即让当前页面生效：标题 / favicon / Umami
         applySiteConfig(body.data);
       }
-      setMessage("站点配置已保存");
+      toast.success("站点配置已保存");
     } catch {
-      setError("站点配置保存失败");
+      toast.error("站点配置保存失败");
     } finally {
       setPending(false);
     }
@@ -256,14 +254,12 @@ function SiteConfigPanel() {
                         }`}
                       >
                         {field.label}
-                        <input
+                        <Input
                           class={inputCls}
                           type={field.key === "faviconUrl" || field.key === "umamiHost" ? "url" : "text"}
                           value={draft()[field.key]}
                           placeholder={field.placeholder}
-                          onInput={(event) =>
-                            setDraft({ ...draft(), [field.key]: event.currentTarget.value })
-                          }
+                          onValueChange={(value) => setDraft({ ...draft(), [field.key]: value })}
                         />
                         <span class={metaCls}>{field.hint}</span>
                       </label>
@@ -273,16 +269,6 @@ function SiteConfigPanel() {
               </div>
             )}
           </For>
-          <Show when={message()}>
-            <span class="text-sm text-foreground" role="status">
-              {message()}
-            </span>
-          </Show>
-          <Show when={error()}>
-            <div class={errorBanner} role="alert">
-              {error()}
-            </div>
-          </Show>
           <div>
             <Button class={btnPrimary} type="submit" disabled={pending()}>
               {pending() ? "保存中…" : "保存"}
@@ -304,51 +290,57 @@ function BackupPanel() {
   const [importPreview, setImportPreview] = createSignal<ImportPreview | null>(null);
   const [importPayload, setImportPayload] = createSignal<unknown>(null);
   const [fileName, setFileName] = createSignal<string | null>(null);
-  const [message, setMessage] = createSignal<string | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
+  const [checking, setChecking] = createSignal(false);
+  const [importing, setImporting] = createSignal(false);
 
   async function previewBackup(file: File) {
-    setError(null);
-    setMessage(null);
+    setImportPayload(null);
+    setImportPreview(null);
     setFileName(file.name);
-    const payload = JSON.parse(await file.text()) as unknown;
-    const response = await fetch("/api/backup/import/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const body = (await response.json()) as {
-      data?: ImportPreview;
-      details?: ImportPreview;
-    };
-    if (!response.ok) {
-      const preview = body.details;
-      if (preview) setImportPreview(preview);
-      setError("备份校验未通过");
-      return;
+    setChecking(true);
+    try {
+      const payload = JSON.parse(await file.text()) as unknown;
+      const response = await fetch("/api/backup/import/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = (await response.json()) as { data?: ImportPreview; details?: ImportPreview };
+      if (!response.ok) {
+        setImportPreview(body.details ?? null);
+        toast.error("备份校验未通过");
+        return;
+      }
+      setImportPayload(payload);
+      setImportPreview(body.data ?? null);
+      toast.info("备份已解析，可确认导入");
+    } catch {
+      toast.error("无法读取或校验备份，请检查 JSON 文件后重试");
+    } finally {
+      setChecking(false);
     }
-    setImportPayload(payload);
-    setImportPreview(body.data ?? null);
-    setMessage("备份已解析，可确认导入");
   }
 
   async function importBackup() {
     const payload = importPayload();
-    if (!payload) return;
-    setError(null);
-    const response = await fetch("/api/backup/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      setError("备份导入失败");
-      return;
+    if (!payload || importing()) return;
+    setImporting(true);
+    try {
+      const response = await fetch("/api/backup/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) throw new Error();
+      setImportPayload(null);
+      setImportPreview(null);
+      setFileName(null);
+      toast.success("备份已导入");
+    } catch {
+      toast.error("备份导入失败");
+    } finally {
+      setImporting(false);
     }
-    setImportPayload(null);
-    setImportPreview(null);
-    setFileName(null);
-    setMessage("备份已导入");
   }
 
   return (
@@ -362,20 +354,17 @@ function BackupPanel() {
       </div>
       <div class="grid gap-1.5 justify-items-end max-[760px]:justify-items-start">
         <div class="flex items-end gap-2.5 max-[760px]:items-center">
-          <label
-            class={`inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-border bg-background px-3.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted ${focusRing}`}
+          <FileInput
+            accept="application/json,.json"
+            disabled={checking() || importing()}
+            onReject={() => toast.error("请选择 JSON 备份文件")}
+            onValueChange={(_files, details) => {
+              const file = details.added[0];
+              if (file) void previewBackup(file);
+            }}
           >
-            选择 JSON
-            <input
-              type="file"
-              class="sr-only"
-              accept="application/json,.json"
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                if (file) void previewBackup(file);
-              }}
-            />
-          </label>
+            <FileInputTrigger class={btnOutline}>选择 JSON</FileInputTrigger>
+          </FileInput>
           <Button class={btnOutline} disabled={!importPayload()} onClick={() => importBackup()}>
             确认导入
           </Button>
@@ -384,16 +373,6 @@ function BackupPanel() {
           <span class={`max-w-full truncate ${metaCls}`}>{fileName()}</span>
         </Show>
       </div>
-      <Show when={message()}>
-        <span class="col-span-2 max-[760px]:col-span-1 text-sm text-foreground" role="status">
-          {message()}
-        </span>
-      </Show>
-      <Show when={error()}>
-        <div class={`${errorBanner} col-span-2 max-[760px]:col-span-1`} role="alert">
-          {error()}
-        </div>
-      </Show>
       <Show when={importPreview()}>
         {(preview) => (
           <div class="col-span-2 max-[760px]:col-span-1 grid grid-cols-4 gap-2.5 border-t border-border pt-4 max-[760px]:grid-cols-2">
@@ -615,15 +594,13 @@ function StorageConfigPanel(props: {
                     ) : (
                       <label class={`${fieldCls} ${labelCls}`}>
                         {field.label}
-                        <input
+                        <Input
                           class={inputCls}
                           type={field.secret ? "password" : "text"}
                           value={draft()[field.key] ?? ""}
                           placeholder={field.placeholder}
                           title={field.hint}
-                          onInput={(event) =>
-                            setDraft({ ...draft(), [field.key]: event.currentTarget.value })
-                          }
+                          onValueChange={(value) => setDraft({ ...draft(), [field.key]: value })}
                         />
                       </label>
                     )

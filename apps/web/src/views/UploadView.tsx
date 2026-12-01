@@ -1,4 +1,9 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { Button } from "@ui-sdk/solid/button";
+import { FileInput, FileInputDropzone, FileInputTrigger } from "@ui-sdk/solid/file-input";
+import { Input } from "@ui-sdk/solid/input";
+import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/solid/progress";
+import { Textarea } from "@ui-sdk/solid/textarea";
 import { toast } from "@ui-sdk/solid/toast";
 
 import {
@@ -18,7 +23,8 @@ import {
   formatExifDateTime,
   inputCls,
   rowAction,
-  selectCls,
+  btnOutline,
+  ChoiceSelect,
   TagInput,
 } from "../admin/shared";
 import { isStorageProvider, STORAGE_PROVIDERS, type StorageProvider } from "../storage-provider";
@@ -38,9 +44,7 @@ type UploadItem = {
   /** livephoto 的视频部分 */
   videoFile?: File;
   status: UploadStatus;
-  error?: string;
   thumbnailUrl?: string;
-  degraded?: boolean;
   progress: number;
   width?: number;
   height?: number;
@@ -104,7 +108,8 @@ function isBusy(status: UploadStatus) {
 
 function uploadStatusCls(status: UploadStatus) {
   if (status === "error") return badgeDestructive;
-  if (status === "done" || status === "saving") return badgeSecondary;
+  if (status === "done") return `${badgeCls} bg-success-soft text-success-ink`;
+  if (status === "saving") return `${badgeCls} bg-warning-soft text-warning-ink`;
   return `${badgeCls} border border-border text-muted-foreground`;
 }
 
@@ -160,7 +165,6 @@ export function UploadView(props: {
   registerSave?: (api: {
     save: () => Promise<void>;
     ready: () => boolean;
-    hint: () => string;
     visible: () => boolean;
   } | null) => void;
 }) {
@@ -171,7 +175,6 @@ export function UploadView(props: {
   const [labels, setLabels] = createSignal<string[]>([]);
   const [items, setItems] = createSignal<UploadItem[]>([]);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
-  const [dragOver, setDragOver] = createSignal(false);
   const [running, setRunning] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [batch, setBatch] = createSignal(false);
@@ -290,7 +293,6 @@ export function UploadView(props: {
             managedUpload: undefined,
             uploaded: undefined,
             status: "pending",
-            error: undefined,
             progress: 0,
           };
           continue;
@@ -317,7 +319,6 @@ export function UploadView(props: {
             gpsLon: undefined,
             blurhash: undefined,
             status: "pending",
-            error: undefined,
             progress: 0,
           };
           releaseThumbnail(target.id);
@@ -402,10 +403,13 @@ export function UploadView(props: {
       await uploadItem(id, provider, result?.data?.[provider] === true);
     } catch (error) {
       console.error("上传处理异常", error);
+      const fileName = items().find((entry) => entry.id === id)?.file.name;
       patchItem(id, {
         status: "error",
-        error: error instanceof Error ? error.message : "上传失败",
         progress: 0,
+      });
+      toast.error(fileName ? `${fileName} 上传失败` : "上传失败", {
+        description: error instanceof Error ? error.message : undefined,
       });
     }
   }
@@ -428,8 +432,9 @@ export function UploadView(props: {
     formData.set("file", item.file);
     formData.set("storage", provider);
     formData.set("persist", "0");
+    let previewDegraded = false;
     if (item.kind !== "video") {
-      patchItem(id, { status: "processing", error: undefined, progress: initialProgress });
+      patchItem(id, { status: "processing", progress: initialProgress });
       try {
         const previewSource = isHeicFile(item.file) ? await convertHeicToJpeg(item.file) : item.file;
         const size = await readImageSize(previewSource);
@@ -450,10 +455,10 @@ export function UploadView(props: {
         formData.set("blurhash", blurhash);
       } catch {
         // 浏览器无法解码时降级：原样上传，由后端回退 preview_url 为原图
-        patchItem(id, { degraded: true });
+        previewDegraded = true;
       }
     }
-    patchItem(id, { status: "ready", error: undefined, progress: initialProgress });
+    patchItem(id, { status: "ready", progress: initialProgress });
     if (isLivePhoto && item.videoFile && !item.videoUploaded) {
       const videoForm = new FormData();
       videoForm.set("file", item.videoFile);
@@ -480,15 +485,14 @@ export function UploadView(props: {
       }
       patchItem(id, {
         status: "done",
-        error: undefined,
         progress: 100,
         uploaded: { photoId: crypto.randomUUID(), key: object.key, url: object.url, previewUrl: object.previewUrl },
       });
+      if (previewDegraded) toast.warning(`${item.file.name} 未生成预览图`, { description: "原图已上传" });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "上传失败";
       patchItem(id, {
         status: "error",
-        error: message,
         progress: 0,
       });
       toast.error(`${item.file.name} 上传失败`, { description: message });
@@ -499,7 +503,7 @@ export function UploadView(props: {
     const file = item.file;
     const video = item.kind === "livephoto" ? item.videoFile : undefined;
     if (item.kind === "livephoto" && !video) throw new Error("LivePhoto 缺少视频部分");
-    patchItem(item.id, { status: "ready", error: undefined, progress: 0 });
+    patchItem(item.id, { status: "ready", progress: 0 });
     const payload = {
       provider,
       file: {
@@ -566,6 +570,10 @@ export function UploadView(props: {
 
   async function saveSingle() {
     const albumValue = album();
+    if (!albumValue) {
+      toast.warning("请选择相册后保存");
+      return;
+    }
     const savedCount = await saveUploaded(false);
     if (savedCount > 0) await reportSaved(savedCount, albumValue);
   }
@@ -666,8 +674,8 @@ export function UploadView(props: {
           savedCount++;
         } catch (cause) {
           const message = cause instanceof Error ? cause.message : "请稍后重试";
-          patchItem(item.id, { status: "error", error: `入库失败：${message}` });
-          if (!automatic) toast.error("保存失败", { description: message });
+          patchItem(item.id, { status: "error" });
+          toast.error(`${item.file.name} 入库失败`, { description: message });
         }
       }
     } finally {
@@ -680,12 +688,12 @@ export function UploadView(props: {
     const item = items().find((entry) => entry.id === id);
     if (!item || item.status !== "error") return;
     if (item.uploaded || item.managedUpload) {
-      patchItem(id, { status: "done", error: undefined, progress: 100 });
+      patchItem(id, { status: "done", progress: 100 });
       if (batch()) scheduleQueue();
       else void saveSingle();
       return;
     }
-    patchItem(id, { status: "pending", error: undefined, degraded: false, progress: 0 });
+    patchItem(id, { status: "pending", progress: 0 });
     scheduleQueue();
   }
 
@@ -710,8 +718,7 @@ export function UploadView(props: {
     () => {
       props.registerSave?.({
         save: saveSingle,
-        ready: () => album() !== "" && doneCount() > 0 && !saving(),
-        hint: () => (doneCount() > 0 && !album() ? "请选择相册后保存" : ""),
+        ready: () => doneCount() > 0 && !saving(),
         // 仅单张（含 LivePhoto 对与单个视频）需要手动保存；批量上传走自动入库
         visible: () => !batch() && items().length === 1,
       });
@@ -732,61 +739,18 @@ export function UploadView(props: {
     <section class="grid md:min-h-0 md:flex-1 md:grid-rows-[minmax(0,1fr)]">
       <div class="grid gap-3.5 md:grid-cols-2">
         <div class="grid min-w-0 content-start gap-3.5 md:flex md:min-h-0 md:flex-col">
-            <div
-          class={`grid min-h-[180px] shrink-0 place-items-center gap-2 rounded-xl border border-dashed p-6 text-center text-sm transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-            album() ? "cursor-pointer border-input text-muted-foreground hover:bg-muted/50" : "cursor-not-allowed border-input text-muted-foreground opacity-60"
-          } ${dragOver() ? "border-ring bg-muted/50" : ""}`}
-          role="button"
-          tabindex="0"
-          aria-disabled={album() ? undefined : "true"}
-          title={album() ? undefined : "请先选择相册"}
-          onClick={(event) => {
-            if ((event.target as HTMLElement).closest("input")) return;
-            if (!album()) {
-              toast.error("请先选择相册", { description: "选择相册后才能上传文件" });
-              return;
-            }
-            event.currentTarget.querySelector("input")?.click();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              if (!album()) {
-                toast.error("请先选择相册", { description: "选择相册后才能上传文件" });
-                return;
-              }
-              event.currentTarget.querySelector("input")?.click();
-            }
-          }}
-          onDragOver={(event) => {
-            if (!album()) return;
-            event.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragOver(false);
-            if (!album()) {
-              toast.error("请先选择相册", { description: "选择相册后才能上传文件" });
-              return;
-            }
-            if (!event.dataTransfer) return;
-            addFiles(event.dataTransfer.files);
-          }}
-        >
-          <input
-            type="file"
+          <FileInput
+            class="max-w-none"
             multiple
-            accept="image/*,video/*,.heic,.heif,.tif,.tiff,.raf,.cr2,.cr3,.nef,.arw,.dng,.rw2,.orf,.pef,.srw"
-            disabled={running() || !album()}
-            style={{ display: "none" }}
-            onChange={(event) => {
-              const files = event.currentTarget.files;
-              if (files && files.length > 0) addFiles(files);
-              event.currentTarget.value = "";
+            accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.tif,.tiff,.gif,.raf,.cr2,.cr3,.nef,.arw,.dng,.rw2,.orf,.pef,.srw,.mp4,.mov,.webm,.m4v"
+            disabled={!album()}
+            value={[]}
+            onValueChange={(_files, details) => {
+              if (details.added.length) addFiles([...details.added]);
             }}
-          />
+            onReject={(rejected) => toast.error(`${rejected.length} 个文件无法上传`, { description: "请选择受支持的图片或视频" })}
+          >
+          <FileInputDropzone class="grid min-h-[180px] place-items-center gap-2 rounded-xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground data-dragging:border-ring data-dragging:bg-accent data-disabled:opacity-60">
           <svg
             class="size-[34px] text-muted-foreground"
             viewBox="0 0 24 24"
@@ -802,10 +766,12 @@ export function UploadView(props: {
             <path d="M4.5 15a4.5 4.5 0 0 0 4 4.5h7a4.5 4.5 0 0 0 4-4.5" />
           </svg>
           <p class="m-0 text-[0.88rem] text-foreground">
-            {album() ? "拖拽文件到这里，或点击选择文件（可多选）" : "请先选择相册，再上传文件"}
+            {album() ? "拖拽文件到这里（可多选）" : "请先选择相册，再上传文件"}
           </p>
+          <FileInputTrigger class={btnOutline} disabled={running()}>选择文件</FileInputTrigger>
           <small class="text-xs">支持图片与视频；批量上传时每个文件传完即自动入库，单张需点击「保存」入库。</small>
-        </div>
+          </FileInputDropzone>
+          </FileInput>
 
         <Show when={items().length > 0}>
           <div class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 text-[0.8rem] text-muted-foreground">
@@ -818,9 +784,9 @@ export function UploadView(props: {
             </span>
             <div class="flex items-center gap-2">
               <Show when={!batch() && doneCount() > 0}>
-                <button class={rowAction} type="button" onClick={clearDone}>
+                <Button class={rowAction} type="button" onClick={clearDone}>
                   清空已上传
-                </button>
+                </Button>
               </Show>
             </div>
           </div>
@@ -833,62 +799,52 @@ export function UploadView(props: {
               {(item) => (
                 <div
                   data-upload-thumbnail={item().id}
-                  class={`flex cursor-pointer items-center gap-3 rounded-lg border bg-card px-3 py-2.5 transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset ${
+                  class={`flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5 transition-colors ${
                     selectedItem()?.id === item().id ? "border-ring" : "border-border"
                   }`}
-                  role="button"
-                  tabindex="0"
-                  onClick={() => setSelectedId(item().id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      setSelectedId(item().id);
-                    }
-                  }}
                 >
-                  <div class="grid size-14 flex-none place-items-center overflow-hidden rounded-lg border border-border bg-secondary">
-                    <Show
-                      when={item().thumbnailUrl}
-                      fallback={<UploadThumbnailPlaceholder kind={item().kind} />}
-                    >
-                      {(url) => <img class="size-full object-cover" src={url()} alt="" />}
-                    </Show>
-                  </div>
-                  <div class="grid min-w-0 flex-1 gap-0.5">
-                    <div class="flex min-w-0 items-center gap-1.5">
-                      <strong class="min-w-0 truncate text-sm font-medium text-foreground" title={item().file.name}>
-                        {item().file.name}
-                      </strong>
-                      <Show when={item().kind === "livephoto"}>
-                        <span class={`${badgeSecondary} flex-none`}>LivePhoto</span>
-                      </Show>
-                      <Show when={item().kind === "video"}>
-                        <span class={`${badgeSecondary} flex-none`}>视频</span>
+                  <div class="relative flex min-w-0 flex-1 items-center gap-3">
+                    <Button
+                      class="absolute inset-0 z-10 size-full cursor-pointer rounded-lg border-0 bg-transparent p-0 shadow-none hover:bg-transparent"
+                      aria-label={`查看 ${item().file.name}`}
+                      aria-pressed={selectedItem()?.id === item().id ? "true" : "false"}
+                      onClick={() => { setSelectedId(item().id); }}
+                    />
+                    <div class="grid size-14 flex-none place-items-center overflow-hidden rounded-lg border border-border bg-secondary">
+                      <Show
+                        when={item().thumbnailUrl}
+                        fallback={<UploadThumbnailPlaceholder kind={item().kind} />}
+                      >
+                        {(url) => <img class="size-full object-cover" src={url()} alt="" />}
                       </Show>
                     </div>
-                    <span class="text-xs text-muted-foreground">
-                      {formatSize(item().file.size)}
-                      <Show when={item().kind === "livephoto" && item().videoFile}>
-                        {" "}
-                        + {item().videoFile!.name}（{formatSize(item().videoFile!.size)}）
-                      </Show>
-                      <Show when={item().status === "done" && item().degraded}> · 未生成预览图</Show>
-                      <Show when={item().error}> · {item().error}</Show>
-                    </span>
-                    <Show when={item().status === "uploading"}>
-                      <div
-                        class="h-1 w-full overflow-hidden rounded-full bg-muted"
-                        role="progressbar"
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={item().progress}
-                      >
-                        <div
-                          class="h-full rounded-full bg-primary transition-[width] duration-150"
-                          style={{ width: `${item().progress}%` }}
-                        />
+                    <div class="grid min-w-0 flex-1 gap-0.5">
+                      <div class="flex min-w-0 items-center gap-1.5">
+                        <strong class="min-w-0 truncate text-sm font-medium text-foreground" title={item().file.name}>
+                          {item().file.name}
+                        </strong>
+                        <Show when={item().kind === "livephoto"}>
+                          <span class={`${badgeSecondary} flex-none`}>LivePhoto</span>
+                        </Show>
+                        <Show when={item().kind === "video"}>
+                          <span class={`${badgeSecondary} flex-none`}>视频</span>
+                        </Show>
                       </div>
-                    </Show>
+                      <span class="truncate text-xs text-muted-foreground">
+                        {formatSize(item().file.size)}
+                        <Show when={item().kind === "livephoto" && item().videoFile}>
+                          {" "}
+                          + {item().videoFile!.name}（{formatSize(item().videoFile!.size)}）
+                        </Show>
+                      </span>
+                      <Show when={item().status === "uploading"}>
+                        <Progress class="block min-w-0" aria-label="上传进度" value={item().progress}>
+                          <ProgressTrack class="h-1 w-full rounded-full bg-secondary">
+                            <ProgressIndicator class="h-full rounded-full bg-primary" />
+                          </ProgressTrack>
+                        </Progress>
+                      </Show>
+                    </div>
                   </div>
                   <span class={uploadStatusCls(item().status)}>
                     {item().status === "uploading"
@@ -897,11 +853,11 @@ export function UploadView(props: {
                   </span>
                   <div class="flex flex-none items-center gap-1.5">
                     <Show when={item().status === "error"}>
-                      <button class={rowAction} type="button" onClick={() => retry(item().id)}>
+                      <Button class={rowAction} type="button" onClick={() => retry(item().id)}>
                         重试
-                      </button>
+                      </Button>
                     </Show>
-                    <button
+                    <Button
                       class={rowAction}
                       type="button"
                       aria-label="移除"
@@ -909,7 +865,7 @@ export function UploadView(props: {
                       onClick={() => removeItem(item().id)}
                     >
                       移除
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -921,36 +877,24 @@ export function UploadView(props: {
         <div class="grid min-w-0 content-start gap-3.5">
           <div class="grid gap-3.5 rounded-xl bg-secondary p-3.5">
           <div class="grid grid-cols-2 gap-3 max-[767px]:grid-cols-1">
-            <label class="grid gap-1.5 text-sm font-medium text-foreground">
-              存储位置
-              <select
-                class={selectCls}
+              <ChoiceSelect
+                label="存储位置"
+                placeholder="选择存储位置"
+                options={[...STORAGE_PROVIDERS]}
                 value={storage()}
                 disabled={running()}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
+                onChange={(value) => {
                   if (isStorageProvider(value)) setStorage(value);
                 }}
-              >
-                <For each={STORAGE_PROVIDERS}>
-                  {(provider) => <option value={provider.value}>{provider.label}</option>}
-                </For>
-              </select>
-            </label>
-            <label class="grid gap-1.5 text-sm font-medium text-foreground">
-              相册
-              <select
-                class={selectCls}
+              />
+              <ChoiceSelect
+                label="相册"
+                placeholder="请选择相册"
+                options={props.albums.map((item) => ({ value: item.album_value, label: item.name }))}
                 value={album()}
                 disabled={saving() || (running() && batch())}
-                onChange={(event) => setAlbum(event.currentTarget.value)}
-              >
-                <option value="">请选择相册</option>
-                <For each={props.albums}>
-                  {(item) => <option value={item.album_value}>{item.name}</option>}
-                </For>
-              </select>
-            </label>
+                onChange={setAlbum}
+              />
           </div>
           <Show
             when={!batch() || items().length === 0}
@@ -962,26 +906,21 @@ export function UploadView(props: {
           >
             <label class="grid gap-1.5 text-sm font-medium text-foreground">
               标题
-              <input
+              <Input
                 class={inputCls}
                 type="text"
                 value={title()}
-                onInput={(event) => setTitle(event.currentTarget.value)}
+                onValueChange={setTitle}
               />
             </label>
             <label class="grid gap-1.5 text-sm font-medium text-foreground">
               描述
-              <textarea
-                class={`${inputCls} h-auto resize-none overflow-hidden py-2 leading-4`}
+              <Textarea
+                class={`${inputCls} h-auto resize-none py-1.5 leading-4`}
+                autoResize
                 rows={1}
                 value={detail()}
-                onInput={(event) => {
-                  setDetail(event.currentTarget.value);
-                  // 输入时自动增高，默认保持一行高度
-                  const el = event.currentTarget;
-                  el.style.height = "auto";
-                  el.style.height = `${el.scrollHeight}px`;
-                }}
+                onValueChange={setDetail}
               />
             </label>
             <label class="grid gap-1.5 text-sm font-medium text-foreground">

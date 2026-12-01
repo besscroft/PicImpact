@@ -1,4 +1,6 @@
 import { Button } from "@ui-sdk/solid/button";
+import { Input } from "@ui-sdk/solid/input";
+import { toast } from "@ui-sdk/solid/toast";
 import { For, Show, createEffect, createSignal } from "solid-js";
 
 import {
@@ -7,7 +9,6 @@ import {
   btnOutline,
   btnPrimary,
   cardCls,
-  errorBanner,
   fieldCls,
   inputCls,
   labelCls,
@@ -78,26 +79,22 @@ function ProfileCard(props: {
   onSaved: (name: string) => void;
 }) {
   const [saving, setSaving] = createSignal(false);
-  const [message, setMessage] = createSignal<string | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const nextName = props.name.trim();
     if (!nextName) {
-      setError("显示名称不能为空");
+      toast.error("显示名称不能为空");
       return;
     }
     setSaving(true);
-    setError(null);
-    setMessage(null);
     const result = await updateUser({ name: nextName });
     setSaving(false);
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
-    setMessage("已保存");
+    toast.success("显示名称已保存");
     props.onSaved(nextName);
   }
 
@@ -133,29 +130,19 @@ function ProfileCard(props: {
         <div class="grid gap-3.5 min-[560px]:grid-cols-2">
           <label class={`${fieldCls} ${labelCls}`}>
             用户名
-            <input class={inputCls} type="text" value={props.profile?.username ?? ""} disabled />
+            <Input class={inputCls} type="text" value={props.profile?.username ?? ""} disabled />
           </label>
           <label class={`${fieldCls} ${labelCls}`}>
             显示名称
-            <input
+            <Input
               class={inputCls}
               type="text"
               value={props.name}
-              onInput={(event) => props.onNameChange(event.currentTarget.value)}
+              onValueChange={props.onNameChange}
               placeholder="用于侧栏与界面展示"
             />
           </label>
         </div>
-        <Show when={message()}>
-          <span class="text-sm text-foreground" role="status">
-            {message()}
-          </span>
-        </Show>
-        <Show when={error()}>
-          <div class={errorBanner} role="alert">
-            {error()}
-          </div>
-        </Show>
         <div>
           <Button class={btnPrimary} type="submit" disabled={saving()}>
             {saving() ? "保存中…" : "保存"}
@@ -172,37 +159,33 @@ function PasswordRow() {
   const [currentPassword, setCurrentPassword] = createSignal("");
   const [newPassword, setNewPassword] = createSignal("");
   const [confirmPassword, setConfirmPassword] = createSignal("");
-  const [error, setError] = createSignal<string | null>(null);
-  const [message, setMessage] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (newPassword().length < 8) {
-      setError("新密码不能少于 8 位");
+      toast.error("新密码不能少于 8 位");
       return;
     }
     if (newPassword() !== confirmPassword()) {
-      setError("两次输入的新密码不一致");
+      toast.error("两次输入的新密码不一致");
       return;
     }
     setSaving(true);
-    setError(null);
-    setMessage(null);
     const result = await changePassword({
       currentPassword: currentPassword(),
       newPassword: newPassword(),
     });
     setSaving(false);
     if (result.error) {
-      setError(result.error.message || "修改失败");
+      toast.error(result.error.message || "修改失败");
       return;
     }
     // revokeOtherSessions: true 后当前会话已换成新 token
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
-    setMessage("密码已修改，其他设备的登录会话已撤销");
+    toast.success("密码已修改，其他设备的登录会话已撤销");
   }
 
   return (
@@ -225,51 +208,41 @@ function PasswordRow() {
         <form class="grid gap-3.5 rounded-lg border border-input bg-muted/30 p-4" onSubmit={submit}>
           <label class={`${fieldCls} ${labelCls}`}>
             当前密码
-            <input
+            <Input
               class={inputCls}
               type="password"
               autocomplete="current-password"
               required
               value={currentPassword()}
-              onInput={(event) => setCurrentPassword(event.currentTarget.value)}
+              onValueChange={setCurrentPassword}
             />
           </label>
           <div class="grid gap-3.5 min-[560px]:grid-cols-2">
             <label class={`${fieldCls} ${labelCls}`}>
               新密码
-              <input
+              <Input
                 class={inputCls}
                 type="password"
                 autocomplete="new-password"
                 required
                 minlength={8}
                 value={newPassword()}
-                onInput={(event) => setNewPassword(event.currentTarget.value)}
+              onValueChange={setNewPassword}
                 placeholder="至少 8 个字符"
               />
             </label>
             <label class={`${fieldCls} ${labelCls}`}>
               确认新密码
-              <input
+              <Input
                 class={inputCls}
                 type="password"
                 autocomplete="new-password"
                 required
                 value={confirmPassword()}
-                onInput={(event) => setConfirmPassword(event.currentTarget.value)}
+              onValueChange={setConfirmPassword}
               />
             </label>
           </div>
-          <Show when={message()}>
-            <span class="text-sm text-foreground" role="status">
-              {message()}
-            </span>
-          </Show>
-          <Show when={error()}>
-            <div class={errorBanner} role="alert">
-              {error()}
-            </div>
-          </Show>
           <div class="flex gap-2.5">
             <Button
               class={btnOutline}
@@ -292,34 +265,34 @@ function PasswordRow() {
 function SessionsCard() {
   const [items, setItems] = createSignal<AuthSessionInfo[]>([]);
   const [loaded, setLoaded] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
 
   async function refresh() {
     const result = await sessions.list();
     setLoaded(true);
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
-    setError(null);
     setItems(result.data ?? []);
   }
 
   async function revoke(id: string) {
     const result = await sessions.revoke(id);
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
+    toast.success("登录会话已撤销");
     await refresh();
   }
 
   async function revokeOthers() {
     const result = await sessions.revokeOthers();
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
+    toast.success("其他登录会话已撤销");
     await refresh();
   }
 
@@ -339,11 +312,6 @@ function SessionsCard() {
         </div>
         <p class={`m-0 ${metaCls}`}>当前浏览器会话用「本会话」标记。</p>
       </div>
-      <Show when={error()}>
-        <div class={`${errorBanner} mb-3`} role="alert">
-          {error()}
-        </div>
-      </Show>
       <Show
         when={loaded() && items().length === 0}
         fallback={
@@ -367,9 +335,9 @@ function SessionsCard() {
                       </span>
                     </div>
                     <Show when={!isCurrentSession(item, items())}>
-                      <button class={rowAction} type="button" onClick={() => void revoke(item.id)}>
+                      <Button class={rowAction} type="button" onClick={() => void revoke(item.id)}>
                         撤销
-                      </button>
+                      </Button>
                     </Show>
                   </div>
                 )}

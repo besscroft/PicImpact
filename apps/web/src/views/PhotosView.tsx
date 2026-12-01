@@ -8,6 +8,8 @@ import {
   AlertDialogTrigger,
 } from "@ui-sdk/solid/alert-dialog";
 import { Button } from "@ui-sdk/solid/button";
+import { Input } from "@ui-sdk/solid/input";
+import { toast } from "@ui-sdk/solid/toast";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox";
 import {
   Dialog,
@@ -23,6 +25,7 @@ import { animate } from "motion";
 import {
   EXIF_ROWS,
   EmptyState,
+  ChoiceSelect,
   FilterSelect,
   PHOTO_PAGE_SIZE,
   SwitchRow,
@@ -38,7 +41,6 @@ import {
   dialogFooterCls,
   dialogHeadingCls,
   dialogTitleCls,
-  errorBanner,
   exifCellCls,
   exifTableCls,
   exifValue,
@@ -49,7 +51,6 @@ import {
   labelCls,
   metaCls,
   rowAction,
-  selectCls,
 } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
@@ -57,7 +58,7 @@ import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessin
 import type { AdminPhotoPage, Album, Photo } from "../types";
 
 /* 卡片操作统一为图标按钮，参考 v3 的简约样式 */
-const iconActionCls = `inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
+const iconActionCls = `inline-flex size-(--glass-control-height) shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-background p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
 
 type PhotoVisibilityField = "show" | "show_on_mainpage";
 
@@ -78,7 +79,6 @@ export function PhotosView(props: {
   const [hasMore, setHasMore] = createSignal(false);
   const [listLoading, setListLoading] = createSignal(true);
   const [loadingMore, setLoadingMore] = createSignal(false);
-  const [listError, setListError] = createSignal<string | null>(null);
   const [cameras, setCameras] = createSignal<string[]>([]);
   const [lenses, setLenses] = createSignal<string[]>([]);
   const [version, setVersion] = createSignal(0);
@@ -181,7 +181,6 @@ export function PhotosView(props: {
     setBatchIds([]);
     setListLoading(true);
     setLoadingMore(false);
-    setListError(null);
     try {
       const params = new URLSearchParams(buildParams(1));
       if (pendingFocus) params.set("focus", pendingFocus);
@@ -216,7 +215,7 @@ export function PhotosView(props: {
       if (gen === generation) {
         // 失败时关闭追加，避免旧分页状态触发 loadMore 写入错代数据
         setHasMore(false);
-        setListError(cause instanceof Error ? cause.message : "加载失败");
+        toast.error(cause instanceof Error ? cause.message : "图片加载失败");
       }
     } finally {
       if (gen === generation) {
@@ -245,7 +244,7 @@ export function PhotosView(props: {
       setHasMore(response.page < response.pages);
       appended = true;
     } catch (cause) {
-      if (gen === generation) setListError(cause instanceof Error ? cause.message : "加载失败");
+      if (gen === generation) toast.error(cause instanceof Error ? cause.message : "加载更多图片失败");
     } finally {
       if (gen === generation) {
         setLoadingMore(false);
@@ -274,9 +273,10 @@ export function PhotosView(props: {
       // 静默更新本地数据（列表徽标与详情开关即时反映），不重载列表、不触发骨架屏
       setPhotos((list) => list.map((item) => (item.id === photo.id ? { ...item, ...patch } : item)));
       setViewing((current) => current?.id === photo.id ? { ...current, ...patch } : current);
+      toast.success("图片可见性已更新");
       void props.onChanged();
     } catch (cause) {
-      setListError(cause instanceof Error ? cause.message : "更新失败");
+      toast.error(cause instanceof Error ? cause.message : "更新失败");
     } finally {
       setSavingVisibility(false);
     }
@@ -293,8 +293,9 @@ export function PhotosView(props: {
       const next = { ...photo, processing_status: "pending" as const };
       setPhotos((list) => list.map((item) => item.id === photo.id ? next : item));
       setViewing(next);
+      toast.success("已提交重新处理");
     } catch (cause) {
-      setListError(cause instanceof Error ? cause.message : "重新处理失败");
+      toast.error(cause instanceof Error ? cause.message : "重新处理失败");
     }
   }
 
@@ -312,10 +313,11 @@ export function PhotosView(props: {
       if (!response.ok) throw new Error("相册绑定失败");
       setBinding(null);
       setBindAlbum("");
+      toast.success("相册已绑定");
       reload();
       void props.onChanged();
     } catch (cause) {
-      setListError(cause instanceof Error ? cause.message : "相册绑定失败");
+      toast.error(cause instanceof Error ? cause.message : "相册绑定失败");
     }
   }
 
@@ -328,7 +330,6 @@ export function PhotosView(props: {
     const ids = batchIds();
     if (!batchSelecting() || listLoading() || batchDeleting() || ids.length === 0) return;
     setBatchDeleting(true);
-    setListError(null);
     try {
       const response = await fetch("/api/photos/batch-delete", {
         method: "POST",
@@ -337,10 +338,11 @@ export function PhotosView(props: {
       });
       if (!response.ok) throw new Error("删除失败");
       exitBatchSelection();
+      toast.success("批量删除已完成");
       reload();
       void props.onChanged();
     } catch (cause) {
-      setListError(cause instanceof Error ? cause.message : "删除失败");
+      toast.error(cause instanceof Error ? cause.message : "删除失败");
     } finally {
       setBatchDeleting(false);
     }
@@ -458,17 +460,11 @@ export function PhotosView(props: {
               </AlertDialogContent>
             </AlertDialog>
           </Show>
-          <button class={rowAction} type="button" disabled={listLoading() || batchDeleting()} onClick={reload}>
+          <Button class={rowAction} type="button" disabled={listLoading() || batchDeleting()} onClick={reload}>
             刷新
-          </button>
+          </Button>
         </div>
       </div>
-
-      <Show when={listError()}>
-        <div class={errorBanner} role="alert">
-          {listError()}
-        </div>
-      </Show>
 
       {/* 首次加载展示骨架屏；已有数据时保留旧列表并压暗，筛选/翻页不闪烁 */}
       <Show when={!initialLoading()} fallback={<PhotoGridSkeleton />}>
@@ -498,7 +494,7 @@ export function PhotosView(props: {
                       class={`${cardCls} group relative flex min-h-[180px] flex-col overflow-hidden data-current:ring-2 data-current:ring-ring/50`}
                       data-current={viewing()?.id === photo.id ? "" : undefined}
                     >
-                      <button
+                      <Button
                         class="block h-[180px] w-full cursor-pointer border-0 bg-secondary p-0 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                         type="button"
                         aria-label={`${batchSelecting() ? (selectedIds().has(photo.id) ? "取消选择" : "选择") : "查看"} ${photo.title || photo.image_name || "图片"}`}
@@ -515,7 +511,7 @@ export function PhotosView(props: {
                         <Show when={!photoPreviewSource(photo) && photoProcessingLabel(photo.processing_status)}>
                           {(label) => <span class="absolute inset-x-2 bottom-2 text-center text-xs text-muted-foreground">{label()}</span>}
                         </Show>
-                      </button>
+                      </Button>
                       <Show when={photoPreviewSource(photo)}>
                         <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/70 via-black/30 to-transparent px-3 pb-2.5 pt-10 text-left opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
                           <span class="truncate text-sm font-semibold text-white">
@@ -542,7 +538,7 @@ export function PhotosView(props: {
                       </Show>
                       <Show when={batchSelecting()}>
                         <Checkbox
-                          class={`absolute top-2 right-2 z-10 size-7 cursor-pointer rounded-md border border-foreground/30 bg-background/95 text-foreground shadow-sm data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground disabled:cursor-default ${focusRing}`}
+                          class={`absolute top-2 right-2 z-10 size-6 cursor-pointer rounded-md border border-foreground/30 bg-background/95 text-foreground shadow-sm data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground disabled:cursor-default ${focusRing}`}
                           aria-label={`选择 ${photo.title || photo.image_name || photo.id}`}
                           checked={selectedIds().has(photo.id)}
                           disabled={listLoading() || batchDeleting()}
@@ -619,19 +615,13 @@ export function PhotosView(props: {
                   <DialogClose class={rowAction}>关闭</DialogClose>
                 </header>
                 <div class={dialogBodyCls}>
-                  <label class={`${fieldCls} ${labelCls}`}>
-                    相册
-                    <select
-                      class={selectCls}
-                      value={bindAlbum()}
-                      onChange={(event) => setBindAlbum(event.currentTarget.value)}
-                    >
-                      <option value="">请选择相册</option>
-                      <For each={props.albums}>
-                        {(item) => <option value={item.album_value}>{item.name}</option>}
-                      </For>
-                    </select>
-                  </label>
+                  <ChoiceSelect
+                    label="相册"
+                    placeholder="请选择相册"
+                    value={bindAlbum()}
+                    options={props.albums.map((item) => ({ value: item.album_value, label: item.name }))}
+                    onChange={setBindAlbum}
+                  />
                 </div>
                 <footer class={dialogFooterCls}>
                   <Button class={btnPrimary} type="submit" disabled={!bindAlbum()}>
@@ -702,14 +692,12 @@ function PhotoEditDialog(props: { photo: Photo; onClose: () => void; onSaved: ()
     labels: props.photo.labels ? [...props.photo.labels] : [],
   });
   const [pending, setPending] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
   const update = (patch: Partial<Photo>) => setDraft({ ...draft(), ...patch });
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const current = draft();
     setPending(true);
-    setError(null);
     try {
       const response = await fetch(`/api/photos/${encodeURIComponent(current.id)}`, {
         method: "PUT",
@@ -724,9 +712,10 @@ function PhotoEditDialog(props: { photo: Photo; onClose: () => void; onSaved: ()
         }),
       });
       if (!response.ok) throw new Error("更新失败");
+      toast.success("图片已保存");
       props.onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "更新失败");
+      toast.error(cause instanceof Error ? cause.message : "更新失败");
     } finally {
       setPending(false);
     }
@@ -744,20 +733,20 @@ function PhotoEditDialog(props: { photo: Photo; onClose: () => void; onSaved: ()
           <div class={dialogBodyCls}>
             <label class={`${fieldCls} ${labelCls}`}>
               标题
-              <input
+              <Input
                 class={inputCls}
                 value={draft().title ?? ""}
                 placeholder="请输入图片标题"
-                onInput={(event) => update({ title: event.currentTarget.value })}
+                onValueChange={(value) => update({ title: value })}
               />
             </label>
             <label class={`${fieldCls} ${labelCls}`}>
               详情
-              <input
+              <Input
                 class={inputCls}
                 value={draft().detail ?? ""}
                 placeholder="请输入图片详情"
-                onInput={(event) => update({ detail: event.currentTarget.value })}
+                onValueChange={(value) => update({ detail: value })}
               />
             </label>
             <TagInput
@@ -778,11 +767,6 @@ function PhotoEditDialog(props: { photo: Photo; onClose: () => void; onSaved: ()
               onChange={(checked) => update({ show_on_mainpage: checked ? 0 : 1 })}
             />
           </div>
-          <Show when={error()}>
-            <div class={`${errorBanner} mx-5`} role="alert">
-              {error()}
-            </div>
-          </Show>
           <footer class={dialogFooterCls}>
             <Button class={btnPrimary} type="submit" disabled={pending()}>
               {pending() ? "更新中…" : "更新"}
@@ -849,11 +833,11 @@ function PhotoInspector(props: InspectorBodyProps & {
         </h2>
         <div class="flex flex-none gap-1.5">
           <Show when={photo().media_managed && photo().processing_status === "failed"}>
-            <button class={rowAction} type="button" onClick={() => props.onRetryProcessing()}>
+            <Button class={rowAction} type="button" onClick={() => props.onRetryProcessing()}>
               重试处理
-            </button>
+            </Button>
           </Show>
-          <button
+          <Button
             class={iconActionCls}
             type="button"
             aria-label="绑定相册"
@@ -868,8 +852,8 @@ function PhotoInspector(props: InspectorBodyProps & {
               <path d="M6 10V5a2 2 0 0 1 2-2h2" />
               <rect x="3" y="14" width="7" height="7" rx="1" />
             </CardIcon>
-          </button>
-          <button
+          </Button>
+          <Button
             class={iconActionCls}
             type="button"
             aria-label="编辑图片"
@@ -879,13 +863,13 @@ function PhotoInspector(props: InspectorBodyProps & {
               <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
               <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
             </CardIcon>
-          </button>
-          <button class={iconActionCls} type="button" aria-label="关闭详情" onClick={props.onClose}>
+          </Button>
+          <Button class={iconActionCls} type="button" aria-label="关闭详情" onClick={props.onClose}>
             <CardIcon>
               <path d="M18 6 6 18" />
               <path d="m6 6 12 12" />
             </CardIcon>
-          </button>
+          </Button>
         </div>
       </header>
       <div class="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3.5">

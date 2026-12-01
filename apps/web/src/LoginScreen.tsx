@@ -1,7 +1,9 @@
 import { Button } from "@ui-sdk/solid/button";
+import { Input } from "@ui-sdk/solid/input";
+import { toast } from "@ui-sdk/solid/toast";
 import { Show, createSignal } from "solid-js";
 
-import { btnOutline, btnPrimary, cardCls, errorBanner, fieldCls, inputCls, labelCls } from "./admin/shared";
+import { btnOutline, btnPrimary, cardCls, fieldCls, inputCls, labelCls } from "./admin/shared";
 import { passkey } from "./auth-client";
 
 export function LoginScreen(props: {
@@ -12,7 +14,6 @@ export function LoginScreen(props: {
   const mode = () => (props.registrationOpen ? "sign-up" : "sign-in");
   const [username, setUsername] = createSignal("");
   const [password, setPassword] = createSignal("");
-  const [error, setError] = createSignal<string | null>(null);
   const [pending, setPending] = createSignal(false);
   // 登录成功但返回 twoFactorRedirect 时切换到 OTP 输入态
   const [otpMode, setOtpMode] = createSignal(false);
@@ -23,7 +24,6 @@ export function LoginScreen(props: {
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     setPending(true);
-    setError(null);
     const endpoint =
       mode() === "sign-in" ? "/api/auth/sign-in/username" : "/api/auth/sign-up/username";
     try {
@@ -48,12 +48,11 @@ export function LoginScreen(props: {
       }
       if (payload?.twoFactorRedirect) {
         setOtpMode(true);
-        setError(null);
         return;
       }
       props.onAuthenticated();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "登录失败");
+      toast.error(cause instanceof Error ? cause.message : "登录失败");
     } finally {
       setPending(false);
     }
@@ -62,11 +61,10 @@ export function LoginScreen(props: {
   async function verifyOtp(event: SubmitEvent) {
     event.preventDefault();
     if (!/^\d{6}$/.test(otp())) {
-      setError("请输入 6 位数字验证码");
+      toast.error("请输入 6 位数字验证码");
       return;
     }
     setOtpPending(true);
-    setError(null);
     try {
       const response = await fetch("/api/auth/two-factor/verify-totp", {
         method: "POST",
@@ -81,7 +79,7 @@ export function LoginScreen(props: {
       }
       props.onAuthenticated();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "验证失败");
+      toast.error(cause instanceof Error ? cause.message : "验证失败");
     } finally {
       setOtpPending(false);
     }
@@ -89,11 +87,10 @@ export function LoginScreen(props: {
 
   async function signInWithPasskey() {
     setPasskeyPending(true);
-    setError(null);
     const result = await passkey.signIn();
     setPasskeyPending(false);
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
     props.onAuthenticated();
@@ -119,7 +116,7 @@ export function LoginScreen(props: {
             <form class="grid gap-3.5" onSubmit={submit}>
               <label class={`${fieldCls} ${labelCls}`}>
                 用户名
-                <input
+                <Input
                   class={inputCls}
                   required
                   minlength={3}
@@ -128,28 +125,23 @@ export function LoginScreen(props: {
                   type="text"
                   autocomplete="username"
                   value={username()}
-                  onInput={(event) => setUsername(event.currentTarget.value)}
+                  onValueChange={setUsername}
                   placeholder={props.registrationOpen ? "3–30 个字母、数字、点或下划线" : "你的用户名"}
                 />
               </label>
               <label class={`${fieldCls} ${labelCls}`}>
                 密码
-                <input
+                <Input
                   class={inputCls}
                   required
                   minlength={8}
                   type="password"
                   autocomplete={mode() === "sign-in" ? "current-password" : "new-password"}
                   value={password()}
-                  onInput={(event) => setPassword(event.currentTarget.value)}
+                  onValueChange={setPassword}
                   placeholder="至少 8 个字符"
                 />
               </label>
-              {error() && (
-                <div class={errorBanner} role="alert">
-                  {error()}
-                </div>
-              )}
               <Button class={`${btnPrimary} mt-1 w-full`} type="submit" disabled={pending()}>
                 {pending() ? "处理中…" : mode() === "sign-in" ? "登录工作区" : "创建账号"}
               </Button>
@@ -175,7 +167,7 @@ export function LoginScreen(props: {
         <form class="grid gap-3.5" onSubmit={verifyOtp}>
           <label class={`${fieldCls} ${labelCls}`}>
             验证码
-            <input
+            <Input
               class={`${inputCls} tracking-[0.5em]`}
               inputmode="numeric"
               autocomplete="one-time-code"
@@ -183,14 +175,9 @@ export function LoginScreen(props: {
               required
               placeholder="000000"
               value={otp()}
-              onInput={(event) => setOtp(event.currentTarget.value.replace(/\D/g, ""))}
+              onValueChange={(value) => setOtp(value.replace(/\D/g, ""))}
             />
           </label>
-          {error() && (
-            <div class={errorBanner} role="alert">
-              {error()}
-            </div>
-          )}
           <Button
             class={`${btnPrimary} mt-1 w-full`}
             type="submit"

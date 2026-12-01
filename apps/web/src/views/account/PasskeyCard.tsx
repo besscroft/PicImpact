@@ -1,4 +1,6 @@
 import { Button } from "@ui-sdk/solid/button";
+import { Input } from "@ui-sdk/solid/input";
+import { toast } from "@ui-sdk/solid/toast";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -18,6 +20,7 @@ import { For, Show, createSignal } from "solid-js";
 
 import {
   SettingRow,
+  btnDanger,
   btnOutline,
   btnPrimary,
   cardCls,
@@ -26,7 +29,6 @@ import {
   dialogFooterCls,
   dialogHeadingCls,
   dialogTitleCls,
-  errorBanner,
   fieldCls,
   inputCls,
   labelCls,
@@ -41,11 +43,11 @@ export function PasskeyCard() {
   const [loaded, setLoaded] = createSignal(false);
   const [registerOpen, setRegisterOpen] = createSignal(false);
   const [pendingDelete, setPendingDelete] = createSignal<PasskeyInfo | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
 
   async function refresh() {
     const result = await passkey.list();
     if (!result.error) setItems(result.data ?? []);
+    else toast.error(result.error.message);
     setLoaded(true);
   }
 
@@ -55,9 +57,10 @@ export function PasskeyCard() {
     const result = await passkey.remove(target.id);
     setPendingDelete(null);
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
+    toast.success("Passkey 已删除");
     await refresh();
   }
 
@@ -79,11 +82,6 @@ export function PasskeyCard() {
             </Button>
           }
         />
-        <Show when={error()}>
-          <div class={errorBanner} role="alert">
-            {error()}
-          </div>
-        </Show>
         <Show when={loaded() && items().length === 0}>
           <p class="m-0 text-sm text-muted-foreground">
             还没有注册 Passkey，注册后即可在登录页使用 Passkey 快速登录。
@@ -130,13 +128,13 @@ export function PasskeyCard() {
                       {item.backedUp ? " · 已同步备份" : " · 未同步备份"}
                     </span>
                   </div>
-                  <button
+                  <Button
                     class={rowAction}
                     type="button"
                     onClick={() => setPendingDelete(item)}
                   >
                     删除
-                  </button>
+                  </Button>
                 </div>
               )}
             </For>
@@ -174,7 +172,7 @@ export function PasskeyCard() {
               <footer class="flex flex-none justify-end gap-2.5 border-t border-border bg-muted/50 px-4 py-3">
                 <AlertDialogClose class={btnOutline}>取消</AlertDialogClose>
                 <AlertDialogClose
-                  class="inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 text-sm font-medium text-destructive transition-colors hover:bg-destructive/20 disabled:pointer-events-none disabled:opacity-50 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                  class={btnDanger}
                   onClick={() => void removeTarget()}
                 >
                   删除
@@ -208,19 +206,18 @@ function KeyIcon() {
 
 function RegisterPasskeyDialog(props: { onClose: () => void; onRegistered: () => void }) {
   const [name, setName] = createSignal("");
-  const [error, setError] = createSignal<string | null>(null);
   const [pending, setPending] = createSignal(false);
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     setPending(true);
-    setError(null);
     const result = await passkey.add(name().trim() || undefined);
     setPending(false);
     if (result.error) {
-      setError(result.error.message);
+      toast.error(result.error.message);
       return;
     }
+    toast.success("Passkey 已注册");
     props.onRegistered();
   }
 
@@ -240,22 +237,17 @@ function RegisterPasskeyDialog(props: { onClose: () => void; onRegistered: () =>
           <div class="grid gap-4 px-5 py-5">
             <label class={`${fieldCls} ${labelCls}`}>
               名称（可选）
-              <input
+              <Input
                 class={inputCls}
                 type="text"
                 value={name()}
-                onInput={(event) => setName(event.currentTarget.value)}
+                onValueChange={setName}
                 placeholder="例如：MacBook 指纹、YubiKey"
               />
             </label>
             <p class={`m-0 ${metaCls}`}>
               点击「开始注册」后，浏览器会弹出 Passkey 创建窗口。
             </p>
-            <Show when={error()}>
-              <div class={errorBanner} role="alert">
-                {error()}
-              </div>
-            </Show>
           </div>
           <footer class={dialogFooterCls}>
             <DialogClose class={btnOutline} disabled={pending()}>

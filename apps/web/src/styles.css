@@ -7,74 +7,17 @@
   --font-sans: "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 }
 
-/*
- * 后台设计 token —— shadcn preset bcivVKXQ（Nova / Zinc / Inter / radius default，仅浅色）
- * 变量只定义在 .app-shell 作用域，语义 utilities（bg-primary 等）仅在后台生效。
- */
 .app-shell {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.705 0.015 286.067);
-  --chart-1: oklch(0.871 0.006 286.286);
-  --chart-2: oklch(0.552 0.016 285.938);
-  --chart-3: oklch(0.442 0.017 285.786);
-  --chart-4: oklch(0.37 0.013 285.805);
-  --chart-5: oklch(0.274 0.006 286.033);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-primary: oklch(0.21 0.006 285.885);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.967 0.001 286.375);
-  --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: oklch(0.705 0.015 286.067);
-  --radius: 0.625rem;
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans);
 }
 
-/* 前台 token —— 中性白/黑 + 灰阶（对齐 exif-photo-blog：bg-white dark:bg-black），预览页共享同套 */
 .public-shell,
 .preview-shell {
-  --gallery-bg: oklch(1 0 0);
-  --gallery-ink: oklch(0.216 0 0);
-  --gallery-muted: oklch(0.439 0 0);
-  --gallery-accent: oklch(0.97 0 0);
-  --gallery-primary: oklch(0.216 0 0);
-  --gallery-border: oklch(0.922 0 0);
   min-height: 100dvh;
   background: var(--gallery-bg);
   color: var(--gallery-ink);
-  font-family: "Source Sans 3", "Noto Sans SC", system-ui, sans-serif;
   line-height: 1.5;
-}
-
-@media (prefers-color-scheme: dark) {
-  .public-shell,
-  .preview-shell {
-    --gallery-bg: oklch(0 0 0);
-    --gallery-ink: oklch(0.97 0 0);
-    --gallery-muted: oklch(0.705 0 0);
-    --gallery-accent: oklch(0.205 0 0);
-    --gallery-primary: oklch(0.97 0 0);
-    --gallery-border: oklch(1 0 0 / 10%);
-  }
 }
 
 @theme inline {
@@ -94,6 +37,11 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-danger-soft: var(--danger-soft);
+  --color-success-soft: var(--success-soft);
+  --color-success-ink: var(--success-ink);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-ink: var(--warning-ink);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -110,10 +58,11 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
   /* 前台画廊语义映射 */
   --color-gallery-bg: var(--gallery-bg);
   --color-gallery-ink: var(--gallery-ink);
@@ -146,7 +95,7 @@
   display: inline;
 }
 
-/* Toast（右下角堆叠）—— 定位/动画逻辑保留，视觉为 Nova 规格 */
+/* Toast（右下角堆叠） */
 [data-slot="toast-region"] {
   width: min(360px, calc(100vw - 24px));
   height: var(--toast-front-height);
@@ -168,12 +117,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 1rem;
+  border-radius: var(--glass-panel-radius);
   background: var(--popover);
   color: var(--popover-foreground);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  box-shadow: var(--glass-overlay-shadow);
   translate: var(--toast-swipe-x, 0px)
     calc(var(--y) + var(--toast-swipe-y, 0px));
   scale: calc(1 - var(--toast-index) * 0.05);
@@ -223,6 +172,16 @@
   color: var(--destructive);
 }
 
+[data-slot="toast"][data-type="success"] > svg[data-show="success"] {
+  display: block;
+  color: light-dark(var(--success-ink), var(--success));
+}
+
+[data-slot="toast"][data-type="warning"] > svg[data-show="warning"] {
+  display: block;
+  color: light-dark(var(--warning-ink), var(--warning));
+}
+
 [data-slot="toast"][data-type="loading"] > svg[data-show="loading"] {
   display: block;
   animation: toast-spin 0.9s linear infinite;
@@ -245,6 +204,7 @@
   color: var(--foreground);
   font-size: 0.875rem;
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 [data-slot="toast"] [data-slot="toast-description"] {
@@ -255,12 +215,13 @@
 
 [data-slot="toast"] [data-slot="toast-action"] {
   flex: none;
-  padding: 5px 10px;
+  min-height: var(--glass-control-height);
+  padding-inline: var(--glass-action-padding);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--glass-action-radius);
   background: var(--primary);
   color: var(--primary-foreground);
-  font-size: 0.75rem;
+  font-size: var(--glass-control-font-size);
   cursor: pointer;
 }
 
@@ -296,8 +257,7 @@
   left: var(--segmented-control-indicator-left);
   width: var(--segmented-control-indicator-width);
   height: var(--segmented-control-indicator-height);
-  /* --radius-* 主题变量因 @theme inline 不落盘，只能引用 .app-shell 作用域的 --radius 求值 */
-  border-radius: calc(var(--radius, 0.625rem) - 4px);
+  border-radius: 0;
   background: var(--card);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.10);
   transition-property: top, left, width, height;
@@ -323,45 +283,11 @@ html:has(.preview-overlay) {
   overflow: hidden;
 }
 
-/* 文档默认底色/文字（前台中性观感，与 .public-shell 一致；字体由 @theme --font-sans（Inter）提供，
-   后台 .app-shell 显式使用 Inter 栈，画廊 .public-shell 与预览页保留原字体栈） */
 :root {
-  color: oklch(0.216 0 0);
-  background: #fff;
-  /* radius 工具类经 @theme inline 映射为 var(--radius)，而该变量原本只在 .app-shell
-     作用域定义，公开页取不到值时所有圆角会退化为直角，这里补上全局默认值 */
-  --radius: 0.625rem;
-  /* Toast 等 Nova 规格组件引用的语义变量在后台由 .app-shell 定义，公开页取不到值会
-     退化为浏览器默认观感，这里补中性兜底（.app-shell 的同名定义照常覆盖） */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.216 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.216 0 0);
-  --primary: oklch(0.216 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.439 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --radius-md: calc(var(--radius) - 2px);
+  color: var(--foreground);
+  background: var(--background);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: oklch(0.97 0 0);
-    background: oklch(0 0 0);
-    --background: oklch(0 0 0);
-    --foreground: oklch(0.97 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.97 0 0);
-    --primary: oklch(0.97 0 0);
-    --primary-foreground: oklch(0.216 0 0);
-    --muted: oklch(0.27 0 0);
-    --muted-foreground: oklch(0.705 0 0);
-    --border: oklch(1 0 0 / 10%);
-  }
 }
 
 html {

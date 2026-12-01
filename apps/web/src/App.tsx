@@ -5,8 +5,8 @@ import {
   ToastDescription,
   ToastRegion,
   ToastTitle,
+  toast,
 } from "@ui-sdk/solid/toast";
-import { animate } from "motion";
 import { Show, createEffect, createSignal } from "solid-js";
 
 import {
@@ -15,7 +15,7 @@ import {
   adminViewFromPath,
   type UploadSaveApi,
 } from "./admin/AdminLayout";
-import { LoadingState, errorBanner, noticeBanner } from "./admin/shared";
+import { LoadingState } from "./admin/shared";
 import { getJson } from "./api";
 import { LoginScreen } from "./LoginScreen";
 import { PublicHome } from "./public/HomeView";
@@ -40,17 +40,12 @@ function AdminApp() {
   const [configs, setConfigs] = createSignal<Config[]>([]);
   const [dashboard, setDashboard] = createSignal<Dashboard | null>(null);
   const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal<string | null>(null);
-  const [notice, setNotice] = createSignal<string | null>(null);
   const [authReady, setAuthReady] = createSignal(false);
   const [authConfigured, setAuthConfigured] = createSignal(false);
   const [authenticated, setAuthenticated] = createSignal(false);
   const [registrationOpen, setRegistrationOpen] = createSignal(false);
   const [user, setUser] = createSignal<AuthUser | null>(null);
-  // 移动端侧栏是覆盖式抽屉，默认收起；桌面端默认展开
-  const [sidebarOpen, setSidebarOpen] = createSignal(
-    typeof window === "undefined" || !window.matchMedia("(max-width: 760px)").matches,
-  );
+  const [sidebarOpen, setSidebarOpen] = createSignal(true);
   const [uploadSaveApi, setUploadSaveApi] = createSignal<UploadSaveApi | null>(null);
   const [albumFormApi, setAlbumFormApi] = createSignal<{ open: () => void } | null>(null);
   // 概览「最近上传」点击后要定位的图片：进入图片管理时打开对应详情
@@ -59,7 +54,6 @@ function AdminApp() {
   async function refresh(options: { silent?: boolean } = {}) {
     // silent：数据静默更新，不触发全页骨架屏（用于开关切换等局部变更后的同步）
     if (!options.silent) setLoading(true);
-    setError(null);
     try {
       const [albumResponse, configResponse, dashboardResponse] = await Promise.all([
         getJson<{ data: Album[] }>("/api/albums"),
@@ -70,7 +64,7 @@ function AdminApp() {
       setConfigs(configResponse.data);
       setDashboard(dashboardResponse.data);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "加载失败");
+      toast.error(cause instanceof Error ? cause.message : "加载失败");
     } finally {
       setLoading(false);
     }
@@ -81,7 +75,7 @@ function AdminApp() {
       const response = await getJson<{ data: Dashboard }>("/api/admin/dashboard");
       setDashboard(response.data);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "概览刷新失败");
+      toast.error(cause instanceof Error ? cause.message : "概览刷新失败");
     }
   }
 
@@ -112,42 +106,48 @@ function AdminApp() {
         await refresh();
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "无法检查登录状态");
+      toast.error(cause instanceof Error ? cause.message : "无法检查登录状态");
     } finally {
       setAuthReady(true);
     }
   }
 
   async function signOut() {
-    await fetch("/api/auth/sign-out", { method: "POST" });
-    setAuthenticated(false);
+    try {
+      const response = await fetch("/api/auth/sign-out", { method: "POST" });
+      if (!response.ok) throw new Error();
+      setAuthenticated(false);
+      toast.success("已退出登录");
+    } catch {
+      toast.error("退出登录失败，请重试");
+    }
   }
 
   async function saveStorageConfig(values: Record<string, string>) {
-    const response = await fetch("/api/storage-config", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(values),
-    });
-    if (!response.ok) {
-      setError("存储配置保存失败");
+    try {
+      const response = await fetch("/api/storage-config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      if (!response.ok) throw new Error();
+      const { data } = (await response.json()) as { data: Config[] };
+      setConfigs((previous) => {
+        const updated = new Map(previous.map((config) => [config.config_key, config]));
+        for (const config of data) updated.set(config.config_key, config);
+        return [...updated.values()];
+      });
+      toast.success("存储配置已保存");
+      return true;
+    } catch {
+      toast.error("存储配置保存失败");
       return false;
     }
-    const { data } = (await response.json()) as { data: Config[] };
-    setConfigs((previous) => {
-      const updated = new Map(previous.map((config) => [config.config_key, config]));
-      for (const config of data) updated.set(config.config_key, config);
-      return [...updated.values()];
-    });
-    setError(null);
-    setNotice("存储配置已保存");
-    return true;
   }
 
   /* 菜单导航写入 URL，每个菜单页面即一个路由；同视图重复点击不新增历史记录 */
   function navigate(next: View) {
     // 移动端抽屉导航后收起（含点击当前视图时：视为关闭抽屉的手势）
-    if (window.matchMedia("(max-width: 760px)").matches) setSidebarOpen(false);
     if (view() === next) return;
     history.pushState(null, "", adminPathForView(next));
     setView(next);
@@ -156,7 +156,6 @@ function AdminApp() {
   createEffect(
     () => true,
     () => {
-      animate(".app-shell", { opacity: [0, 1], y: [12, 0] }, { duration: 0.45 });
       void loadSession();
       // 非规范路径（/admin/dashboard、未知子段等）归一化到当前视图的规范地址
       if (window.location.pathname !== adminPathForView(view())) {
@@ -190,6 +189,7 @@ function AdminApp() {
             registrationOpen={registrationOpen()}
             onRegistrationClosed={() => setRegistrationOpen(false)}
             onAuthenticated={() => {
+              toast.success(registrationOpen() ? "账号已创建" : "登录成功");
               setRegistrationOpen(false);
               setAuthenticated(true);
               void refresh();
@@ -210,17 +210,6 @@ function AdminApp() {
           uploadSaveApi={uploadSaveApi}
           albumFormApi={albumFormApi}
         >
-          <Show when={notice()}>
-            <div class={noticeBanner} role="status">
-              {notice()}
-            </div>
-          </Show>
-          <Show when={error()}>
-            <div class={`${errorBanner} mb-5`} role="alert">
-              {error()}
-            </div>
-          </Show>
-
           <Show when={!loading()} fallback={<LoadingState />}>
             <Show when={view() === "dashboard"}>
               <DashboardView
@@ -324,6 +313,19 @@ function App() {
               <path d="m15 9-6 6" />
               <path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z" />
               <path d="m9 9 6 6" />
+            </svg>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              data-show="warning"
+              aria-hidden="true"
+            >
+              <path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+              <path d="M12 9v4m0 4h.01" />
             </svg>
             <svg
               viewBox="0 0 24 24"

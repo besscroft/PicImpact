@@ -1,3 +1,5 @@
+import { Button } from "@ui-sdk/solid/button";
+import { toast } from "@ui-sdk/solid/toast";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { exifField } from "../admin/shared";
@@ -18,7 +20,7 @@ export function PublicHome(props: { album: string }) {
   const [pages, setPages] = createSignal(0);
   const [loading, setLoading] = createSignal(true);
   const [loadingMore, setLoadingMore] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+  const [loadFailed, setLoadFailed] = createSignal(false);
 
   useProcessingPolling(photos, true, (patches) => {
     if (patches.size) setPhotos((current) => current.map((photo) => mergeProcessing(photo, patches)));
@@ -31,7 +33,7 @@ export function PublicHome(props: { album: string }) {
     } else {
       setLoadingMore(true);
     }
-    setError(null);
+    setLoadFailed(false);
     try {
       const pageResponse = await getJson<PublicImagePage>(
         `/api/public/images?album=${encodeURIComponent(props.album)}&page=${reset ? 1 : page() + 1}&pageSize=60`,
@@ -40,7 +42,8 @@ export function PublicHome(props: { album: string }) {
       setPage(pageResponse.page);
       setPages(pageResponse.pages);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "图库加载失败");
+      setLoadFailed(true);
+      toast.error(cause instanceof Error ? cause.message : "图库加载失败");
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -58,30 +61,25 @@ export function PublicHome(props: { album: string }) {
     <div class="public-shell">
       <PublicNav />
       <main id="main-content" class="px-1 pt-14 pb-0 min-[640px]:px-2">
-        <Show when={error()}>
-          <div class="mb-5 rounded-lg border border-gallery-border px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400" role="alert">
-            {error()}
-          </div>
-        </Show>
         <Show when={!loading()} fallback={<PublicGallerySkeleton />}>
           <Show
             when={photos().length > 0}
             fallback={
-              <Show when={!error()}>
+              <Show when={!loadFailed()}>
                 <p class="my-4 text-center">还没有公开照片</p>
               </Show>
             }
           >
             <MasonryGallery photos={photos()} />
             <Show when={page() < pages()}>
-              <button
-                class="mx-auto my-4 block cursor-pointer rounded-full border border-gallery-border bg-transparent px-3.5 py-1.5 font-[inherit] text-[inherit] text-[inherit] transition-colors hover:bg-gallery-accent disabled:opacity-60"
+              <Button
+                class="action-outline mx-auto my-4 flex cursor-pointer text-sm text-gallery-ink disabled:opacity-60"
                 type="button"
                 disabled={loadingMore()}
                 onClick={() => void load(false)}
               >
                 {loadingMore() ? "加载中…" : "加载更多"}
-              </button>
+              </Button>
             </Show>
           </Show>
         </Show>
@@ -92,27 +90,27 @@ export function PublicHome(props: { album: string }) {
 
 export function PublicNav() {
   return (
-    <header class="fixed inset-x-0 top-0 z-50 mx-auto flex h-12 w-full items-center justify-between border-b border-gallery-border/50 bg-gallery-bg/80 px-3 backdrop-blur-2xl min-[1024px]:px-4 md:max-w-[80%]">
+    <header class="fixed inset-x-0 top-0 z-50 mx-auto flex h-12 w-full items-center justify-between rounded-b-xl border border-t-0 border-gallery-border bg-popover px-3 backdrop-blur-[20px] min-[1024px]:px-4 md:max-w-[80%]">
       <a class="flex-none text-base font-semibold whitespace-nowrap no-underline transition-opacity hover:opacity-80 text-gallery-ink" href="/">
         PicImpact
       </a>
       <div class="flex flex-none items-center gap-1">
         <a
-          class="grid size-9 cursor-pointer place-items-center rounded-lg text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary"
+          class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-lg text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary"
           href="/map"
           aria-label="地图"
         >
           <GalleryIcon name="map" class="size-[18px]" />
         </a>
-        <button
-          class="grid size-9 cursor-pointer place-items-center rounded-lg text-gallery-muted transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary"
+        <Button
+          class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-lg border-0 bg-transparent p-0 text-gallery-muted shadow-none transition-colors hover:bg-gallery-accent hover:text-gallery-primary"
           type="button"
           aria-label="搜索"
         >
           <GalleryIcon name="search" class="size-[18px]" />
-        </button>
+        </Button>
         <a
-          class="grid size-9 cursor-pointer place-items-center rounded-lg text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary max-[760px]:hidden"
+          class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-lg text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary max-[760px]:hidden"
           href="/admin"
           aria-label="管理"
         >
