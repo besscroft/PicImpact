@@ -123,16 +123,15 @@ The 配置 module stores site display settings in the `configs` table:
 `GET /api/public/site` exposes only these display values, and the client
 applies the title, favicon, and Umami script at startup.
 
+## Testing
+
+Run `pnpm run web:test` for API and backend tests. When a UI change needs visual
+verification, start the app locally and inspect screenshots in the built-in browser.
+
 Set `TEST_DATABASE_URL` when running `pnpm run web:test` to include the PostgreSQL
 authentication integration tests. They create and remove an isolated schema and
 require a database role with permission to create schemas. Without this variable,
 the database integration tests are skipped.
-
-To exercise the upload queue in a browser, run the script in
-`tests/browser/upload-queue.js` from the browser console on a fresh local Vite
-dev page. It mounts the real upload view and uses controlled upload responses,
-without writing to storage or the database. It checks the three-upload limit,
-queue refill, retry, automatic batch saves, and manual single-file saves.
 
 ## Uploads
 
