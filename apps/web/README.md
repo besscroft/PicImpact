@@ -197,6 +197,12 @@ A browser that cannot decode an AVIF preview falls back to the original when
 it can display that format. Formats such as camera RAW may require downloading
 the original.
 
+The public photo preview shows RGB and luminance histograms and a tone analysis
+based on the displayed image. For images served from another origin, configure
+that storage or CDN to allow anonymous CORS reads from your PicImpact site.
+Without CORS, the photo still displays and fullscreen zoom uses the browser's
+image renderer instead of WebGL, but pixel analysis is unavailable.
+
 ## Backup compatibility
 
 The API accepts the v3 `picimpact-backup` version 1 envelope:

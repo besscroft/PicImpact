@@ -1,4 +1,4 @@
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect } from "solid-js";
 import type { Photo } from "./types";
 
 export function photoPreviewSource(photo: Pick<Photo, "media_managed" | "preview_url" | "url">) {
@@ -98,7 +98,7 @@ export function useProcessingPolling(
     (key) => {
       const ids = JSON.parse(key) as string[];
       if (!ids.length) return;
-      onCleanup(startProcessingPolling(ids, publicOnly, (patches) => apply(new Map(patches.map((patch) => [patch.id, patch])))));
+      return startProcessingPolling(ids, publicOnly, (patches) => apply(new Map(patches.map((patch) => [patch.id, patch]))));
     },
   );
 }

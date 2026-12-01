@@ -1,450 +1,326 @@
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "@ui-sdk/solid/toast";
-import { animate } from "motion";
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
-
-import { albumHref, exifField, labelsOf } from "../admin/shared";
-import { getJson } from "../api";
+import { For, Show, createEffect, createSignal } from "solid-js";
+import { albumHref, exifField, formatExifDateTime, labelsOf } from "../admin/shared";
 import { BlurhashImage } from "../components/BlurhashImage";
-import { mergeProcessing, photoDetailSource, photoPreviewSource, useProcessingPolling } from "../media-client";
+import { mergeProcessing, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import { closePreview, navigate } from "../router";
-import type { PublicImageDetail } from "../types";
+import { readBlobWithProgress } from "../transfer-progress";
+import type { PublicImage, PublicImageDetail } from "../types";
+import { PreviewAnalysis } from "./PreviewAnalysis";
+import { PreviewOriginal } from "./PreviewOriginal";
+import { PreviewProgress } from "./PreviewProgress";
+import { PreviewZoom } from "./PreviewZoom";
+import "./preview.css";
 
-const accentCls = "text-gallery-primary";
-const lineCls = "border-gallery-border";
-const mutedCls = "text-gallery-muted";
+const previewHref = (id: string) => `/preview/${encodeURIComponent(id)}`;
+const photoTitle = (photo: PublicImage) => photo.title || photo.image_name || "未命名照片";
+const icons = {
+  close: "M6 6l12 12M18 6 6 18", previous: "m15 18-6-6 6-6", next: "m9 18 6-6-6-6",
+  link: "M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-5.7-5.7L12 6m2 5a4 4 0 0 0-6-.5l-4 4a4 4 0 1 0 5.7 5.7L12 18",
+  copy: "M9 3h10a2 2 0 0 1 2 2v10M5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z",
+  download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+  expand: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5",
+} as const;
 
-/* 头部固定三栏：加载期间左/右栏不因中栏内容增减而跳位 */
-const headerGridCls =
-  "grid min-h-12 grid-cols-[1fr_auto_1fr] items-center gap-3 px-[4vw] max-[760px]:px-[5vw]";
-/* 与正文 main 同构的栅格，加载骨架按最终布局占位，内容就绪后元素不再跳动 */
-const mainGridCls =
-  "grid min-h-[calc(100dvh-48px)] grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] max-[1100px]:grid-cols-[minmax(0,1fr)_320px] max-[760px]:block";
-const stageCls =
-  "relative grid min-h-[90vh] place-items-center px-[6vw] py-[34px] max-[760px]:min-h-[56dvh] max-[760px]:px-[5vw] max-[760px]:py-[18px]";
-const asideCls = `grid content-start gap-[22px] border-l px-[34px] pt-[58px] pb-12 ${lineCls} max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:px-[5vw] max-[760px]:pt-[30px] max-[760px]:pb-[52px]`;
+function Icon(props: { name: keyof typeof icons }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={icons[props.name]} /></svg>;
+}
 
-/* 图片高度与 48px 头部 + 34px 上下留白相加恰好占满一屏，页面不再溢出滚动 */
-const mediaCls = "block h-[calc(100dvh-116px)] w-full bg-gallery-accent max-[760px]:h-[56dvh]";
-
-export function PublicPreview(props: { id: string; overlay: boolean }) {
-  const [detail, setDetail] = createSignal<PublicImageDetail | null>(null);
-  const [loading, setLoading] = createSignal(true);
-  const [loadFailed, setLoadFailed] = createSignal(false);
-  const [downloading, setDownloading] = createSignal(false);
-  const [failedSource, setFailedSource] = createSignal<string | null>(null);
-  const [failedFallback, setFailedFallback] = createSignal<string | null>(null);
-  const [playLivePhoto, setPlayLivePhoto] = createSignal(false);
-
-  useProcessingPolling(() => {
-    const photo = detail()?.data;
-    return photo ? [photo] : [];
-  }, true, (patches) => {
-    if (patches.size) setDetail((current) => current ? { ...current, data: mergeProcessing(current.data, patches) } : current);
-  });
-
-  // 快速切换上一张/下一张时丢弃过期响应，避免旧数据覆盖新照片
-  let requestSeq = 0;
-
-  async function load() {
-    const requestToken = ++requestSeq;
-    setLoading(true);
-    setLoadFailed(false);
-    try {
-      const response = await getJson<PublicImageDetail>(
-        `/api/public/images/${encodeURIComponent(props.id)}`,
-      );
-      // 快速切换上一张/下一张时丢弃过期响应，避免旧数据覆盖新照片
-      if (requestToken !== requestSeq) return;
-      setDetail(response);
-    } catch (cause) {
-      if (requestToken !== requestSeq) return;
-      setDetail(null);
-      setLoadFailed(true);
-      toast.error("无法加载照片", { description: cause instanceof Error ? cause.message : undefined });
-    } finally {
-      if (requestToken === requestSeq) setLoading(false);
-    }
+async function copy(value: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    toast.success(`${label}已复制`);
+  } catch {
+    toast.error(`无法复制${label}`);
   }
+}
 
-  createEffect(
-    () => props.id,
-    () => {
-      setFailedSource(null);
-      setFailedFallback(null);
-      setPlayLivePhoto(false);
-      void load();
-    },
-  );
-
-  createEffect(
-    () => true,
-    () => {
-      if (props.overlay) {
-        animate(".preview-overlay", { opacity: [0, 1] }, { duration: 0.25 });
-      }
-    },
-  );
-
-  createEffect(
-    () => detail(),
-    () => {
-      const handleKeyDown = (event: KeyboardEvent) => {
-        const current = detail();
-        if (!current) return;
-        if (event.key === "Escape") {
-          if (props.overlay) {
-            closePreview();
-          } else {
-            navigate(albumHref(current.data.album_value ?? "/"));
-          }
-        } else if (event.key === "ArrowLeft" && current.neighbors.previous) {
-          navigate(`/preview/${encodeURIComponent(current.neighbors.previous.id)}`);
-        } else if (event.key === "ArrowRight" && current.neighbors.next) {
-          navigate(`/preview/${encodeURIComponent(current.neighbors.next.id)}`);
-        }
-      };
-      window.addEventListener("keydown", handleKeyDown);
-      onCleanup(() => window.removeEventListener("keydown", handleKeyDown));
-    },
-  );
-
-  // 对齐 v3 direct-download 业务：按存储开关决定走预签名直链还是服务端代理。
-  const handleDownload = async () => {
-    const current = detail();
-    if (!current?.data.url || downloading()) return;
-    setDownloading(true);
-    try {
+async function downloadPhoto(photo: PublicImage, onProgress: (progress: number | null) => void) {
+  try {
+    const endpoint = `/api/public/download/${encodeURIComponent(photo.id)}`;
+    let query = "";
+    let blob: Blob | undefined;
+    let filename = photo.image_name || "download";
+    if (!photo.media_managed) {
       const configResponse = await fetch("/api/public/download/config");
-      const config = (
-        configResponse.ok ? await configResponse.json().catch(() => null) : null
-      ) as DownloadConfig | null;
-      const storageType =
-        storageProviderFromUrl(current.data.url) ||
-        (typeof config?.data?.driver === "string" && config.data.driver
-          ? config.data.driver
-          : "r2");
-      const directDownload =
-        storageType === "s3"
-          ? Boolean(config?.data?.s3DirectDownload)
-          : Boolean(config?.data?.r2DirectDownload);
-
-      let blob: Blob | null = null;
-      let filename = "download.jpg";
-
-      if (directDownload) {
-        // 直链模式：服务端发预签名 URL，浏览器直接拉对象存储；失败回落代理下载。
+      const { data } = configResponse.ok ? await configResponse.json() as {
+        data?: { s3DirectDownload?: boolean; r2DirectDownload?: boolean; driver?: string };
+      } : {};
+      const storage = new URL(photo.url ?? photo.video_url!, location.origin).searchParams.get("storage") || data?.driver || "r2";
+      query = `?storage=${encodeURIComponent(storage)}`;
+      if (storage === "s3" ? data?.s3DirectDownload : data?.r2DirectDownload) {
         try {
-          const presignedResponse = await fetch(
-            `/api/public/download/${encodeURIComponent(current.data.id)}/presigned?storage=${storageType}`,
-          );
-          if (!presignedResponse.ok) throw new Error("presigned request failed");
-          const presigned = (await presignedResponse.json()) as {
-            data?: { url?: string; filename?: string };
-          };
-          const data = presigned?.data;
-          if (!data?.url) throw new Error("presigned response missing url");
-          const objectResponse = await fetch(data.url);
-          if (!objectResponse.ok) throw new Error("object fetch failed");
-          blob = await objectResponse.blob();
-          if (data.filename) filename = data.filename;
+          const flags = await fetch(`${endpoint}/presigned${query}`);
+          if (!flags.ok) throw new Error();
+          const { data: signed } = await flags.json() as { data: { url: string; filename?: string } };
+          blob = await readBlobWithProgress(await fetch(signed.url), onProgress);
+          filename = signed.filename || filename;
         } catch {
-          blob = null;
+          onProgress(null);
         }
       }
-
-      if (!blob) {
-        const proxyResponse = await fetch(
-          `/api/public/download/${encodeURIComponent(current.data.id)}?storage=${storageType}`,
-        );
-        if (!proxyResponse.ok) throw new Error("download request failed");
-        const disposition = proxyResponse.headers.get("content-disposition");
-        const encoded = disposition?.match(/filename\*=UTF-8''([^;]+)/);
-        const plain = disposition?.match(/filename="([^"]+)"/);
-        if (encoded) {
-          try {
-            filename = decodeURIComponent(encoded[1]);
-          } catch {
-            filename = encoded[1];
-          }
-        } else if (plain) {
-          filename = plain[1];
-        }
-        blob = await proxyResponse.blob();
+    }
+    if (!blob) {
+      const response = await fetch(`${endpoint}${query}`);
+      const disposition = response.headers.get("content-disposition");
+      const encoded = disposition?.match(/filename\*=UTF-8''([^;]+)/)?.[1];
+      filename = disposition?.match(/filename="([^"]+)"/)?.[1] || filename;
+      if (encoded) {
+        try { filename = decodeURIComponent(encoded); } catch {}
       }
+      blob = await readBlobWithProgress(response, onProgress);
+    }
+    const href = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  } catch {
+    toast.error("下载失败，请重试");
+  }
+}
 
-      const objectUrl = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(objectUrl);
-    } catch {
-      toast.error("下载失败，请重试");
-      window.open(current?.data.url ?? "", "_blank");
+export function PublicPreview(props: { id: string; album?: string }) {
+  const [detail, setDetail] = createSignal<PublicImageDetail>();
+  const [error, setError] = createSignal(false);
+  const [attempt, setAttempt] = createSignal(0);
+  const [zoom, setZoom] = createSignal(false);
+  const [playing, setPlaying] = createSignal(false);
+  const [strip, setStrip] = createSignal<HTMLDivElement>();
+  const [closeButton, setCloseButton] = createSignal<HTMLButtonElement>();
+  const [mobileClose, setMobileClose] = createSignal<HTMLButtonElement>();
+  const [mediaError, setMediaError] = createSignal(false);
+  const [displayed, setDisplayed] = createSignal<{ id: string; source: string; original?: string }>();
+  const [downloadProgress, setDownloadProgress] = createSignal<number | null>();
+  let start: { x: number; y: number } | undefined;
+
+  const startDownload = async (item: PublicImage) => {
+    if (downloadProgress() !== undefined) return;
+    setDownloadProgress(null);
+    try {
+      await downloadPhoto(item, setDownloadProgress);
     } finally {
-      setDownloading(false);
+      setDownloadProgress(undefined);
     }
   };
 
-  const backHref = () => albumHref(detail()?.data.album_value ?? "/");
+  const photo = () => detail()?.data;
+  const current = () => photo()?.id === props.id ? photo() : undefined;
+  const activeThumb = () => detail()?.window.items.find((item) => item.id === props.id);
+  const previous = () => detail()?.neighbors.previous?.id;
+  const next = () => detail()?.neighbors.next?.id;
+  const move = (id: string | undefined) => { if (id && current()) navigate(previewHref(id)); };
+  const close = () => closePreview(albumHref(photo()?.album_value ?? "/"));
+  const video = () => current()?.video_url || (current()?.type === 2 && !current()?.media_managed ? current()?.url : null);
+  const still = () => {
+    const item = current();
+    if (!item) return null;
+    const source = item.preview_url || (item.type !== 2 || item.url !== video() ? item.url : null);
+    return source && source !== video() ? source : null;
+  };
+  const original = () => current()?.url === video() ? null : current()?.url;
+  const reusableOriginal = () => {
+    const loaded = displayed();
+    return loaded?.id === props.id && loaded.original === original() ? loaded.source : original();
+  };
+  const analysisSource = () => {
+    const loaded = displayed();
+    return loaded && loaded.id === props.id && current() ? loaded.source : null;
+  };
+
+  useProcessingPolling(() => current() ? [current()!] : [], true, (patches) => {
+    setDetail((value) => value ? { ...value, data: mergeProcessing(value.data, patches) } : value);
+  });
+
+  createEffect(() => [props.id, props.album, attempt()] as const, ([id, album]) => {
+    const controller = new AbortController();
+    setError(false);
+    setZoom(false);
+    setPlaying(false);
+    setMediaError(false);
+    setDisplayed(undefined);
+    const query = album === undefined ? "" : `?album=${encodeURIComponent(album)}`;
+    void fetch(`/api/public/images/${encodeURIComponent(id)}${query}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const data = await response.json() as PublicImageDetail;
+        if (!controller.signal.aborted) setDetail(data);
+      }).catch(() => {
+        if (!controller.signal.aborted) setError(true);
+      });
+    return () => controller.abort();
+  });
+
+  createEffect(() => [strip(), detail(), props.id] as const, ([element]) => {
+    if (!element) return;
+    const frame = requestAnimationFrame(() => {
+      const selected = element.querySelector<HTMLElement>("[aria-current='true']");
+      if (selected) element.scrollLeft = selected.offsetLeft - (element.clientWidth - selected.offsetWidth) / 2;
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  createEffect(() => closeButton() && mobileClose() ? [closeButton()!, mobileClose()!] : undefined, (buttons) => {
+    const button = buttons?.find((element) => element.getClientRects().length);
+    if (!button) return;
+    const opener = document.activeElement;
+    button.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => {
+      if (zoom() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+      else if (event.target instanceof Element && !event.target.closest("video, input, textarea, [contenteditable]")) {
+        if (event.key === "ArrowLeft" && previous() && current()) { event.preventDefault(); move(previous()); }
+        if (event.key === "ArrowRight" && next() && current()) { event.preventDefault(); move(next()); }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  });
 
   return (
-    <div
-      class={`preview-shell ${
-        props.overlay
-          ? "preview-overlay fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-gallery-bg text-gallery-ink"
-          : "min-h-dvh bg-gallery-bg text-gallery-ink"
-      }`}
-    >
-      <header class={`${headerGridCls} border-b ${lineCls} ${mutedCls}`}>
-        <div class="justify-self-start">
-          <Show
-            when={props.overlay}
-            fallback={
-              <a
-                class={`inline-flex h-(--glass-control-height) cursor-pointer items-center gap-2 border-0 bg-none p-0 text-sm no-underline transition-colors hover:text-gallery-primary max-[760px]:w-(--glass-control-height) ${accentCls}`}
-                href={backHref()}
-                aria-label="返回图库"
-              >
-                <span class="text-[1.45rem] leading-none">× </span>
-                <span class="max-[760px]:hidden">返回图库</span>
-              </a>
-            }
-          >
-            <Button
-              class={`inline-flex h-(--glass-control-height) cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-sm shadow-none transition-colors hover:bg-transparent hover:text-gallery-primary max-[760px]:w-(--glass-control-height) ${accentCls}`}
-              type="button"
-              onClick={closePreview}
-              aria-label="返回图库"
-            >
-              <span class="text-[1.45rem] leading-none">× </span>
-              <span class="max-[760px]:hidden">返回图库</span>
-            </Button>
-          </Show>
-        </div>
-                <span class="max-w-[40vw] truncate text-[0.78rem] text-gallery-ink">
-                  {detail()?.data.album_name}
-                </span>
-        <div class="flex items-center justify-self-end gap-3">
-          <Show when={detail()?.data.media_managed && (detail()?.data.url || detail()?.data.video_url)}>
-            <a
-              class="inline-flex h-(--glass-control-height) cursor-pointer items-center text-sm text-inherit no-underline transition-colors hover:text-gallery-primary"
-              href={`/api/public/download/${encodeURIComponent(props.id)}`}
-              download={detail()?.data.image_name ?? ""}
-            >
-              {detail()?.data.url ? "下载原图" : "下载原视频"}
-            </a>
-          </Show>
-          <Show when={!detail()?.data.media_managed && detail()?.data.url}>
-            <Button
-              class="h-(--glass-control-height) cursor-pointer border-0 bg-transparent p-0 text-sm text-inherit shadow-none transition-colors hover:bg-transparent hover:text-gallery-primary disabled:cursor-default disabled:opacity-60"
-              type="button"
-              disabled={downloading()}
-              onClick={() => void handleDownload()}
-            >
-              {downloading() ? "下载中…" : "下载原图"}
-            </Button>
-          </Show>
-          <Show when={detail()?.data.album_license}>
-            {(license) => (
-              <span class="max-w-[40vw] truncate text-[0.72rem] text-gallery-muted">{license()}</span>
-            )}
-          </Show>
-        </div>
-      </header>
-      <Show when={loading()}>
-        <div class={mainGridCls} aria-hidden="true">
-          <section class={stageCls}>
-            <div class={`w-full animate-pulse rounded-lg bg-gallery-ink/5 ${mediaCls}`} />
-          </section>
-          <aside class={asideCls}>
-            <div class="mt-2 h-3 w-24 animate-pulse rounded-full bg-gallery-ink/10" />
-            <div class="h-9 w-3/4 animate-pulse rounded-lg bg-gallery-ink/10" />
-            <div class="mt-2 grid gap-2.5">
-              <div class="h-3 w-2/5 animate-pulse rounded-full bg-gallery-ink/10" />
-              <div class="h-3 w-3/5 animate-pulse rounded-full bg-gallery-ink/10" />
-              <div class="h-3 w-1/3 animate-pulse rounded-full bg-gallery-ink/10" />
-            </div>
-          </aside>
-        </div>
-      </Show>
-      <Show when={!loading() && loadFailed()}>
-        <div class="grid min-h-[calc(100dvh-48px)] content-center place-items-center gap-3 text-center">
-          <h1 class="m-0 text-[clamp(2rem,5vw,3.75rem)] font-semibold leading-none tracking-[-0.06em] text-gallery-ink [overflow-wrap:anywhere]">
-            照片不可用
-          </h1>
-          <a
-            class="action-primary inline-flex cursor-pointer items-center no-underline"
-            href="/"
-          >
-            返回图库
-          </a>
-        </div>
-      </Show>
-      <Show when={!loading() && detail()}>
-        {(payload) => {
-          const current = () => payload().data;
-          const primarySource = () => photoDetailSource(current());
-          const source = () => {
-            const primary = primarySource();
-            const fallback = photoPreviewSource(current());
-            if (primary !== failedSource()) return primary;
-            return fallback && fallback !== primary && fallback !== failedFallback() ? fallback : null;
-          };
-          const live = () => current().media_managed && current().url && current().video_url;
-          const poster = () => {
-            const preview = photoPreviewSource(current());
-            return preview === current().video_url ? undefined : preview ?? undefined;
-          };
-          return (
-            <main class={mainGridCls}>
-              <section class={stageCls}>
-                <Show
-                  when={current().type !== 2 || (live() && !playLivePhoto())}
-                  fallback={
-                    <video
-                      class="block h-[calc(100dvh-116px)] w-full object-contain max-[760px]:h-[56dvh]"
-                      src={current().video_url ?? current().url ?? ""}
-                      poster={poster()}
-                      controls
-                      autoplay
-                      muted
-                      loop
-                    />
-                  }
-                >
-                  <BlurhashImage
-                    class={mediaCls}
-                    src={source()}
-                    blurhash={current().blurhash}
-                    fit="contain"
-                    loading="eager"
-                    alt={current().title ?? current().image_name ?? ""}
-                    onError={() => {
-                      const failed = source();
-                      if (!failed) return;
-                      if (failed === primarySource()) setFailedSource(failed);
-                      else setFailedFallback(failed);
-                      if (source()) toast.warning("原图无法在浏览器中显示，当前显示缩略图");
-                      else toast.error("无法预览，请下载原图");
-                    }}
-                  />
+    <main class={`preview-shell photo-preview${props.album === undefined ? "" : " preview-overlay"}`} aria-label="照片预览">
+      <button class="preview-icon preview-mobile-close" type="button" ref={setMobileClose} aria-label="关闭预览" onClick={close}><Icon name="close" /></button>
+      <div class="preview-layout">
+        <section class="preview-viewer" aria-label="相册照片" aria-busy={!current() && !error() ? "true" : "false"}>
+          <div class="preview-stage"
+            onTouchStart={(event) => { const point = event.touches[0]; start = event.touches.length === 1 && !(event.target instanceof Element && event.target.closest("video,button")) ? { x: point.clientX, y: point.clientY } : undefined; }}
+            onTouchCancel={() => { start = undefined; }}
+            onTouchEnd={(event) => {
+              if (!start) return;
+              const point = event.changedTouches[0];
+              const x = point.clientX - start.x;
+              const y = point.clientY - start.y;
+              start = undefined;
+              if (Math.abs(x) > 40 && Math.abs(x) > Math.abs(y) * 1.5) move(x < 0 ? next() : previous());
+            }}>
+            <Show when={!error()} fallback={<div class="preview-message"><strong>无法加载照片</strong><button type="button" class="action-outline" onClick={() => setAttempt((value) => value + 1)}>重试</button></div>}>
+              <Show when={current()} fallback={
+                <Show when={activeThumb()} fallback={<span class="preview-status" role="status">正在加载照片…</span>}>
+                  {(thumb) => <BlurhashImage class="preview-media" blurhash={thumb().blurhash} fit="contain" />}
                 </Show>
-                <Show when={live()}>
-                  <Button class="action-secondary absolute right-4 top-4 cursor-pointer text-gallery-ink" type="button" onClick={() => { setPlayLivePhoto((playing) => !playing); }}>
-                    {playLivePhoto() ? "查看静态照片" : "播放 Live Photo"}
+              }>
+                {(item) => <Show when={!video() || (!playing() && still())} fallback={
+                  <video class="preview-media" src={video()!} poster={still() ?? undefined} controls autoplay={playing()} playsinline
+                    muted={Boolean(still())} loop={Boolean(still())} onError={() => setMediaError(true)} />
+                }>
+                  <Show when={original()} keyed fallback={
+                    <BlurhashImage class="preview-media" src={still()} blurhash={item().blurhash} alt={photoTitle(item())}
+                      fit="contain" loading="eager" onLoad={(src) => setDisplayed({ id: item().id, source: src })}
+                      onError={() => { setDisplayed(undefined); setMediaError(true); }} />
+                  }>
+                    {(source) => <PreviewOriginal source={source} fallback={still()} blurhash={item().blurhash} alt={photoTitle(item())}
+                      onLoad={(src, isOriginal) => setDisplayed({ id: item().id, source: src, original: isOriginal ? source : undefined })}
+                      onError={() => { setDisplayed(undefined); setMediaError(true); }} />}
+                  </Show>
+                </Show>}
+              </Show>
+              <Show when={current() && (mediaError() || (!still() && !video()))}>
+                <span class="preview-status" role="status">{mediaError() ? "无法预览此媒体，可尝试下载原文件" : photoProcessingLabel(current()?.processing_status) || "暂无可预览的媒体"}</span>
+              </Show>
+              <Show when={video() && still()}>
+                <button class="preview-live" type="button" aria-pressed={playing() ? "true" : "false"} onClick={() => { setMediaError(false); setDisplayed(undefined); setPlaying(!playing()); }}>{playing() ? "查看静态照片" : "播放 Live Photo"}</button>
+              </Show>
+            </Show>
+            <Show when={previous() && !error()}><button class="preview-icon preview-arrow preview-previous" type="button" aria-label="上一张" aria-disabled={!current() ? "true" : undefined} onClick={() => move(previous())}><Icon name="previous" /></button></Show>
+            <Show when={next() && !error()}><button class="preview-icon preview-arrow preview-next" type="button" aria-label="下一张" aria-disabled={!current() ? "true" : undefined} onClick={() => move(next())}><Icon name="next" /></button></Show>
+          </div>
+          <Show when={(detail()?.window.total ?? 0) > 1 && !error()}>
+            <nav class="preview-filmstrip" aria-label="相册缩略图">
+              <div class="preview-thumbs" ref={setStrip}>
+                <For each={detail()?.window.items}>{(item) => (
+                  <a class="preview-thumb" href={previewHref(item.id)} aria-current={item.id === props.id ? "true" : undefined} aria-label={`查看${item.title || "照片"}`}>
+                    <BlurhashImage class="size-full" src={item.preview_url} blurhash={item.blurhash} />
+                  </a>
+                )}</For>
+              </div>
+              <span class="preview-count">{current() ? `${detail()!.window.index + 1} / ${detail()!.window.total}` : "…"}</span>
+            </nav>
+          </Show>
+        </section>
+        <aside class="preview-inspector" aria-label="照片信息">
+          <div class="preview-inspector-heading">
+            <h1>{current() ? photoTitle(current()!) : error() ? "照片不可用" : "照片信息"}</h1>
+            <button class="preview-icon preview-desktop-close" type="button" ref={setCloseButton} aria-label="关闭预览" onClick={close}><Icon name="close" /></button>
+          </div>
+          <Show when={current()}>{(item) => (
+            <>
+              <div class="preview-actions" aria-label="照片操作">
+                <Show when={item().url || item().video_url}>{(source) => (
+                  <Button class="preview-icon" type="button" aria-label="复制文件链接" title="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><Icon name="copy" /></Button>
+                )}</Show>
+                <Button class="preview-icon" type="button" aria-label="复制分享链接" title="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><Icon name="link" /></Button>
+                <Show when={item().url || item().video_url}>
+                  <Button class="preview-icon" type="button" aria-label="下载原文件" title="下载原文件"
+                    disabled={downloadProgress() !== undefined} pendingAnnouncement="" onClick={() => startDownload(item())}>
+                    <Icon name="download" />
                   </Button>
                 </Show>
-                <Show when={payload().neighbors.previous}>
-                  {(previous) => (
-                    <a
-                      class={`absolute top-1/2 grid size-(--glass-control-height) -translate-y-1/2 place-items-center rounded-full border bg-gallery-bg/80 text-2xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:text-gallery-primary ${lineCls} left-[22px] max-[760px]:left-3`}
-                      href={`/preview/${encodeURIComponent(previous().id)}`}
-                      aria-label="上一张"
-                    >
-                      ‹
-                    </a>
-                  )}
+                <Show when={still() || original()}>
+                  <button class="preview-icon" type="button" aria-label="全屏缩放" title="全屏缩放" onClick={() => setZoom(true)}><Icon name="expand" /></button>
                 </Show>
-                <Show when={payload().neighbors.next}>
-                  {(next) => (
-                    <a
-                      class={`absolute top-1/2 grid size-(--glass-control-height) -translate-y-1/2 place-items-center rounded-full border bg-gallery-bg/80 text-2xl leading-none no-underline backdrop-blur-[10px] transition-colors hover:text-gallery-primary ${lineCls} right-[22px] max-[760px]:right-3`}
-                      href={`/preview/${encodeURIComponent(next().id)}`}
-                      aria-label="下一张"
-                    >
-                      ›
-                    </a>
-                  )}
+                <Show when={downloadProgress() !== undefined}>
+                  <PreviewProgress class="preview-download-progress" value={downloadProgress() ?? null} label="正在下载原文件…" />
                 </Show>
-              </section>
-              <aside class={`${asideCls} max-h-[90vh] overflow-y-auto`}>
-                <div class="mb-2 text-[0.72rem] tracking-[0.08em] uppercase">PHOTO / DETAIL</div>
-                <h1 class="m-0 text-[clamp(1.7rem,3vw,2.8rem)] font-semibold leading-none tracking-[-0.06em] text-gallery-ink [overflow-wrap:anywhere]">
-                  {current().title || current().image_name || "未命名照片"}
-                </h1>
-                <Show when={current().detail}>
-                  <p class={`m-0 text-[0.9rem] leading-[1.7] ${mutedCls}`}>{current().detail}</p>
-                </Show>
-                <div class={`grid gap-px border-y ${lineCls}`}>
-                  <PreviewFact label="尺寸" value={`${current().width} × ${current().height}`} />
-                  <PreviewFact label="相册" value={current().album_name ?? "首页"} />
-                  <PreviewFact label="相机" value={exifField(current(), "make", "model")} />
-                  <PreviewFact label="镜头" value={exifField(current(), "lens_model")} />
-                  <PreviewFact label="光圈" value={exifField(current(), "f_number")} />
-                  <PreviewFact label="快门" value={exifField(current(), "exposure_time")} />
-                  <PreviewFact label="ISO" value={exifField(current(), "iso_speed_rating")} />
-                  <PreviewFact label="焦段" value={exifField(current(), "focal_length")} />
-                </div>
-                <Show when={labelsOf(current()).length > 0}>
-                  <div class="grid gap-2">
-                    <span class="text-[0.74rem] text-gallery-muted">标签</span>
-                    <div class="flex flex-wrap gap-1.5">
-                      <For each={labelsOf(current())}>
-                        {(label) => (
-                          <span
-                            class={`rounded-full border px-2 py-1 text-[0.7rem] ${lineCls} ${accentCls}`}
-                          >
-                            {label}
-                          </span>
-                        )}
-                      </For>
-                    </div>
-                  </div>
-                </Show>
-                <Button
-                  class={`h-(--glass-control-height) w-fit cursor-pointer border-0 bg-transparent p-0 text-sm shadow-none transition-colors hover:bg-transparent hover:text-gallery-primary ${mutedCls}`}
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(window.location.href);
-                      toast.success("链接已复制");
-                    } catch {
-                      toast.error("复制链接失败，请从地址栏复制");
-                    }
-                  }}
-                >
-                  复制分享链接
-                </Button>
-              </aside>
-            </main>
-          );
-        }}
+              </div>
+              <PreviewFacts photo={item()} source={analysisSource()} />
+              <Show when={zoom() && (original() || still())}>
+                {(source) => <PreviewZoom title={photoTitle(item())} source={reusableOriginal() || source()} fallback={still()} onClose={() => setZoom(false)} />}
+              </Show>
+            </>
+          )}</Show>
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function PreviewFacts(props: { photo: PublicImage; source: string | null }) {
+  const exif = (key: string) => exifField(props.photo, key);
+  const groups = () => {
+    const { width, height, album_name, album_license } = props.photo;
+    const date = exif("dateTime");
+    return {
+      basic: [["尺寸", width && height ? `${width} × ${height}` : null], ["像素", width && height ? `${(width * height / 1_000_000).toFixed(1)} MP` : null], ["拍摄时间", date && formatExifDateTime(date)], ["色彩空间", exif("color_space")], ["相册", album_name], ["许可协议", album_license]],
+      capture: [["焦段", exif("focal_length")], ["光圈", exif("f_number")], ["快门", exif("exposure_time")], ["ISO", exif("iso_speed_rating")]],
+      gear: [["相机", [exif("make"), exif("model")].filter(Boolean).join(" ")], ["镜头", exif("lens_model")]],
+      mode: [["曝光程序", exif("exposure_program")], ["曝光模式", exif("exposure_mode")], ["白平衡", exif("white_balance")]],
+      technical: [["位深", exif("bits")], ["CFA 阵列", exif("cfa_pattern")]],
+    };
+  };
+  return (
+    <div class="preview-facts">
+      <FactGroup title="基本信息" rows={groups().basic} />
+      <FactGroup title="拍摄参数" rows={groups().capture} compact />
+      <Show when={props.source}>{(source) => <PreviewAnalysis source={source()} />}</Show>
+      <FactGroup title="设备信息" rows={groups().gear} />
+      <FactGroup title="拍摄模式" rows={groups().mode} />
+      <FactGroup title="技术参数" rows={groups().technical} />
+      <Show when={labelsOf(props.photo).length > 0}>
+        <section><h2 class="preview-section-title">标签</h2><ul class="preview-tags"><For each={labelsOf(props.photo)}>{(label) => <li>{label}</li>}</For></ul></section>
+      </Show>
+      <Show when={props.photo.detail}><p class="preview-description">{props.photo.detail}</p></Show>
+      <Show when={props.photo.exif && Object.keys(props.photo.exif).length > 0}>
+        <Button class="preview-copy-exif" type="button" onClick={() => copy(JSON.stringify(props.photo.exif, null, 2), "EXIF")}><Icon name="copy" />复制 EXIF</Button>
       </Show>
     </div>
   );
 }
 
-function PreviewFact(props: { label: string; value: string | null }) {
-  return (
-    <Show when={props.value}>
-      <div
-        class={`flex justify-between gap-4 border-b border-gallery-border py-2.5 last:border-b-0`}
-      >
-        <span class="text-[0.74rem] text-gallery-muted">{props.label}</span>
-        <strong class="text-right text-[0.8rem] font-medium text-gallery-ink">{props.value}</strong>
-      </div>
-    </Show>
-  );
+function FactGroup(props: { title: string; rows: Array<Array<string | null | undefined>>; compact?: boolean }) {
+  const rows = () => props.rows.filter(([, value]) => value);
+  return <Show when={rows().length}>
+    <section>
+      <h2 class="preview-section-title">{props.title}</h2>
+      <dl class={props.compact ? "preview-params" : "preview-fact-rows"}>
+        <For each={rows()}>{([label, value]) => <div><dt>{label}</dt><dd>{value}</dd></div>}</For>
+      </dl>
+    </section>
+  </Show>;
 }
-
-/** 代理模式上传的 url 带 ?storage=r2|s3 查询参数，可据此判断图片归属的存储。 */
-function storageProviderFromUrl(url: string | null | undefined): string | undefined {
-  if (!url) return undefined;
-  try {
-    return new URL(url, window.location.origin).searchParams.get("storage") ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-type DownloadConfig = {
-  data?: {
-    s3DirectDownload?: boolean;
-    r2DirectDownload?: boolean;
-    driver?: string;
-  };
-};

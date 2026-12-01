@@ -279,7 +279,7 @@ function App() {
         <PublicMap />
       </Show>
       <Show when={previewRoute()}>
-        {(preview) => <PublicPreview id={preview().id} overlay={galleryRoute() !== null} />}
+        {(preview) => <PublicPreview id={preview().id} album={galleryRoute()?.album} />}
       </Show>
       <Show when={adminRoute()}>
         <AdminApp />

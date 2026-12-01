@@ -62,6 +62,7 @@ export function BlurhashImage(props: {
   class?: string;
   /** 原图 img 的附加 class，如 hover 缩放。 */
   imgClass?: string;
+  onLoad?: (src: string) => void;
   onError?: (event: Event) => void;
 }) {
   const [loaded, setLoaded] = createSignal(false);
@@ -87,7 +88,7 @@ export function BlurhashImage(props: {
         {(dataUrl) => (
           <img
             class="absolute inset-0 size-full"
-            style={{ "object-fit": fit() }}
+            style={{ "object-fit": fit(), visibility: fit() === "contain" && loaded() ? "hidden" : undefined }}
             src={dataUrl()}
             alt=""
             aria-hidden="true"
@@ -105,7 +106,10 @@ export function BlurhashImage(props: {
             src={src() ?? ""}
             alt={props.alt ?? ""}
             loading={props.loading ?? "lazy"}
-            onLoad={() => setLoaded(true)}
+            onLoad={(event) => {
+              setLoaded(true);
+              props.onLoad?.(event.currentTarget.currentSrc);
+            }}
             onError={(event) => {
               setLoaded(false);
               const failed = src();

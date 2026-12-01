@@ -154,7 +154,36 @@ describe("PicImpact web API", () => {
         previous: null,
         next: expect.objectContaining({ id: "photo-2" }),
       },
+      window: {
+        items: [expect.objectContaining({ id: "photo-1", preview_url: null }), expect.objectContaining({ id: "photo-2", preview_url: null })],
+        index: 0,
+        total: 2,
+      },
     });
+  });
+
+  it("bounds the preview window and respects the originating public feed", async () => {
+    const store = new MemoryPicImpactStore();
+    await store.upsertAlbum({ album_value: "/travel", name: "Travel", show: 0 });
+    for (let index = 0; index < 25; index++) {
+      await store.upsertImage({ id: `frame-${index}`, url: `https://cdn.example.test/${index}.jpg`,
+        preview_url: `https://cdn.example.test/preview-${index}.jpg`, width: 1200, height: 800,
+        show: index === 11 ? 1 : 0, show_on_mainpage: 0,
+        createdAt: new Date(Date.UTC(2026, 0, 25 - index)).toISOString() });
+    }
+    await store.setImageAlbum("frame-12", "/travel");
+    const app = createApp({ store });
+    const detail = await app.request("/api/public/images/frame-12?album=%2F");
+    expect(detail.status).toBe(200);
+    const body = await detail.json() as import("../src/types").PublicImageDetail;
+    expect(body.window).toMatchObject({ index: 11, total: 24 });
+    expect(body.window.items).toHaveLength(9);
+    expect(body.window.items[4]).toMatchObject({ id: "frame-12", preview_url: "https://cdn.example.test/preview-12.jpg" });
+    expect(body.window.items.map((item) => item.id)).not.toContain("frame-11");
+    expect(body.neighbors.previous).toEqual({ id: "frame-10" });
+    const album = await app.request("/api/public/images/frame-12");
+    expect(await album.json()).toMatchObject({ window: { items: [expect.objectContaining({ id: "frame-12" })], index: 0, total: 1 } });
+    expect((await app.request("/api/public/images/frame-11?album=%2F")).status).toBe(404);
   });
 
   it("filters the admin image list, binds albums and batch deletes", async () => {
@@ -709,7 +738,9 @@ describe("PicImpact web API", () => {
       expect(await other.get(object.key)).toBeNull();
       expect(new URL(object.url).searchParams.get("storage")).toBe(provider);
       expect(new URL(data.preview_url).searchParams.get("storage")).toBe(provider);
-      expect(await (await app.request(object.url)).text()).toBe(provider);
+      const original = await app.request(object.url);
+      expect(original.headers.get("content-length")).toBe(String(provider.length));
+      expect(await original.text()).toBe(provider);
       expect((await app.request(data.preview_url)).headers.get("content-type")).toBe("image/avif");
     }
 

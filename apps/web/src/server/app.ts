@@ -350,9 +350,30 @@ export function createApp(options: {
     const id = c.req.param("id");
     const image = await options.store.getPublicImage(id);
     if (!image) return c.json(jsonError("Image not found", 404), 404);
-    const neighbors = await options.store.getPublicImageNeighbors(id, image.album_value ?? "/");
-    const [data] = await decorate([image], true);
-    return c.json({ data, neighbors: { previous: neighbors.previous ? { id: neighbors.previous.id } : null, next: neighbors.next ? { id: neighbors.next.id } : null } });
+    const requestedAlbum = c.req.query("album");
+    const album = image.album_value ?? "/";
+    let sequence = await options.store.getPublicImageNeighbors(id, requestedAlbum ?? album);
+    if (sequence.index < 0 && requestedAlbum !== undefined && requestedAlbum !== album) {
+      sequence = await options.store.getPublicImageNeighbors(id, album);
+    }
+    const [data, ...items] = await decorate([image, ...sequence.items.filter((item) => item.id !== id)], true);
+    const byId = new Map([data, ...items].map((item) => [item.id, item]));
+    return c.json({
+      data,
+      neighbors: {
+        previous: sequence.previous ? { id: sequence.previous.id } : null,
+        next: sequence.next ? { id: sequence.next.id } : null,
+      },
+      window: {
+        index: Math.max(0, sequence.index),
+        total: sequence.total || 1,
+        items: (sequence.items.length ? sequence.items : [image]).map(({ id }) => {
+          const item = byId.get(id)!;
+          return { id, title: item.title || item.image_name, blurhash: item.blurhash,
+            preview_url: item.preview_url === item.url || item.preview_url === item.video_url ? null : item.preview_url };
+        }),
+      },
+    });
   });
 
   /**
@@ -423,10 +444,12 @@ export function createApp(options: {
         const storage = await processing.locate(source.source.provider, source.source.location);
         const object = await storage.stream?.(source.source.key, { signal: c.req.raw.signal });
         if (!object) return c.json(jsonError("Object not found", 404), 404);
+        const contentLength = object.headers.get("Content-Length");
         return new Response(object.body, {
           status: object.status,
           headers: {
             "Content-Type": source.source.mime,
+            ...(contentLength === null ? {} : { "Content-Length": contentLength }),
             "Content-Disposition": buildContentDisposition(deriveDownloadFilename(image.image_name, image.image_name)),
             "Cache-Control": "private, no-store",
           },
@@ -448,6 +471,7 @@ export function createApp(options: {
     return new Response(object.body as unknown as BodyInit, {
       headers: {
         "Content-Type": object.contentType,
+        "Content-Length": String(object.body.byteLength),
         "Content-Disposition": buildContentDisposition(
           deriveDownloadFilename(image.image_name, image.url),
         ),
@@ -657,6 +681,7 @@ export function createApp(options: {
       headers: {
         "Cache-Control": "public, max-age=31536000, immutable",
         "Content-Type": object.contentType,
+        "Content-Length": String(object.body.byteLength),
       },
     });
   });

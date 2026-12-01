@@ -74,10 +74,10 @@ function applyRoute(next: Route, scroll: boolean) {
 export function navigate(pathname: string) {
   const next = routeFromPath(pathname);
   if (window.location.pathname !== pathname) {
-    if (next.kind === "preview") {
-      // 记录浮层深度，× / Esc 据此一次退回打开浮层前的图库入口
-      const depth = Number(history.state?.picimpactPreviewDepth ?? 0) + 1;
-      history.pushState({ picimpactPreviewDepth: depth }, "", pathname);
+    if (next.kind === "preview" && route().kind === "preview") {
+      history.replaceState(history.state, "", pathname);
+    } else if (next.kind === "preview") {
+      history.pushState({ picimpactPreviewDepth: 1 }, "", pathname);
     } else {
       history.pushState(null, "", pathname);
     }
@@ -86,12 +86,12 @@ export function navigate(pathname: string) {
 }
 
 /** 关闭预览浮层：一次退回图库入口（浏览器自动恢复图库滚动位置）。 */
-export function closePreview() {
+export function closePreview(fallback = "/") {
   const depth = Number(history.state?.picimpactPreviewDepth ?? 0);
   if (depth > 0) {
     history.go(-depth);
   } else {
-    navigate("/");
+    navigate(fallback);
   }
 }
 

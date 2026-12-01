@@ -78,8 +78,13 @@ export type PublicImagePage = {
 export type PublicImageDetail = {
   data: PublicImage;
   neighbors: {
-    previous: PublicImage | null;
-    next: PublicImage | null;
+    previous: { id: string } | null;
+    next: { id: string } | null;
+  };
+  window: {
+    index: number;
+    total: number;
+    items: Array<{ id: string; title: string | null; preview_url: string | null; blurhash?: string | null }>;
   };
 };
 

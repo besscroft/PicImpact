@@ -6,19 +6,25 @@ import { createApp } from "../src/server/app";
 import { MemoryPicImpactStore } from "./helpers";
 
 it("serves managed thumbnails as AVIF and keeps the original available", async () => {
-  const target = { ...storage(), stream: async () => new Response("thumbnail") };
+  const target = { ...storage(), stream: async (key: string) => key === "original.jpg"
+    ? new Response("original", { headers: { "Content-Length": "8" } })
+    : new Response("thumbnail") };
+  const source = { key: "original.jpg", mime: "image/jpeg", filename: "original.jpg", provider: "r2", location: "r2-location" };
   const repo = {
     presentation: async () => [{
       image: { id: "photo", show: 0 }, job: { status: "completed" },
-      source: { key: "original.jpg", mime: "image/jpeg", filename: "original.jpg", provider: "r2", location: "r2-location" },
+      source,
       thumbnail: { key: "thumbnail.avif", location: "r2-location", version: "version" },
     }],
+    seen: async () => ({ source }),
   } as never;
   const service = new ProcessingService(repo, async () => ({
     storage: target, maxUploadBytes: 100, storageFolder: "photos",
     managed: { storage: target, location: "r2-location", storageFolder: "photos" },
   }));
-  const app = createApp({ store: new MemoryPicImpactStore(), processing: service });
+  const store = new MemoryPicImpactStore();
+  await store.upsertImage({ id: "photo", image_name: "original.jpg", show: 0 });
+  const app = createApp({ store, processing: service });
   const url = "/api/media/photo/thumbnail/version";
   const response = await app.request(url);
 
@@ -31,6 +37,11 @@ it("serves managed thumbnails as AVIF and keeps the original available", async (
   const original = await app.request("/api/media/photo/original");
   expect(original.status).toBe(200);
   expect(original.headers.get("content-type")).toBe("image/jpeg");
+  const download = await app.request("/api/public/download/photo");
+  expect(download.status).toBe(200);
+  expect(download.headers.get("content-length")).toBe("8");
+  expect(download.headers.get("content-disposition")).toContain('filename="original.jpg"');
+  expect(await download.text()).toBe("original");
 });
 
 function storage() {

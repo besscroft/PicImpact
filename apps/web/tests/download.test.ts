@@ -127,6 +127,7 @@ describe("direct download endpoints", () => {
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/jpeg");
+    expect(response.headers.get("content-length")).toBe("3");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     const disposition = response.headers.get("content-disposition") ?? "";
     expect(disposition.startsWith("attachment;")).toBe(true);

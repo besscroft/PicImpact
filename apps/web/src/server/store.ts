@@ -80,6 +80,9 @@ export type PublicImagePage = {
 export type PublicImageNeighbors = {
   previous: PublicImageRecord | null;
   next: PublicImageRecord | null;
+  items: PublicImageRecord[];
+  index: number;
+  total: number;
 };
 
 export type DashboardData = {
@@ -417,10 +420,13 @@ export function createPublicImageNeighbors(
     resolveAlbumValue(albumValue, albums),
   ).images;
   const index = feed.findIndex((image) => image.id === id);
-  if (index < 0) return { previous: null, next: null };
+  if (index < 0) return { previous: null, next: null, items: [], index: -1, total: 0 };
   return {
     previous: feed[index - 1] ?? null,
     next: feed[index + 1] ?? null,
+    items: feed.slice(Math.max(0, index - 4), index + 5),
+    index,
+    total: feed.length,
   };
 }
 
