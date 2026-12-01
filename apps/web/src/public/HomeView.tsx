@@ -91,37 +91,43 @@ export function PublicHome(props: { album: string }) {
 export function PublicNav(props: { overGallery?: boolean }) {
   return (
     <header
-      class={`fixed inset-x-0 top-0 z-50 mx-auto flex h-12 w-full items-center justify-between rounded-b-xl px-3 min-[1024px]:px-4 md:max-w-[80%] ${
+      class={`fixed inset-x-0 top-0 z-50 h-12 w-full ${
         props.overGallery
           ? "gallery-nav-overlay"
-          : "border border-t-0 border-gallery-border bg-popover backdrop-blur-[20px]"
+          : "mx-auto rounded-b-xl border border-t-0 border-gallery-border bg-popover backdrop-blur-[20px] md:max-w-[80%]"
       }`}
     >
-      <a class="flex-none text-base font-semibold whitespace-nowrap no-underline transition-opacity hover:opacity-80 text-gallery-ink" href="/">
-        PicImpact
-      </a>
-      <div class="flex flex-none items-center gap-1">
-        <a
-          class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary"
-          href="/map"
-          aria-label="地图"
-        >
-          <GalleryIcon name="map" class="size-[18px]" />
+      <div
+        class={`mx-auto flex h-full w-full items-center justify-between px-3 min-[1024px]:px-4 ${
+          props.overGallery ? "md:max-w-[80%]" : ""
+        }`}
+      >
+        <a class="flex-none text-base font-semibold whitespace-nowrap no-underline transition-opacity hover:opacity-80 text-gallery-ink" href="/">
+          PicImpact
         </a>
-        <Button
-          class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted shadow-none transition-colors hover:bg-gallery-accent hover:text-gallery-primary"
-          type="button"
-          aria-label="搜索"
-        >
-          <GalleryIcon name="search" class="size-[18px]" />
-        </Button>
-        <a
-          class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary max-[760px]:hidden"
-          href="/admin"
-          aria-label="管理"
-        >
-          <GalleryIcon name="admin" class="size-[18px]" />
-        </a>
+        <div class="flex flex-none items-center gap-1">
+          <a
+            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary"
+            href="/map"
+            aria-label="地图"
+          >
+            <GalleryIcon name="map" class="size-[18px]" />
+          </a>
+          <Button
+            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted shadow-none transition-colors hover:bg-gallery-accent hover:text-gallery-primary"
+            type="button"
+            aria-label="搜索"
+          >
+            <GalleryIcon name="search" class="size-[18px]" />
+          </Button>
+          <a
+            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary max-[760px]:hidden"
+            href="/admin"
+            aria-label="管理"
+          >
+            <GalleryIcon name="admin" class="size-[18px]" />
+          </a>
+        </div>
       </div>
     </header>
   );
