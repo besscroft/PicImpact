@@ -908,6 +908,7 @@ describe("PicImpact web API", () => {
       /^AWS4-HMAC-SHA256 Credential=access\/\d{8}\/auto\/s3\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$/,
     );
     expect(new Headers(init.headers).get("x-amz-content-sha256")).toBeTruthy();
+    expect(init.redirect).toBe("manual");
   });
 
   it("uses an S3 endpoint hostname and honors virtual-hosted addressing", async () => {

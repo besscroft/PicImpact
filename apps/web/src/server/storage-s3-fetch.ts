@@ -191,7 +191,7 @@ export class S3FetchObjectStorage implements ObjectStorage {
       method,
       headers,
       signal,
-      redirect: "error",
+      redirect: "manual",
     };
     if (method === "PUT") {
       requestInit.body = payload as unknown as BodyInit;
