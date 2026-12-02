@@ -8,15 +8,15 @@ export function PreviewOriginal(props: {
   fallback?: string | null;
   blurhash?: string | null;
   alt: string;
-  onPreviewLoad: () => void;
-  onLoad: (source: string, isOriginal: boolean) => void;
+  onPreviewLoad: (image: HTMLImageElement) => void;
+  onLoad: (source: string, isOriginal: boolean, image: HTMLImageElement) => void;
   onError: () => void;
 }) {
   const [original, setOriginal] = createSignal<string>();
   const [progress, setProgress] = createSignal<number | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [useFallback, setUseFallback] = createSignal(false);
-  const [fallbackLoaded, setFallbackLoaded] = createSignal<string>();
+  const [fallbackLoaded, setFallbackLoaded] = createSignal<{ url: string; image: HTMLImageElement }>();
   const [fallbackFailed, setFallbackFailed] = createSignal(false);
   const [originalLoaded, setOriginalLoaded] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
@@ -27,7 +27,7 @@ export function PreviewOriginal(props: {
     if (!fallback() || fallbackFailed()) { fail(); return; }
     setUseFallback(true);
     const loaded = fallbackLoaded();
-    if (loaded) props.onLoad(loaded, false);
+    if (loaded) props.onLoad(loaded.url, false, loaded.image);
   }
 
   function fail() {
@@ -73,10 +73,10 @@ export function PreviewOriginal(props: {
             <div class="preview-image-placeholder" aria-hidden="true" />
           </Show>
           <BlurhashImage class="preview-media" src={fallback()} blurhash={props.blurhash}
-            alt={originalLoaded() ? "" : props.alt} fit="contain" loading="eager" onLoad={(url) => {
-              setFallbackLoaded(url);
-              if (useFallback()) props.onLoad(url, false);
-              else props.onPreviewLoad();
+            alt={originalLoaded() ? "" : props.alt} fit="contain" loading="eager" fadeIn={false} onLoad={(url, image) => {
+              setFallbackLoaded({ url, image });
+              if (useFallback()) props.onLoad(url, false, image);
+              else if (!originalLoaded()) props.onPreviewLoad(image);
             }} onError={() => {
               setFallbackFailed(true);
               if (useFallback()) fail();
@@ -84,10 +84,10 @@ export function PreviewOriginal(props: {
         </div>
         <Show when={!useFallback() && !failed() && original()} keyed>
           {(url) => <BlurhashImage class="preview-media" src={url} alt={originalLoaded() ? props.alt : ""}
-            fit="contain" loading="eager" onLoad={(loadedUrl) => {
+            fit="contain" loading="eager" fadeIn={Boolean(fallbackLoaded())} onLoad={(loadedUrl, image) => {
               setOriginalLoaded(true);
               setLoading(false);
-              props.onLoad(loadedUrl, true);
+              props.onLoad(loadedUrl, true, image);
             }} onError={originalFailed} />}
         </Show>
       </div>

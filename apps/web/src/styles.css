@@ -8,7 +8,7 @@
 }
 
 .app-shell {
-  background: var(--background);
+  background: #f9f9f9;
   color: var(--foreground);
 }
 
@@ -19,6 +19,10 @@
   background: var(--gallery-bg);
   color: var(--gallery-ink);
   line-height: 1.5;
+}
+
+.public-shell:has(> .photo-preview) {
+  padding-top: 0;
 }
 
 .public-nav {

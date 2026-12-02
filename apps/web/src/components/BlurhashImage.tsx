@@ -58,11 +58,12 @@ export function BlurhashImage(props: {
   blurhash?: string | null;
   fit?: "cover" | "contain";
   loading?: "lazy" | "eager";
+  fadeIn?: boolean;
   /** 容器（占位背景）的 class，负责尺寸、圆角、底色等布局样式。 */
   class?: string;
   /** 原图 img 的附加 class，如 hover 缩放。 */
   imgClass?: string;
-  onLoad?: (src: string) => void;
+  onLoad?: (src: string, image: HTMLImageElement) => void;
   onError?: (event: Event) => void;
 }) {
   const [loaded, setLoaded] = createSignal(false);
@@ -98,7 +99,7 @@ export function BlurhashImage(props: {
       <Show when={src()}>
         <div
           class="absolute inset-0 transition-opacity duration-[var(--image-load-duration,700ms)] ease-out"
-          style={{ opacity: loaded() ? 1 : 0 }}
+          style={{ opacity: loaded() ? 1 : 0, "transition-duration": props.fadeIn === false ? "0ms" : undefined }}
         >
           <img
             class={`block size-full ${props.imgClass ?? ""}`}
@@ -108,7 +109,7 @@ export function BlurhashImage(props: {
             loading={props.loading ?? "lazy"}
             onLoad={(event) => {
               setLoaded(true);
-              props.onLoad?.(event.currentTarget.currentSrc);
+              props.onLoad?.(event.currentTarget.currentSrc, event.currentTarget);
             }}
             onError={(event) => {
               setLoaded(false);

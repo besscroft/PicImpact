@@ -198,9 +198,9 @@ export function ToolbarIcon() {
 export function LoadingState() {
   return (
     <div class="grid gap-3 p-12" aria-live="polite">
-      <div class="h-3 w-[42%] animate-pulse rounded-full bg-black/10" />
-      <div class="h-3 w-[24%] animate-pulse rounded-full bg-black/10" />
-      <div class="h-[220px] animate-pulse rounded-lg bg-black/10" />
+      <div class="h-3 w-[42%] rounded-full bg-black/10 motion-safe:animate-pulse" />
+      <div class="h-3 w-[24%] rounded-full bg-black/10 motion-safe:animate-pulse" />
+      <div class="h-[220px] rounded-lg bg-black/10 motion-safe:animate-pulse" />
     </div>
   );
 }

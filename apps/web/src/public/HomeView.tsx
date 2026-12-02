@@ -337,7 +337,7 @@ function PublicGallerySkeleton() {
       <For each={skeletonRatios}>
         {(ratio) => (
           <div
-            class="mb-1 break-inside-avoid bg-gallery-accent/80"
+            class="mb-1 break-inside-avoid bg-gallery-accent/80 motion-safe:animate-pulse"
             style={{ "aspect-ratio": ratio }}
           />
         )}

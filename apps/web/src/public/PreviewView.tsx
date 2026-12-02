@@ -15,6 +15,15 @@ import "./preview.css";
 
 const previewHref = (id: string) => `/preview/${encodeURIComponent(id)}`;
 const photoTitle = (photo: PublicImage) => photo.title || photo.image_name || "未命名照片";
+const photoAspect = (photo?: PublicImage) => photo && photo.width > 0 && photo.height > 0 ? `${photo.width / photo.height}` : undefined;
+const photoVideo = (photo?: PublicImage) => photo?.video_url || (photo?.type === 2 && !photo.media_managed ? photo.url : null);
+const photoStill = (photo?: PublicImage) => {
+  if (!photo) return null;
+  const video = photoVideo(photo);
+  const source = photo.preview_url || (photo.type !== 2 || photo.url !== video ? photo.url : null);
+  return source && source !== video ? source : null;
+};
+const photoOriginal = (photo?: PublicImage) => photo?.url === photoVideo(photo) ? null : photo?.url;
 const icons = {
   close: "M6 6l12 12M18 6 6 18", previous: "m15 18-6-6 6-6", next: "m9 18 6-6-6-6",
   link: "M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-5.7-5.7L12 6m2 5a4 4 0 0 0-6-.5l-4 4a4 4 0 1 0 5.7 5.7L12 18",
@@ -102,13 +111,15 @@ export function PublicPreview(props: {
   const [mobileClose, setMobileClose] = createSignal<HTMLButtonElement>();
   const [mediaError, setMediaError] = createSignal(false);
   const [displayed, setDisplayed] = createSignal<{ id: string; source: string; original?: string }>();
-  const [previewReady, setPreviewReady] = createSignal<string>();
+  const [visiblePhoto, setVisiblePhoto] = createSignal<PublicImage>();
+  const [outgoingPhoto, setOutgoingPhoto] = createSignal<PublicImage>();
+  const [visibleAspect, setVisibleAspect] = createSignal<string>();
   const [downloadProgress, setDownloadProgress] = createSignal<number | null>();
   let start: { x: number; y: number } | undefined;
-  let stage: HTMLDivElement | undefined;
-  let pendingMotion: { id: string; direction: -1 | 1 } | undefined;
+  let fade: Animation | undefined;
+  let revealAfterFade: (() => void) | undefined;
   let disposed = false;
-  onCleanup(() => { disposed = true; });
+  onCleanup(() => { disposed = true; fade?.cancel(); });
 
   const startDownload = async (item: PublicImage) => {
     if (downloadProgress() !== undefined) return;
@@ -138,33 +149,63 @@ export function PublicPreview(props: {
   const detail = () => galleryDetail() ?? remote();
   const photo = () => detail()?.data;
   const current = () => photo()?.id === props.id ? photo() : undefined;
+  const frames = createMemo(() => {
+    const photos = [current(), visiblePhoto(), outgoingPhoto()].filter((item): item is PublicImage => Boolean(item));
+    return photos.filter((item, index) => photos.findIndex(({ id }) => id === item.id) === index);
+  });
+  function showFrame(item: PublicImage, frame: HTMLDivElement, aspect?: string) {
+    if (item.id !== props.id) return;
+    const previous = visiblePhoto();
+    if (previous?.id === item.id) {
+      setVisibleAspect(aspect);
+      return;
+    }
+    if (fade) {
+      revealAfterFade = () => { if (frame.isConnected) showFrame(item, frame, aspect); };
+      return;
+    }
+    setVisibleAspect(aspect);
+    setOutgoingPhoto(previous);
+    setVisiblePhoto(item);
+    if (!previous) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animation = frame.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: reduced ? 100 : 180,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "backwards",
+    });
+    fade = animation;
+    animation.onfinish = () => {
+      if (fade !== animation) return;
+      fade = undefined;
+      const reveal = revealAfterFade;
+      revealAfterFade = undefined;
+      setOutgoingPhoto(undefined);
+      reveal?.();
+    };
+  }
+
   const activeThumb = () => detail()?.window.items.find((item) => item.id === props.id);
   const previous = () => detail()?.neighbors.previous?.id;
   const next = () => detail()?.neighbors.next?.id;
-  const move = (id: string | undefined, direction?: -1 | 1) => {
+  const move = (id: string | undefined) => {
     if (!id || id === props.id) return;
-    pendingMotion = direction ? { id, direction } : undefined;
     navigate(previewHref(id));
   };
   const canNext = () => next() || (galleryDetail() && props.loadMore);
-  const moveNext = (direction?: 1) => {
+  const moveNext = () => {
     if (!current()) return;
-    if (next()) { move(next(), direction); return; }
+    if (next()) { move(next()); return; }
     if (props.loadingMore) return;
     const id = props.id;
     if (galleryDetail()) void props.loadMore?.().then((loaded) => {
-      if (!disposed && props.id === id) move(loaded, direction);
+      if (!disposed && props.id === id) move(loaded);
     });
   };
   const close = () => closePreview(albumHref(photo()?.album_value ?? "/"));
-  const video = () => current()?.video_url || (current()?.type === 2 && !current()?.media_managed ? current()?.url : null);
-  const still = () => {
-    const item = current();
-    if (!item) return null;
-    const source = item.preview_url || (item.type !== 2 || item.url !== video() ? item.url : null);
-    return source && source !== video() ? source : null;
-  };
-  const original = () => current()?.url === video() ? null : current()?.url;
+  const video = () => photoVideo(current());
+  const still = () => photoStill(current());
+  const original = () => photoOriginal(current());
   const reusableOriginal = () => {
     const loaded = displayed();
     return loaded?.id === props.id && loaded.original === original() ? loaded.source : original();
@@ -179,13 +220,11 @@ export function PublicPreview(props: {
   });
 
   createEffect(() => [props.id, props.album, attempt(), Boolean(galleryDetail())] as const, ([id, album, , inFeed]) => {
-    if (pendingMotion?.id !== id) pendingMotion = undefined;
     setError(false);
     setZoom(false);
     setPlaying(false);
     setMediaError(false);
     setDisplayed(undefined);
-    setPreviewReady(undefined);
     if (inFeed) { setRemote(undefined); return; }
     const controller = new AbortController();
     const query = album === undefined ? "" : `?album=${encodeURIComponent(album)}`;
@@ -195,27 +234,16 @@ export function PublicPreview(props: {
         const data = await response.json() as PublicImageDetail;
         if (!controller.signal.aborted) setRemote(data);
       }).catch(() => {
-        if (!controller.signal.aborted) setError(true);
+        if (controller.signal.aborted) return;
+        fade?.cancel();
+        fade = undefined;
+        revealAfterFade = undefined;
+        setOutgoingPhoto(undefined);
+        setVisiblePhoto(undefined);
+        setVisibleAspect(undefined);
+        setError(true);
       });
     return () => controller.abort();
-  });
-
-  createEffect(() => {
-    const id = current()?.id;
-    if (id && (previewReady() === id || displayed()?.id === id || (video() && !still()))) return id;
-  }, (id) => {
-    if (!id || pendingMotion?.id !== id) return;
-    const { direction } = pendingMotion;
-    pendingMotion = undefined;
-    let animation: Animation | undefined;
-    const frame = requestAnimationFrame(() => {
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      animation = stage?.querySelector(".preview-image-frame, .preview-media")?.animate?.([
-        { opacity: reduce ? 0.88 : 0.65, ...(!reduce && { transform: `translateX(${direction * 20}px)` }) },
-        { opacity: 1, ...(!reduce && { transform: "translateX(0)" }) },
-      ], { duration: reduce ? 100 : 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-    });
-    return () => { cancelAnimationFrame(frame); animation?.cancel(); };
   });
 
   createEffect(() => [strip(), detail(), props.id] as const, ([element]) => {
@@ -252,7 +280,7 @@ export function PublicPreview(props: {
       <button class="preview-icon preview-mobile-close" type="button" ref={setMobileClose} aria-label="关闭预览" onClick={close}><Icon name="close" /></button>
       <div class="preview-layout">
         <section class="preview-viewer" aria-label="相册照片" aria-busy={!current() && !error() ? "true" : "false"}>
-          <div class="preview-stage" ref={stage}
+          <div class="preview-stage" style={{ "--preview-media-aspect": visibleAspect() ?? photoAspect(current()) }}
             onTouchStart={(event) => { const point = event.touches[0]; start = event.touches.length === 1 && !(event.target instanceof Element && event.target.closest("video,button")) ? { x: point.clientX, y: point.clientY } : undefined; }}
             onTouchCancel={() => { start = undefined; }}
             onTouchEnd={(event) => {
@@ -262,55 +290,45 @@ export function PublicPreview(props: {
               const y = point.clientY - start.y;
               start = undefined;
               if (current() && Math.abs(x) > 40 && Math.abs(x) > Math.abs(y) * 1.5) {
-                if (x < 0) moveNext(1);
-                else move(previous(), -1);
+                if (x < 0) moveNext();
+                else move(previous());
               }
             }}>
             <Show when={!error()} fallback={<div class="preview-message"><strong>无法加载照片</strong><button type="button" class="action-outline" onClick={() => setAttempt((value) => value + 1)}>重试</button></div>}>
-              <Show when={current()?.id} keyed fallback={<>
+              <Show when={!visiblePhoto() && !current()}>
                 <div class="preview-image-placeholder" aria-hidden="true"><Icon name="image" /></div>
                 <Show when={activeThumb()}>{(thumb) =>
                   <BlurhashImage class="preview-media" src={thumb().preview_url} blurhash={thumb().blurhash} fit="contain" loading="eager" />
                 }</Show>
                 <PreviewProgress class="preview-metadata-progress" value={null} label="正在加载照片信息…" />
-              </>}>
-                {(id) => <Show when={!video() || (!playing() && still())} fallback={
-                  <video class="preview-media" src={video()!} poster={still() ?? undefined} controls autoplay={playing()} playsinline
-                    muted={Boolean(still())} loop={Boolean(still())} onError={() => setMediaError(true)} />
-                }>
-                  <Show when={original()} keyed fallback={
-                    <BlurhashImage class="preview-media" src={still()} blurhash={current()?.blurhash} alt={photoTitle(current()!)}
-                      fit="contain" loading="eager" onLoad={(src) => setDisplayed({ id, source: src })}
-                      onError={() => { setDisplayed(undefined); setMediaError(true); }} />
-                  }>
-                    {(source) => <PreviewOriginal source={source} fallback={still()} blurhash={current()?.blurhash} alt={photoTitle(current()!)}
-                      onPreviewLoad={() => setPreviewReady(id)}
-                      onLoad={(src, isOriginal) => setDisplayed({ id, source: src, original: isOriginal ? source : undefined })}
-                      onError={() => { setDisplayed(undefined); setMediaError(true); }} />}
-                  </Show>
-                </Show>}
               </Show>
-              <Show when={current() && (mediaError() || (!still() && !video()))}>
-                <span class="preview-status" role="status">{mediaError() ? "无法预览此媒体，可尝试下载原文件" : photoProcessingLabel(current()?.processing_status) || "暂无可预览的媒体"}</span>
-              </Show>
-              <Show when={video() && still()}>
-                <button class="preview-live" type="button" aria-pressed={playing() ? "true" : "false"} onClick={() => { setMediaError(false); setDisplayed(undefined); setPlaying(!playing()); }}>{playing() ? "查看静态照片" : "播放 Live Photo"}</button>
-              </Show>
+              <For each={frames()} keyed={(item) => item.id}>{(item) => (
+                <PreviewSlide photo={item()} requested={props.id === item().id}
+                  phase={visiblePhoto()?.id === item().id ? "visible" : outgoingPhoto()?.id === item().id ? "outgoing" : visiblePhoto() ? "pending" : "initial"}
+                  onReady={showFrame}
+                  onPlaying={(value) => { if (props.id === item().id) setPlaying(value); }}
+                  onMediaError={(value) => { if (props.id === item().id) setMediaError(value); }}
+                  onDisplayed={(source, original) => {
+                    if (props.id === item().id) setDisplayed(source ? { id: item().id, source, original } : undefined);
+                  }} />
+              )}</For>
             </Show>
-            <Show when={previous() && !error()}><button class="preview-icon preview-arrow preview-previous" type="button" aria-label="上一张" aria-disabled={!current() ? "true" : undefined} onClick={(event) => { if (current()) move(previous(), event.detail ? -1 : undefined); }}><Icon name="previous" /></button></Show>
-            <Show when={canNext() && !error()}><button class="preview-icon preview-arrow preview-next" type="button" aria-label="下一张" aria-disabled={!current() || (!next() && props.loadingMore) ? "true" : undefined} onClick={(event) => moveNext(event.detail ? 1 : undefined)}><Icon name="next" /></button></Show>
+            <Show when={current() && !error()}>
+              <div class="preview-navigation">
+                <Show when={previous()}><button class="preview-icon preview-arrow preview-previous" type="button" aria-label="上一张" onClick={() => move(previous())}><Icon name="previous" /></button></Show>
+                <Show when={canNext()}><button class="preview-icon preview-arrow preview-next" type="button" aria-label="下一张" aria-disabled={!next() && props.loadingMore ? "true" : undefined} onClick={moveNext}><Icon name="next" /></button></Show>
+              </div>
+            </Show>
           </div>
           <Show when={(detail()?.window.total ?? 0) > 1 && !error()}>
             <nav class="preview-filmstrip" aria-label="相册缩略图">
               <div class="preview-thumbs" ref={setStrip}>
-                <For each={detail()?.window.items}>{(item, index) => (
+                <For each={detail()?.window.items}>{(item) => (
                   <a class="preview-thumb" href={previewHref(item.id)} aria-current={item.id === props.id ? "true" : undefined} aria-label={`查看${item.title || "照片"}`}
                     onClick={(event) => {
                       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                       event.preventDefault();
-                      const items = detail()?.window.items;
-                      const selected = items?.findIndex((thumb) => thumb.id === props.id) ?? -1;
-                      move(item.id, event.detail && selected >= 0 ? (index() > selected ? 1 : -1) : undefined);
+                      move(item.id);
                     }}>
                     <BlurhashImage class="size-full" src={item.preview_url} blurhash={item.blurhash} />
                   </a>
@@ -347,7 +365,9 @@ export function PublicPreview(props: {
                   <PreviewProgress class="preview-download-progress" value={downloadProgress() ?? null} label="正在下载原文件…" />
                 </Show>
               </div>
-              <PreviewFacts photo={item()} source={analysisSource()} />
+              <PreviewFacts photo={item()} source={analysisSource()}
+                analysisVisible={Boolean(video() ? !playing() && still() : original() || still())}
+                mediaError={mediaError()} />
               <Show when={zoom() && (original() || still())}>
                 {(source) => <PreviewZoom title={photoTitle(item())} source={reusableOriginal() || source()} fallback={still()} onClose={() => setZoom(false)} />}
               </Show>
@@ -359,7 +379,84 @@ export function PublicPreview(props: {
   );
 }
 
-function PreviewFacts(props: { photo: PublicImage; source: string | null }) {
+function PreviewSlide(props: {
+  photo: PublicImage;
+  requested: boolean;
+  phase: "visible" | "outgoing" | "pending" | "initial";
+  onReady: (item: PublicImage, frame: HTMLDivElement, aspect?: string) => void;
+  onDisplayed: (source?: string, original?: string) => void;
+  onMediaError: (value: boolean) => void;
+  onPlaying: (value: boolean) => void;
+}) {
+  const [ready, setReady] = createSignal(false);
+  const [playing, setPlaying] = createSignal(false);
+  const [error, setError] = createSignal(false);
+  const [measuredAspect, setMeasuredAspect] = createSignal<string>();
+  const [displayed, setDisplayed] = createSignal<{ source: string; original?: string }>();
+  let frame!: HTMLDivElement;
+  const video = () => photoVideo(props.photo);
+  const still = () => photoStill(props.photo);
+  const original = () => photoOriginal(props.photo);
+  const aspect = () => measuredAspect() ?? photoAspect(props.photo);
+  const missing = () => !still() && !video() && !original();
+
+  function mediaReady(width: number, height: number) {
+    if (width > 0 && height > 0) setMeasuredAspect(`${width / height}`);
+    setReady(true);
+  }
+
+  function imageReady(image: HTMLImageElement) {
+    mediaReady(image.naturalWidth, image.naturalHeight);
+  }
+
+  function fail() {
+    setDisplayed(undefined);
+    setError(true);
+  }
+
+  createEffect(() => [props.requested, ready() || error() || missing(), aspect(), playing(), error(), displayed()] as const,
+    ([requested, canReveal, ratio, isPlaying, failed, loaded]) => {
+      if (!requested) { frame.querySelector("video")?.pause(); return; }
+      props.onPlaying(isPlaying);
+      props.onMediaError(failed);
+      props.onDisplayed(loaded?.source, loaded?.original);
+      if (canReveal) props.onReady(props.photo, frame, ratio);
+    });
+
+  return (
+    <div ref={frame} class="preview-slide" data-phase={props.phase}
+      inert={props.phase === "pending" || props.phase === "outgoing"}
+      style={{ "--preview-media-aspect": aspect() }}>
+      <Show when={!video() || (!playing() && still())} fallback={
+        <video class="preview-media" src={video()!} poster={still() ?? undefined} preload="auto" controls autoplay={playing()} playsinline
+          muted={Boolean(still())} loop={Boolean(still())}
+          onLoadedData={({ currentTarget }) => mediaReady(currentTarget.videoWidth, currentTarget.videoHeight)}
+          onError={fail} />
+      }>
+        <Show when={original()} keyed fallback={
+          <BlurhashImage class="preview-media" src={still()} blurhash={props.photo.blurhash} alt={photoTitle(props.photo)}
+            fit="contain" loading="eager" fadeIn={false} onLoad={(source, image) => { setDisplayed({ source }); imageReady(image); }} onError={fail} />
+        }>
+          {(source) => <PreviewOriginal source={source} fallback={still()} blurhash={props.photo.blurhash} alt={photoTitle(props.photo)}
+            onPreviewLoad={imageReady}
+            onLoad={(loaded, isOriginal, image) => { setDisplayed({ source: loaded, original: isOriginal ? source : undefined }); imageReady(image); }}
+            onError={fail} />}
+        </Show>
+      </Show>
+      <Show when={error() || missing()}>
+        <span class="preview-status" role="status">{error() ? "无法预览此媒体，可尝试下载原文件" : photoProcessingLabel(props.photo.processing_status) || "暂无可预览的媒体"}</span>
+      </Show>
+      <Show when={video() && still()}>
+        <button class="preview-live" type="button" aria-pressed={playing() ? "true" : "false"}
+          onClick={() => { setError(false); setMeasuredAspect(undefined); setDisplayed(undefined); setPlaying(!playing()); }}>
+          {playing() ? "查看静态照片" : "播放 Live Photo"}
+        </button>
+      </Show>
+    </div>
+  );
+}
+
+function PreviewFacts(props: { photo: PublicImage; source: string | null; analysisVisible: boolean; mediaError: boolean }) {
   const exif = (key: string) => exifField(props.photo, key);
   const groups = () => {
     const { width, height, album_name, album_license } = props.photo;
@@ -376,7 +473,9 @@ function PreviewFacts(props: { photo: PublicImage; source: string | null }) {
     <div class="preview-facts">
       <FactGroup title="基本信息" rows={groups().basic} />
       <FactGroup title="拍摄参数" rows={groups().capture} compact />
-      <Show when={props.source}>{(source) => <PreviewAnalysis source={source()} />}</Show>
+      <Show when={props.analysisVisible}>
+        <PreviewAnalysis source={props.source} mediaError={props.mediaError} />
+      </Show>
       <FactGroup title="设备信息" rows={groups().gear} />
       <FactGroup title="拍摄模式" rows={groups().mode} />
       <FactGroup title="技术参数" rows={groups().technical} />

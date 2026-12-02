@@ -537,7 +537,7 @@ export function PhotosView(props: {
                 </For>
                 <Show when={loadingMore()}>
                   <div class="col-span-full flex items-center justify-center py-4" aria-live="polite">
-                    <div class="h-6 w-36 animate-pulse rounded-full bg-black/10" />
+                    <div class="h-6 w-36 rounded-full bg-black/10 motion-safe:animate-pulse" />
                   </div>
                 </Show>
                 {/* 无限滚动触点：永远挂在网格内容底部，靠 IntersectionObserver 触发追加 */}
@@ -697,7 +697,7 @@ function PhotoGridSkeleton() {
       <div class="min-w-0 flex-1 min-[1010px]:flex min-[1010px]:min-h-0 min-[1010px]:flex-col">
         <div class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-hidden">
           <For each={Array.from({ length: 12 })}>
-            {() => <div class="h-[180px] animate-pulse rounded-xl bg-black/10" />}
+            {() => <div class="h-[180px] rounded-xl bg-black/10 motion-safe:animate-pulse" />}
           </For>
         </div>
       </div>
@@ -1038,9 +1038,9 @@ function InspectorBody(props: InspectorBodyProps) {
 function InspectorSkeleton() {
   return (
     <div class="grid gap-3" aria-hidden="true">
-      <div class="aspect-[3/2] w-full animate-pulse rounded-lg bg-secondary" />
-      <div class="h-9 animate-pulse rounded-lg bg-secondary" />
-      <div class="h-9 animate-pulse rounded-lg bg-secondary" />
+      <div class="aspect-[3/2] w-full rounded-lg bg-secondary motion-safe:animate-pulse" />
+      <div class="h-9 rounded-lg bg-secondary motion-safe:animate-pulse" />
+      <div class="h-9 rounded-lg bg-secondary motion-safe:animate-pulse" />
     </div>
   );
 }

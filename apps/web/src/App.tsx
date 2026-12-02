@@ -306,7 +306,9 @@ function App() {
     <>
       <Show when={!adminRoute()} fallback={<AdminApp />}>
         <div class="public-shell">
-          <PublicNav />
+          <Show when={!previewRoute()}>
+            <PublicNav />
+          </Show>
           <Show when={galleryRoute()}>{(gallery) => <PublicHome album={gallery().album} />}</Show>
           <Show when={mapRoute()}>
             <PublicMap />
