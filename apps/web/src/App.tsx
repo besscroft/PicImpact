@@ -31,6 +31,8 @@ import { DashboardView } from "./views/DashboardView";
 import { PhotosView } from "./views/PhotosView";
 import { UploadView } from "./views/UploadView";
 
+const MAX_TOAST_DURATION = 3000;
+
 function AdminApp() {
   // 初始视图来自 URL，深链 /admin/<view> 可直达对应页面
   const [view, setView] = createSignal<View>(
@@ -269,6 +271,34 @@ function App() {
     () => true,
     () => {
       installRouter();
+    },
+  );
+
+  createEffect(
+    () => true,
+    () => {
+      const timers = new Map<string, ReturnType<typeof setTimeout>>();
+      function syncTimers() {
+        const notifications = toast.toasts();
+        const activeIds = new Set(notifications.map(({ id }) => id));
+        for (const [id, timer] of timers) {
+          if (activeIds.has(id)) continue;
+          clearTimeout(timer);
+          timers.delete(id);
+        }
+        for (const { id, duration } of notifications) {
+          if (timers.has(id)) continue;
+          const timeout = Math.min(duration, MAX_TOAST_DURATION);
+          timers.set(id, setTimeout(() => toast.dismiss(id), timeout));
+        }
+      }
+
+      const unsubscribe = toast.subscribe(syncTimers);
+      syncTimers();
+      return () => {
+        unsubscribe();
+        for (const timer of timers.values()) clearTimeout(timer);
+      };
     },
   );
 

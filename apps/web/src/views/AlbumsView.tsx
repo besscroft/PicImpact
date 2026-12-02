@@ -27,6 +27,7 @@ import {
   btnDanger,
   btnOutline,
   btnPrimary,
+  cardCls,
   fieldCls,
   inputCls,
   labelCls,
@@ -179,7 +180,7 @@ export function AlbumsView(props: {
   return (
     <section class="@container flex flex-col gap-4" aria-label="相册管理">
       <div class="grid items-start grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-4 @max-[680px]:grid-cols-1">
-        <section class="admin-panel admin-panel--outlined flex min-w-0 flex-col" aria-label="相册列表" ref={list}>
+        <section class={`${cardCls} flex min-w-0 flex-col`} aria-label="相册列表" ref={list}>
           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3 @max-[410px]:grid @max-[410px]:grid-cols-1">
             <SegmentedControl
               class={segmentedTrackCls}
@@ -308,7 +309,7 @@ export function AlbumsView(props: {
           </footer>
         </section>
         <aside
-          class="admin-panel flex min-w-0 flex-col"
+          class={`${cardCls} flex min-w-0 flex-col`}
           aria-label="相册详情"
           tabindex={-1}
           ref={inspector}

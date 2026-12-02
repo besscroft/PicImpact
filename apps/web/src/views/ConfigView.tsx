@@ -111,10 +111,8 @@ function ProviderCard(props: {
       type="button"
       aria-pressed={props.active ? "true" : "false"}
       onClick={props.onSelect}
-      class={`grid h-auto min-w-0 cursor-pointer content-start items-start justify-stretch gap-1.5 rounded-xl border-0 p-4 text-left whitespace-normal ring-1 transition-colors ${focusRing} ${
-        props.active
-          ? "bg-muted/40 ring-foreground"
-          : "bg-card ring-foreground/10 hover:ring-foreground/30"
+      class={`${cardCls} grid h-auto min-w-0 cursor-pointer content-start items-start justify-stretch gap-1.5 p-4 text-left whitespace-normal transition-shadow ${focusRing} ${
+        props.active ? "ring-1 ring-foreground" : "hover:ring-1 hover:ring-foreground/30"
       }`}
     >
       <span class="flex min-w-0 items-center justify-between gap-2">

@@ -16,17 +16,17 @@ const FALLBACK_SITE_CONFIG: SiteConfig = {
   umamiAnalytics: "",
 };
 
-/** 当前生效的站点配置，未加载完成时回落到默认值 */
-export const [siteConfig, setSiteConfig] = createSignal<SiteConfig>(FALLBACK_SITE_CONFIG);
+const [resolvedSiteConfig, setSiteConfig] = createSignal<SiteConfig>();
+
+export const siteConfig = () => resolvedSiteConfig() ?? FALLBACK_SITE_CONFIG;
+export const siteConfigReady = () => resolvedSiteConfig() !== undefined;
 
 export async function fetchSiteConfig(): Promise<SiteConfig> {
   try {
     const response = await fetch("/api/public/site");
     if (!response.ok) return siteConfig();
     const body = (await response.json()) as { data?: SiteConfig };
-    const config = body.data ?? siteConfig();
-    setSiteConfig(config);
-    return config;
+    return body.data ?? siteConfig();
   } catch {
     return siteConfig();
   }

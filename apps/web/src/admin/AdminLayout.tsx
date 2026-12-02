@@ -57,8 +57,8 @@ function AdminSidebar(props: {
 }) {
   return (
     <aside
-      class={`admin-sidebar flex flex-col overflow-y-auto border-sidebar-border pb-3.5 pt-3 transition-[width] duration-200 ${
-        props.mobile ? "min-h-0 flex-1 px-3" : props.rail() ? "w-[58px] border-r bg-sidebar px-2" : "w-[232px] border-r bg-sidebar px-3"
+      class={`admin-sidebar flex flex-col overflow-y-auto pb-3.5 pt-3 transition-[width] duration-200 ${
+        props.mobile ? "min-h-0 flex-1 px-3" : `admin-sidebar--desktop bg-sidebar ${props.rail() ? "w-[58px] px-2" : "w-[232px] px-3"}`
       }`}
       aria-label="管理侧栏"
     >
@@ -84,35 +84,30 @@ function AdminSidebar(props: {
         </span>
       </a>
 
-      <div class="mt-4 grid gap-0.5">
-        <div class={`px-2.5 pb-1 text-xs text-muted-foreground ${props.rail() ? "hidden" : ""}`}>
-          菜单
-        </div>
-        <nav class="grid gap-0.5" aria-label="业务模块">
-          <For each={Object.keys(moduleLabels) as View[]}>
-            {(item) => (
-              <a
-                href={adminPathForView(item)}
-                aria-current={props.view() === item ? "page" : undefined}
-                aria-label={props.rail() ? moduleLabels[item] : undefined}
-                class={moduleLinkCls(props.view() === item, props.rail())}
-                onClick={(event) => {
-                  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  props.onNavigate(item);
-                }}
+      <nav class="mt-4 grid gap-0.5" aria-label="业务模块">
+        <For each={Object.keys(moduleLabels) as View[]}>
+          {(item) => (
+            <a
+              href={adminPathForView(item)}
+              aria-current={props.view() === item ? "page" : undefined}
+              aria-label={props.rail() ? moduleLabels[item] : undefined}
+              class={moduleLinkCls(props.view() === item, props.rail())}
+              onClick={(event) => {
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                props.onNavigate(item);
+              }}
+            >
+              <NavIcon view={item} />
+              <span
+                class={`overflow-hidden text-ellipsis whitespace-nowrap ${props.rail() ? "hidden" : ""}`}
               >
-                <NavIcon view={item} />
-                <span
-                  class={`overflow-hidden text-ellipsis whitespace-nowrap ${props.rail() ? "hidden" : ""}`}
-                >
-                  {moduleLabels[item]}
-                </span>
-              </a>
-            )}
-          </For>
-        </nav>
-      </div>
+                {moduleLabels[item]}
+              </span>
+            </a>
+          )}
+        </For>
+      </nav>
 
       <div class="mt-auto grid gap-0.5">
         <a
@@ -130,7 +125,7 @@ function AdminSidebar(props: {
       </div>
 
       <div
-        class={`mt-3 flex items-center gap-2.5 border-t border-sidebar-border pt-3 ${
+        class={`mt-3 flex items-center gap-2.5 pt-3 ${
           props.rail() ? "justify-center px-0" : "px-2"
         }`}
       >
@@ -168,9 +163,9 @@ function AdminHeader(props: {
   albumFormApi: () => { open: () => void } | null;
 }) {
   return (
-    <header class="admin-toolbar flex flex-wrap items-center gap-2 px-4 pb-2 pt-3.5 sm:gap-3.5">
+    <header class="admin-toolbar flex flex-wrap items-center gap-2 px-4 sm:gap-3.5">
       {props.sidebarToggle}
-      <h1 class="text-xl leading-tight font-bold tracking-tight text-foreground sm:text-2xl">
+      <h1 class="sr-only">
         {props.view() === "albums" ? "相册管理" : moduleLabels[props.view()]}
       </h1>
       <div class="flex-1" />
@@ -237,7 +232,7 @@ export function AdminLayout(props: {
                 <DrawerTrigger class={toggleClass} aria-label="打开导航"><ToolbarIcon /></DrawerTrigger>
                 <DrawerBackdrop />
                 <DrawerContent class="mobile-sidebar">
-                  <div class="flex items-center justify-between border-b border-border px-4 py-2">
+                  <div class="admin-drawer-heading flex items-center justify-between px-4 py-2">
                     <DrawerTitle class="m-0 text-base font-semibold">管理菜单</DrawerTitle>
                     <DrawerClose class={rowAction}>关闭</DrawerClose>
                   </div>

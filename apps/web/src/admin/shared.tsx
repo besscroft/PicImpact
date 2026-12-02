@@ -19,7 +19,7 @@ export const btnOutline = `${btnBase} action-outline`;
 export const btnGhost = `${btnBase} h-(--glass-control-height) border border-transparent text-foreground hover:bg-muted`;
 export const btnDanger = `${btnBase} action-danger border-0 bg-destructive/10 text-destructive hover:bg-destructive/20`;
 
-export const cardCls = "admin-panel bg-card";
+export const cardCls = "admin-panel";
 const inputBase = `cursor-text rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors placeholder:text-muted-foreground disabled:bg-input/50 disabled:opacity-60 ${focusRing}`;
 export const inputCls = `w-full ${inputBase}`;
 export const labelCls = "text-sm font-medium text-foreground";
@@ -40,9 +40,9 @@ export const dialogBackdropCls =
   "fixed inset-0 z-50 bg-black/10 supports-[backdrop-filter]:backdrop-blur-[4px]";
 /* ui-sdk 组件层以 inset:0 + margin:auto 居中弹层；这里不能再写 top/left/translate，
    否则弹层过高时 auto margin 被算成负值，会把弹层顶出视口上沿 */
-export const dialogContentCls = `fixed z-50 flex max-h-[min(88dvh,820px)] w-[min(860px,100%)] flex-col overflow-hidden ${cardCls} p-0`;
+export const dialogContentCls = "fixed z-50 flex max-h-[min(88dvh,820px)] w-[min(860px,100%)] flex-col overflow-hidden p-0";
 /* 窄弹层：单字段/二维码类表单用，避免 860px 宽弹窗装一个输入框 */
-export const dialogContentNarrowCls = `fixed z-50 flex max-h-[min(88dvh,820px)] w-[min(440px,100%)] flex-col overflow-hidden ${cardCls} p-0`;
+export const dialogContentNarrowCls = "fixed z-50 flex max-h-[min(88dvh,820px)] w-[min(440px,100%)] flex-col overflow-hidden p-0";
 export const dialogFooterCls =
   "flex flex-none justify-end gap-2.5 border-t border-border bg-muted/50 px-5 py-3.5";
 export const dialogBodyCls =

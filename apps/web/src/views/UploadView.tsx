@@ -20,6 +20,7 @@ import {
   badgeCls,
   badgeDestructive,
   badgeSecondary,
+  cardCls,
   formatExifDateTime,
   inputCls,
   rowAction,
@@ -749,7 +750,7 @@ export function UploadView(props: {
             }}
             onReject={(rejected) => toast.error(`${rejected.length} 个文件无法上传`, { description: "请选择受支持的图片或视频" })}
           >
-          <FileInputDropzone class="grid min-h-[180px] place-items-center gap-2 rounded-xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground data-dragging:border-ring data-dragging:bg-accent data-disabled:opacity-60">
+          <FileInputDropzone class={`${cardCls} grid min-h-[180px] place-items-center gap-2 p-6 text-center text-sm data-dragging:ring-2 data-dragging:ring-ring data-disabled:opacity-60`}>
           <svg
             class="size-[34px] text-muted-foreground"
             viewBox="0 0 24 24"
@@ -768,7 +769,7 @@ export function UploadView(props: {
             {album() ? "拖拽文件到这里（可多选）" : "请先选择相册，再上传文件"}
           </p>
           <FileInputTrigger class={btnOutline} disabled={running()}>选择文件</FileInputTrigger>
-          <small class="text-xs">支持图片与视频；批量上传时每个文件传完即自动入库，单张需点击「保存」入库。</small>
+          <small class="text-xs text-muted-foreground">支持图片与视频；批量上传时每个文件传完即自动入库，单张需点击「保存」入库。</small>
           </FileInputDropzone>
           </FileInput>
 
@@ -798,8 +799,8 @@ export function UploadView(props: {
               {(item) => (
                 <div
                   data-upload-thumbnail={item().id}
-                  class={`flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5 transition-colors ${
-                    selectedItem()?.id === item().id ? "border-ring" : "border-border"
+                  class={`${cardCls} flex items-center gap-3 px-3 py-2.5 transition-shadow ${
+                    selectedItem()?.id === item().id ? "ring-1 ring-inset ring-ring" : ""
                   }`}
                 >
                   <div class="relative flex min-w-0 flex-1 items-center gap-3">
@@ -874,7 +875,7 @@ export function UploadView(props: {
         </div>
 
         <div class="grid min-w-0 content-start gap-3.5">
-          <div class="grid gap-3.5 rounded-xl bg-secondary p-3.5">
+          <div class={`${cardCls} grid gap-3.5 p-3.5`}>
           <div class="grid grid-cols-2 gap-3 max-[767px]:grid-cols-1">
               <ChoiceSelect
                 label="存储位置"
@@ -934,7 +935,7 @@ export function UploadView(props: {
           </div>
 
           <Show when={selectedItem()}>
-            <div class="grid gap-3 rounded-xl bg-secondary p-3.5">
+            <div class={`${cardCls} grid gap-3 p-3.5`}>
               <div class="flex min-w-0 items-center gap-2.5">
                 <div class="grid size-14 flex-none place-items-center overflow-hidden rounded-lg border border-border bg-card">
                   <Show

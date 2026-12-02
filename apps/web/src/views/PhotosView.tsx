@@ -661,7 +661,7 @@ export function PhotosView(props: {
               </AlertDialogTrigger>
               <AlertDialogBackdrop class={dialogBackdropCls} />
               <AlertDialogContent
-                class={`${cardCls} fixed z-50 flex w-[min(420px,calc(100%-24px))] flex-col p-0`}
+                class="fixed z-50 flex w-[min(420px,calc(100%-24px))] flex-col p-0"
               >
                 <header class={dialogHeadingCls}>
                   <AlertDialogTitle class={dialogTitleCls}>批量删除照片</AlertDialogTitle>
@@ -876,7 +876,7 @@ function PhotoInspector(props: InspectorBodyProps & {
   return (
     <aside
       ref={inspector}
-      class={`${cardCls} flex flex-col overflow-hidden @max-[1009px]:fixed @max-[1009px]:inset-y-3 @max-[1009px]:right-3 @max-[1009px]:z-40 @max-[1009px]:w-[min(494px,calc(100vw-24px))] @max-[1009px]:shadow-xl @min-[1010px]:h-full @min-[1010px]:w-[494px] @min-[1010px]:shrink-0`}
+      class={`${cardCls} flex flex-col overflow-hidden @max-[1009px]:fixed @max-[1009px]:inset-y-3 @max-[1009px]:right-3 @max-[1009px]:z-40 @max-[1009px]:w-[min(494px,calc(100vw-24px))] @min-[1010px]:h-full @min-[1010px]:w-[494px] @min-[1010px]:shrink-0`}
       aria-label="图片详情"
     >
       <header class="flex flex-none items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">

@@ -51,6 +51,7 @@
   --glass-action-padding: 0.75rem;
   --glass-field-radius: 0.75rem;
   --glass-panel-radius: 1rem;
+  --admin-card-shadow: 0 2px 4px rgb(0 0 0 / 4%), 0 1px 2px rgb(0 0 0 / 6%), 0 0 1px rgb(0 0 0 / 6%);
   --glass-action-radius: 1.5rem;
   --glass-field: oklch(0.14 0.05 255 / 6%);
   --glass-backdrop: oklch(0.7721 0.0036 247.87 / 60%);
@@ -85,10 +86,21 @@
     color: var(--foreground);
   }
 
+  .admin-sidebar--desktop {
+    position: relative;
+    z-index: 2;
+    box-shadow: var(--admin-card-shadow);
+  }
+
+  .admin-drawer-heading {
+    position: relative;
+    z-index: 1;
+    box-shadow: 0 6px 16px -8px oklch(0 0 0 / 16%);
+  }
+
   .admin-toolbar {
     margin-bottom: 0.75rem;
-    padding-block: 1rem;
-    border-bottom: 1px solid var(--separator);
+    padding-block: 0.625rem;
     background: var(--card);
     backdrop-filter: blur(20px);
   }
@@ -100,16 +112,14 @@
   }
 
   .admin-panel {
-    border-radius: var(--glass-panel-radius);
-    background: var(--card);
+    border: 0;
+    border-radius: 1.5rem;
+    background: white;
+    color: oklch(0.2103 0.0059 285.89);
+    @apply shadow-(--admin-card-shadow);
   }
 
-  .admin-panel--outlined {
-    border: 1px solid var(--border);
-    background: transparent;
-  }
-
-  .admin-panel :is(.border-b, .border-t) {
+  :is(.admin-panel, [data-slot="dialog-content"]) :is(.border-b, .border-t) {
     border-color: var(--separator);
   }
 

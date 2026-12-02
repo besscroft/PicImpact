@@ -23,7 +23,6 @@ import {
   btnDanger,
   btnOutline,
   btnPrimary,
-  cardCls,
   dialogBackdropCls,
   dialogContentNarrowCls,
   dialogFooterCls,
@@ -155,7 +154,7 @@ export function PasskeyCard() {
           <AlertDialog defaultOpen onOpenChange={(open) => !open && setPendingDelete(null)}>
             <AlertDialogBackdrop class={dialogBackdropCls} />
             <AlertDialogContent
-              class={`${cardCls} fixed left-1/2 top-1/2 z-50 flex max-h-[88dvh] w-[min(420px,calc(100%-24px))] -translate-x-1/2 -translate-y-1/2 flex-col p-0`}
+              class="fixed left-1/2 top-1/2 z-50 flex max-h-[88dvh] w-[min(420px,calc(100%-24px))] -translate-x-1/2 -translate-y-1/2 flex-col p-0"
               aria-labelledby="passkey-delete-title"
               aria-describedby="passkey-delete-description"
             >

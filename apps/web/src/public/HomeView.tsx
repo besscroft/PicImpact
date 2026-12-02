@@ -7,7 +7,7 @@ import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
 import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import { previewRoute } from "../router";
-import { siteConfig } from "../site";
+import { siteConfig, siteConfigReady } from "../site";
 import type { PublicImage, PublicImagePage } from "../types";
 import { PublicPreview } from "./PreviewView";
 
@@ -108,8 +108,19 @@ export function PublicNav() {
   return (
     <header class="public-nav fixed inset-x-0 top-0 z-[70] h-(--public-nav-height) w-full">
       <div class="mx-auto flex h-full w-full items-center justify-between gap-2 px-3 min-[1024px]:px-4 md:max-w-[80%]">
-        <a class="min-w-0 truncate text-base font-semibold no-underline transition-opacity hover:opacity-80 text-gallery-ink" href="/">
-          {siteConfig().title}
+        <a
+          class="public-nav-brand grid min-h-6 min-w-0 items-center text-base font-semibold text-gallery-ink no-underline transition-opacity hover:opacity-80"
+          href="/"
+          aria-label={siteConfigReady() ? undefined : "首页"}
+          data-loading={siteConfigReady() ? undefined : ""}
+        >
+          <span class="public-nav-brand-label col-start-1 row-start-1 truncate">
+            {siteConfigReady() ? siteConfig().title : ""}
+          </span>
+          <span
+            class="public-nav-brand-skeleton col-start-1 row-start-1 h-3.5 w-16 max-w-full"
+            aria-hidden="true"
+          />
         </a>
         <div class="flex flex-none items-center gap-1">
           <a
