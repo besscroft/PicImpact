@@ -12,31 +12,31 @@
   color: var(--foreground);
 }
 
-.public-shell,
-.preview-shell {
+.public-shell {
+  --public-nav-height: 3rem;
   min-height: 100dvh;
+  padding-top: var(--public-nav-height);
   background: var(--gallery-bg);
   color: var(--gallery-ink);
   line-height: 1.5;
 }
 
-.gallery-nav-overlay {
+.public-nav {
   --gallery-muted: var(--gallery-ink);
 }
 
-.gallery-nav-overlay::before {
+.public-nav::before {
   content: "";
   position: absolute;
   inset: 0 0 -0.5rem;
   z-index: -1;
   pointer-events: none;
-  border-radius: inherit;
   background: color-mix(in oklab, var(--gallery-bg) 94%, transparent);
   mask-image: linear-gradient(to bottom, black 45%, rgb(0 0 0 / 75%) 65%, transparent);
 }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .gallery-nav-overlay::before {
+  .public-nav::before {
     background: color-mix(in oklab, var(--gallery-bg) 64%, transparent);
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
@@ -328,8 +328,7 @@ body {
 }
 
 /* 前台聚焦样式（画廊与预览页共用，强调色走中性 token） */
-.public-shell :focus-visible,
-.preview-shell :focus-visible {
+.public-shell :focus-visible {
   outline: 2px solid var(--gallery-primary);
   outline-offset: -2px;
 }

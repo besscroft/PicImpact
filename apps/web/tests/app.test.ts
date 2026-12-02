@@ -162,6 +162,26 @@ describe("PicImpact web API", () => {
     });
   });
 
+  it("includes public album information for previews opened from the homepage feed", async () => {
+    const store = new MemoryPicImpactStore();
+    await store.upsertAlbum({ album_value: "/travel", name: "Travel", license: "CC BY 4.0", show: 0 });
+    await store.upsertAlbum({ album_value: "/private", name: "Private", show: 1 });
+    for (const id of ["travel-photo", "private-album-photo"]) {
+      await store.upsertImage({ id, url: `https://cdn.example.test/${id}.jpg`, show: 0, show_on_mainpage: 0 });
+    }
+    await store.setImageAlbum("travel-photo", "/travel");
+    await store.setImageAlbum("private-album-photo", "/private");
+    const app = createApp({ store });
+
+    const response = await app.request("/api/public/images?album=%2F");
+    expect(response.status).toBe(200);
+    const { data } = await response.json() as import("../src/types").PublicImagePage;
+    expect(data.find((item) => item.id === "travel-photo")).toMatchObject({
+      album_value: "/travel", album_name: "Travel", album_license: "CC BY 4.0",
+    });
+    expect(data.find((item) => item.id === "private-album-photo")).not.toHaveProperty("album_value");
+  });
+
   it("bounds the preview window and respects the originating public feed", async () => {
     const store = new MemoryPicImpactStore();
     await store.upsertAlbum({ album_value: "/travel", name: "Travel", show: 0 });

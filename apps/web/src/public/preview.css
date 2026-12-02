@@ -1,11 +1,12 @@
 .photo-preview {
   position: relative;
   padding: 12px;
+  background: var(--gallery-bg);
 }
 
 .photo-preview.preview-overlay {
   position: fixed;
-  inset: 0;
+  inset: var(--public-nav-height) 0 0;
   z-index: 60;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -14,7 +15,7 @@
 .preview-layout {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
-  height: calc(100dvh - 24px);
+  height: calc(100dvh - var(--public-nav-height) - 24px);
 }
 
 .preview-viewer {
@@ -26,11 +27,13 @@
 }
 
 .preview-stage {
+  --image-load-duration: 150ms;
   position: relative;
   display: grid;
   place-items: center;
   min-width: 0;
   min-height: 0;
+  overflow: clip;
   touch-action: pan-y pinch-zoom;
 }
 
@@ -41,6 +44,54 @@
   height: 100%;
   object-fit: contain;
 }
+
+.preview-original-base[data-ready] {
+  visibility: hidden;
+  transition: visibility 0s var(--image-load-duration);
+}
+
+.preview-image-placeholder {
+  position: absolute;
+  inset: 6% 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--gallery-accent);
+  color: var(--gallery-muted);
+}
+
+.preview-image-placeholder svg { width: 32px; height: 32px; }
+
+.preview-metadata-progress {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 50%;
+  bottom: 10%;
+  translate: -50% 0;
+  width: min(240px, calc(100% - 32px));
+  color: var(--gallery-ink);
+  font-size: 0.8125rem;
+  --preview-progress-track: var(--gallery-bg);
+  background: var(--gallery-accent);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+}
+
+.preview-inspector-placeholder {
+  display: grid;
+  gap: 14px;
+  padding-top: 24px;
+}
+
+.preview-inspector-placeholder span {
+  height: 12px;
+  width: 65%;
+  border-radius: var(--radius-sm);
+  background: var(--gallery-accent);
+}
+
+.preview-inspector-placeholder span:first-child { width: 36%; height: 28px; margin-bottom: 16px; }
+.preview-inspector-placeholder span:last-child { width: 48%; }
 
 .preview-status {
   z-index: 1;

@@ -18,7 +18,7 @@ import {
 import { LoadingState } from "./admin/shared";
 import { getJson } from "./api";
 import { LoginScreen } from "./LoginScreen";
-import { PublicHome } from "./public/HomeView";
+import { PublicHome, PublicNav } from "./public/HomeView";
 import { PublicMap } from "./public/MapView";
 import { PublicPreview } from "./public/PreviewView";
 import { type AuthUser, type AuthSessionInfo } from "./auth-client";
@@ -274,15 +274,17 @@ function App() {
 
   return (
     <>
-      <Show when={galleryRoute()}>{(gallery) => <PublicHome album={gallery().album} />}</Show>
-      <Show when={mapRoute()}>
-        <PublicMap />
-      </Show>
-      <Show when={previewRoute()}>
-        {(preview) => <PublicPreview id={preview().id} album={galleryRoute()?.album} />}
-      </Show>
-      <Show when={adminRoute()}>
-        <AdminApp />
+      <Show when={!adminRoute()} fallback={<AdminApp />}>
+        <div class="public-shell">
+          <PublicNav />
+          <Show when={galleryRoute()}>{(gallery) => <PublicHome album={gallery().album} />}</Show>
+          <Show when={mapRoute()}>
+            <PublicMap />
+          </Show>
+          <Show when={!galleryRoute() && previewRoute()}>
+            {(preview) => <PublicPreview id={preview().id} />}
+          </Show>
+        </div>
       </Show>
       <ToastRegion side="bottom" align="end" aria-label="通知">
         {(item) => (

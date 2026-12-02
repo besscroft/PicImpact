@@ -6,7 +6,10 @@ import { exifField } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
 import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
+import { previewRoute } from "../router";
+import { siteConfig } from "../site";
 import type { PublicImage, PublicImagePage } from "../types";
+import { PublicPreview } from "./PreviewView";
 
 const galleryGap = 4;
 const skeletonRatios = [
@@ -15,38 +18,45 @@ const skeletonRatios = [
 ];
 
 export function PublicHome(props: { album: string }) {
-  const [photos, setPhotos] = createSignal<PublicImage[]>([]);
-  const [page, setPage] = createSignal(1);
-  const [pages, setPages] = createSignal(0);
+  const [feed, setFeed] = createSignal<PublicImagePage>();
+  const photos = () => feed()?.data ?? [];
   const [loading, setLoading] = createSignal(true);
   const [loadingMore, setLoadingMore] = createSignal(false);
   const [loadFailed, setLoadFailed] = createSignal(false);
+  let request = 0;
 
   useProcessingPolling(photos, true, (patches) => {
-    if (patches.size) setPhotos((current) => current.map((photo) => mergeProcessing(photo, patches)));
+    if (patches.size) setFeed((current) => current && { ...current, data: current.data.map((photo) => mergeProcessing(photo, patches)) });
   });
 
   async function load(reset = true) {
+    if (!reset && (loading() || loadingMore())) return;
+    const currentRequest = ++request;
+    const nextPage = reset ? 1 : (feed()?.page ?? 1) + 1;
     if (reset) {
       setLoading(true);
-      setPage(1);
+      setFeed(undefined);
+      setLoadingMore(false);
     } else {
       setLoadingMore(true);
     }
     setLoadFailed(false);
     try {
       const pageResponse = await getJson<PublicImagePage>(
-        `/api/public/images?album=${encodeURIComponent(props.album)}&page=${reset ? 1 : page() + 1}&pageSize=60`,
+        `/api/public/images?album=${encodeURIComponent(props.album)}&page=${nextPage}&pageSize=60`,
       );
-      setPhotos((current) => (reset ? pageResponse.data : [...current, ...pageResponse.data]));
-      setPage(pageResponse.page);
-      setPages(pageResponse.pages);
+      if (currentRequest !== request) return;
+      setFeed((current) => reset ? pageResponse : { ...pageResponse, data: [...(current?.data ?? []), ...pageResponse.data] });
+      return pageResponse.data[0]?.id;
     } catch (cause) {
+      if (currentRequest !== request) return;
       setLoadFailed(true);
       toast.error(cause instanceof Error ? cause.message : "图库加载失败");
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (currentRequest === request) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }
 
@@ -57,10 +67,12 @@ export function PublicHome(props: { album: string }) {
     },
   );
 
+  onCleanup(() => { request += 1; });
+  const hasMore = () => (feed()?.page ?? 0) < (feed()?.pages ?? 0);
+
   return (
-    <div class="public-shell">
-      <PublicNav overGallery />
-      <main id="main-content" class="px-1 pt-14 pb-0 min-[640px]:px-2">
+    <>
+      <main id="main-content" class="px-1 pt-2 pb-0 min-[640px]:px-2">
         <Show when={!loading()} fallback={<PublicGallerySkeleton />}>
           <Show
             when={photos().length > 0}
@@ -71,7 +83,7 @@ export function PublicHome(props: { album: string }) {
             }
           >
             <MasonryGallery photos={photos()} />
-            <Show when={page() < pages()}>
+            <Show when={hasMore()}>
               <Button
                 class="action-outline mx-auto my-4 flex cursor-pointer text-sm text-gallery-ink disabled:opacity-60"
                 type="button"
@@ -84,26 +96,20 @@ export function PublicHome(props: { album: string }) {
           </Show>
         </Show>
       </main>
-    </div>
+      <Show when={previewRoute()}>
+        {(preview) => <PublicPreview id={preview().id} album={props.album} feed={feed()}
+          loadMore={hasMore() ? () => load(false) : undefined} loadingMore={loadingMore()} />}
+      </Show>
+    </>
   );
 }
 
-export function PublicNav(props: { overGallery?: boolean }) {
+export function PublicNav() {
   return (
-    <header
-      class={`fixed inset-x-0 top-0 z-50 h-12 w-full ${
-        props.overGallery
-          ? "gallery-nav-overlay"
-          : "mx-auto rounded-b-xl border border-t-0 border-gallery-border bg-popover backdrop-blur-[20px] md:max-w-[80%]"
-      }`}
-    >
-      <div
-        class={`mx-auto flex h-full w-full items-center justify-between px-3 min-[1024px]:px-4 ${
-          props.overGallery ? "md:max-w-[80%]" : ""
-        }`}
-      >
-        <a class="flex-none text-base font-semibold whitespace-nowrap no-underline transition-opacity hover:opacity-80 text-gallery-ink" href="/">
-          PicImpact
+    <header class="public-nav fixed inset-x-0 top-0 z-[70] h-(--public-nav-height) w-full">
+      <div class="mx-auto flex h-full w-full items-center justify-between gap-2 px-3 min-[1024px]:px-4 md:max-w-[80%]">
+        <a class="min-w-0 truncate text-base font-semibold no-underline transition-opacity hover:opacity-80 text-gallery-ink" href="/">
+          {siteConfig().title}
         </a>
         <div class="flex flex-none items-center gap-1">
           <a

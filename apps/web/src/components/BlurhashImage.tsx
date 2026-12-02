@@ -97,7 +97,7 @@ export function BlurhashImage(props: {
       </Show>
       <Show when={src()}>
         <div
-          class="absolute inset-0 transition-opacity duration-700 ease-out"
+          class="absolute inset-0 transition-opacity duration-[var(--image-load-duration,700ms)] ease-out"
           style={{ opacity: loaded() ? 1 : 0 }}
         >
           <img

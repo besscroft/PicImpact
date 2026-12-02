@@ -11,7 +11,7 @@ import { getJson } from "../api";
 import { BlurhashImage, blurhashDataUrl } from "../components/BlurhashImage";
 import { mergeProcessing, originalImageFallback, photoPreviewSource, useProcessingPolling } from "../media-client";
 import type { PublicImage } from "../types";
-import { GalleryIcon, PublicNav, iconPaths, type IconName } from "./HomeView";
+import { GalleryIcon, iconPaths, type IconName } from "./HomeView";
 
 /** 地图打点数据（对齐 v3 fetchMapImages）：已展示且带有效经纬度的公开图片。 */
 export function PublicMap() {
@@ -39,16 +39,11 @@ export function PublicMap() {
   );
 
   return (
-    <div class="public-shell">
-      <PublicNav />
-      <main class="overflow-hidden pt-12">
-        <Show when={!loading()} fallback={<div class="h-[calc(100dvh-3rem)] w-full animate-pulse bg-gallery-accent/60" />}>
-          <div class="h-[calc(100dvh-3rem)] w-full overflow-hidden">
-            <MapCanvas photos={photos()} />
-          </div>
-        </Show>
-      </main>
-    </div>
+    <main class="h-[calc(100dvh-var(--public-nav-height))] overflow-hidden">
+      <Show when={!loading()} fallback={<div class="size-full animate-pulse bg-gallery-accent/60" />}>
+        <MapCanvas photos={photos()} />
+      </Show>
+    </main>
   );
 }
 

@@ -72,7 +72,7 @@
   --ui-font-mono: var(--font-mono);
   --ui-font-size: var(--glass-control-font-size);
   color-scheme: light;
-  & :is(.app-shell, .public-shell, .preview-shell, [data-slot="toast-region"]) {
+  & :is(.app-shell, .public-shell, [data-slot="toast-region"]) {
     font-family: var(--font-sans);
   }
 

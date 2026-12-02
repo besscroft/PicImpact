@@ -355,12 +355,16 @@ function findPublicFeed(
   const visibleImages = images
     .filter((image) => image.del === 0 && image.show === 0)
     .flatMap((image) => {
+      const related = relationMap.get(image.id);
       if (albumValue === "/") {
-        return image.show_on_mainpage === 0 ? [buildPublicImage(image)] : [];
+        if (image.show_on_mainpage !== 0) return [];
+        const album = related?.map((value) => albumMap.get(value))
+          .find((item) => item?.del === 0 && item.show === 0);
+        return [buildPublicImage(image, album)];
       }
       const album = albumMap.get(albumValue);
       if (!album || album.del !== 0 || album.show !== 0) return [];
-      if (!relationMap.get(image.id)?.includes(albumValue)) return [];
+      if (!related?.includes(albumValue)) return [];
       return [buildPublicImage(image, album)];
     })
     .sort(compareImages);
