@@ -72,7 +72,7 @@ export function PublicHome(props: { album: string }) {
 
   return (
     <>
-      <main id="main-content" class="px-1 pt-2 pb-0 min-[640px]:px-2">
+      <main id="main-content" class="px-1 pt-2 pb-4 min-[640px]:px-2">
         <Show when={!loading()} fallback={<PublicGallerySkeleton />}>
           <Show
             when={photos().length > 0}
@@ -113,7 +113,7 @@ export function PublicNav() {
         </a>
         <div class="flex flex-none items-center gap-1">
           <a
-            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary"
+            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
             href="/map"
             aria-label="地图"
           >
@@ -127,7 +127,7 @@ export function PublicNav() {
             <GalleryIcon name="search" class="size-[18px]" />
           </Button>
           <a
-            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-black/[0.07] dark:hover:bg-white/[0.08] hover:text-gallery-primary max-[760px]:hidden"
+            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary max-[760px]:hidden"
             href="/admin"
             aria-label="管理"
           >
@@ -167,6 +167,52 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
   const [grid, setGrid] = createSignal<HTMLDivElement>();
   const [size, setSize] = createSignal({ width: 0, columns: 2 });
 
+  createEffect(() => [grid(), Boolean(previewRoute())] as const, ([element, previewOpen]) => {
+    if (!element || previewOpen) return;
+    const gallery = element.closest("main");
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let offset = 0;
+    let settle: number | undefined;
+
+    const release = () => {
+      window.clearTimeout(settle);
+      offset = 0;
+      element.style.removeProperty("translate");
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      if (motion.matches || event.defaultPrevented || event.ctrlKey || event.shiftKey ||
+        Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
+        !(event.target instanceof Node) || !gallery?.contains(event.target)) return;
+
+      const scroll = document.scrollingElement;
+      if (!scroll) return;
+      const remaining = scroll.scrollHeight - scroll.clientHeight;
+      const position = scroll.scrollTop;
+      const direction = event.deltaY < 0 ? 1 : -1;
+      const atEdge = direction > 0 ? position >= 0 && position <= 1 : position >= remaining - 1 && position <= remaining;
+      if (remaining <= 1 || !atEdge) { release(); return; }
+
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroll.clientHeight : 1;
+      const pressure = 1 - Math.exp(-Math.abs(event.deltaY * unit) / 48);
+      if (offset * direction < 0) offset = 0;
+      offset += direction * (16 - Math.abs(offset)) * pressure;
+      element.style.translate = `0 ${offset}px`;
+      window.clearTimeout(settle);
+      settle = window.setTimeout(release, 72);
+    };
+
+    gallery?.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("scroll", release, { passive: true });
+    motion.addEventListener("change", release);
+    return () => {
+      gallery?.removeEventListener("wheel", onWheel);
+      window.removeEventListener("scroll", release);
+      motion.removeEventListener("change", release);
+      release();
+    };
+  });
+
   createEffect(
     grid,
     (element) => {
@@ -201,7 +247,7 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
   return (
     <div
       ref={setGrid}
-      class="relative w-full md:w-[80%] md:mx-auto [--gallery-columns:2] sm:[--gallery-columns:3] lg:[--gallery-columns:4] xl:[--gallery-columns:5]"
+      class="relative w-full md:w-[80%] md:mx-auto [--gallery-columns:2] sm:[--gallery-columns:3] lg:[--gallery-columns:4] xl:[--gallery-columns:5] motion-safe:transition-[translate] motion-safe:duration-180 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]"
       style={{ height: `${layout().height}px` }}
     >
       <For each={props.photos}>

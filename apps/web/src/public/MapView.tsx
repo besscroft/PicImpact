@@ -201,11 +201,6 @@ function MapCanvas(props: { photos: PublicImage[] }) {
   let popupDispose: (() => void) | null = null;
   const markers = new Map<string, maplibregl.Marker>();
 
-  const mapStyleFor = (darkMode: boolean) =>
-    darkMode
-      ? "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
-      : "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
-
   function openPopup(photo: PublicImage) {
     if (!popup || !map) return;
     const [longitude, latitude] = [Number(photo.lon), Number(photo.lat)];
@@ -281,48 +276,41 @@ function MapCanvas(props: { photos: PublicImage[] }) {
     () => {
       const element = container();
       if (!element) return;
-      // v4 无手动主题开关，跟随系统深浅色切换底图样式（对应 v3 的 next-themes）
-      const media = window.matchMedia("(prefers-color-scheme: dark)");
-      const onSchemeChange = (event: MediaQueryListEvent) => {
-        map?.setStyle(mapStyleFor(event.matches));
-      };
-      media.addEventListener("change", onSchemeChange);
 
-    map = new maplibregl.Map({
-      container: element,
-      style: mapStyleFor(media.matches),
-      center: [121, 31],
-      zoom: 1.5,
-    });
-    map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "top-left");
-    map.addControl(new maplibregl.FullscreenControl(), "top-left");
-    map.addControl(new maplibregl.NavigationControl(), "top-left");
-    map.addControl(new maplibregl.ScaleControl());
+      map = new maplibregl.Map({
+        container: element,
+        style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+        center: [121, 31],
+        zoom: 1.5,
+      });
+      map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "top-left");
+      map.addControl(new maplibregl.FullscreenControl(), "top-left");
+      map.addControl(new maplibregl.NavigationControl(), "top-left");
+      map.addControl(new maplibregl.ScaleControl());
 
-    popup = new maplibregl.Popup({
-      closeButton: false,
-      maxWidth: "320px",
-      className: "map-popup",
-      offset: 8,
-    });
-    popup.on("close", () => {
-      popupDispose?.();
-      popupDispose = null;
-    });
+      popup = new maplibregl.Popup({
+        closeButton: false,
+        maxWidth: "320px",
+        className: "map-popup",
+        offset: 8,
+      });
+      popup.on("close", () => {
+        popupDispose?.();
+        popupDispose = null;
+      });
 
-    map.on("load", syncMarkers);
-    map.on("move", syncMarkers);
+      map.on("load", syncMarkers);
+      map.on("move", syncMarkers);
 
-    onCleanup(() => {
-      media.removeEventListener("change", onSchemeChange);
-      popupDispose?.();
-      popup?.remove();
-      markers.forEach((marker) => marker.remove());
-      markers.clear();
-      map?.remove();
-      map = null;
-      popup = null;
-    });
+      onCleanup(() => {
+        popupDispose?.();
+        popup?.remove();
+        markers.forEach((marker) => marker.remove());
+        markers.clear();
+        map?.remove();
+        map = null;
+        popup = null;
+      });
     },
   );
 

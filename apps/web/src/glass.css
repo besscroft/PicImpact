@@ -1,5 +1,5 @@
 :root {
-  --background: oklch(0.97 0.0029 264.54);
+  --background: #FEFEFD;
   --foreground: oklch(0.2103 0.003 264.51);
   --card: oklch(1 0 0 / 80%);
   --card-foreground: var(--foreground);
@@ -281,26 +281,5 @@
     .admin-sidebar {
       transition: none;
     }
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(:has(.app-shell)) {
-    color-scheme: dark;
-    --background: oklch(0.15 0.003 240);
-    --foreground: oklch(0.9911 0.003 264.51);
-    --primary: oklch(0.98 0.001 240);
-    --primary-foreground: oklch(0.2103 0.003 264.51);
-    --card: oklch(1 0 0 / 4%);
-    --popover: oklch(1 0 0 / 5%);
-    --secondary: oklch(1 0 0 / 8%);
-    --glass-field: oklch(1 0 0 / 8%);
-    --input: oklch(1 0 0 / 4%);
-    --muted-foreground: oklch(0.705 0.006 264.51);
-    --border: oklch(0.28 0.003 264.51);
-    --separator: oklch(1 0 0 / 12%);
-    --glass-backdrop: oklch(0 0 0 / 30%);
-    --glass-overlay-shadow: inset 0 0 1px rgb(255 255 255 / 30%);
-    --destructive: oklch(0.75 0.14 27);
   }
 }
