@@ -311,37 +311,21 @@ export function SwitchRow(props: {
 export function SettingRow(props: {
   icon: JSX.Element;
   title: string;
-  badge?: { label: string; tone?: "primary" | "neutral" };
   action?: JSX.Element;
 }) {
   return (
-    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 max-[760px]:grid-cols-1 max-[760px]:gap-2.5">
-      <div class="flex min-w-0 items-center gap-3">
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-3.5">
+      <div class="flex min-w-0 items-center gap-2 max-[380px]:gap-1.5 sm:gap-3">
         <span
-          class="grid size-8 flex-none place-items-center rounded-lg bg-muted text-foreground"
+          class="grid size-8 flex-none place-items-center rounded-lg bg-muted text-foreground max-[380px]:size-6"
           aria-hidden="true"
         >
           {props.icon}
         </span>
-        <span class="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-foreground">
-          {props.title}
-          <Show when={props.badge}>
-            {(badge) => (
-              <span
-                class={
-                  badge().tone === "primary"
-                    ? `${badgeCls} bg-primary/10 text-primary`
-                    : badgeSecondary
-                }
-              >
-                {badge().label}
-              </span>
-            )}
-          </Show>
-        </span>
+        <span class="whitespace-nowrap text-sm font-medium text-foreground">{props.title}</span>
       </div>
       <Show when={props.action}>
-        <div class="flex flex-none items-center gap-2 max-[760px]:justify-self-start">
+        <div class="flex items-center justify-end gap-2 whitespace-nowrap max-[380px]:[--glass-action-padding:0.375rem]">
           {props.action}
         </div>
       </Show>

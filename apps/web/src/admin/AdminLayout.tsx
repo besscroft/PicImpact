@@ -1,5 +1,8 @@
+import { LogOut } from "@lucide/solid";
+import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/solid/avatar";
 import { Button } from "@ui-sdk/solid/button";
-import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/solid/drawer";
+import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/solid/drawer";
+import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu";
 import { For, Show, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
@@ -7,7 +10,7 @@ import type { AuthUser } from "../auth-client";
 import { IconButton, IconTooltip } from "../components/IconTooltip";
 import { siteConfig } from "../site";
 import type { View } from "../types";
-import { NavIcon, ToolbarIcon, btnPrimary, rowAction } from "./shared";
+import { NavIcon, ToolbarIcon, btnPrimary } from "./shared";
 
 /* 菜单数据：View 既是路由段也是菜单文案的单一来源 */
 export const moduleLabels: Record<View, string> = {
@@ -46,15 +49,12 @@ function moduleLinkCls(active: boolean, rail: boolean) {
   }${rail ? " justify-center px-0" : " justify-start"}`;
 }
 
-/* 红框 1：侧边栏（Logo、菜单、回到首页、用户信息） */
+/* 红框 1：侧边栏（Logo、菜单、回到首页） */
 function AdminSidebar(props: {
   view: () => View;
   rail: () => boolean;
   mobile?: boolean;
-  user: () => AuthUser | null;
-  authConfigured: () => boolean;
   onNavigate: (view: View) => void;
-  onSignOut: () => void;
 }) {
   return (
     <aside
@@ -68,16 +68,18 @@ function AdminSidebar(props: {
           {...trigger}
           href="/"
           aria-label={siteConfig().title}
-          class={`flex h-auto w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+          class={`flex h-auto min-h-11 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
             props.rail() ? "justify-center rounded-icon px-0" : "justify-start rounded-lg"
           }`}
         >
-          <span
-            class="grid size-8 flex-none place-items-center rounded-full border border-sidebar-border text-sm font-semibold text-foreground"
-            aria-hidden="true"
-          >
-            P
-          </span>
+          <Show when={props.rail()}>
+            <span
+              class="grid size-8 flex-none place-items-center rounded-full border border-sidebar-border text-sm font-semibold text-foreground"
+              aria-hidden="true"
+            >
+              P
+            </span>
+          </Show>
           <span
             class={`admin-brand overflow-hidden text-ellipsis whitespace-nowrap text-[0.93rem] font-bold tracking-wide text-foreground ${
               props.rail() ? "hidden" : ""
@@ -132,34 +134,49 @@ function AdminSidebar(props: {
         )} />
       </div>
 
-      <div
-        class={`mt-3 flex items-center gap-2.5 pt-3 ${
-          props.rail() ? "justify-center px-0" : "px-2"
-        }`}
-      >
-        <span
-          class="grid size-[30px] flex-none place-items-center rounded-full bg-sidebar-accent text-xs font-medium text-foreground"
-          aria-hidden="true"
-        >
-          P
-        </span>
-        <div class={`grid min-w-0 leading-tight ${props.rail() ? "hidden" : ""}`}>
-          <span class="truncate text-[0.82rem] font-semibold text-foreground">
-            {props.user()?.name || props.user()?.username || "admin"}
-          </span>
-          <span class="truncate text-[0.7rem] text-muted-foreground">PicImpact v4</span>
-        </div>
-        <Show when={props.authConfigured() && !props.rail()}>
-          <Button
-            class={`ml-auto text-xs text-muted-foreground hover:text-foreground ${rowAction}`}
-            type="button"
-            onClick={props.onSignOut}
-          >
-            退出
-          </Button>
-        </Show>
-      </div>
     </aside>
+  );
+}
+
+function AdminAccountMenu(props: {
+  user: () => AuthUser | null;
+  authConfigured: () => boolean;
+  onNavigate: (view: View) => void;
+  onSignOut: () => void;
+}) {
+  const name = () => props.user()?.name.trim() || props.user()?.username?.trim() || "admin";
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label={`账户菜单：${name()}`}
+        class="grid size-(--glass-control-height) shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-secondary p-0 text-foreground transition-colors hover:bg-accent data-open:bg-accent focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <Avatar aria-hidden="true" class="size-full overflow-hidden rounded-full bg-transparent text-xs font-semibold">
+          <Show when={props.user()?.image}>
+            {(image) => <AvatarImage src={image()} alt="" class="size-full object-cover" />}
+          </Show>
+          <AvatarFallback>{Array.from(name())[0]?.toUpperCase()}</AvatarFallback>
+        </Avatar>
+      </MenuTrigger>
+      <MenuContent side="bottom" align="end" sideOffset={8} class="w-44 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-(--glass-overlay-shadow) backdrop-blur-xl">
+        <MenuGroup>
+          <MenuGroupLabel class="grid min-w-0 gap-0.5 px-2.5 py-2 leading-tight">
+            <span class="truncate text-sm font-semibold">{name()}</span>
+            <span class="text-xs text-muted-foreground">PicImpact v4</span>
+          </MenuGroupLabel>
+          <MenuItem value="account" onSelect={() => props.onNavigate("account")}>
+            <NavIcon view="account" />
+            {moduleLabels.account}
+          </MenuItem>
+          <Show when={props.authConfigured()}>
+            <MenuItem value="sign-out" onSelect={props.onSignOut}>
+              <LogOut size={16} aria-hidden="true" />
+              退出
+            </MenuItem>
+          </Show>
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
   );
 }
 
@@ -168,6 +185,7 @@ function AdminHeader(props: {
   view: () => View;
   sidebarToggle: JSX.Element;
   uploadSaveApi: () => UploadSaveApi | null;
+  accountMenu: JSX.Element;
 }) {
   return (
     <header class="admin-toolbar flex flex-wrap items-center gap-2 px-4 sm:gap-3.5">
@@ -188,6 +206,7 @@ function AdminHeader(props: {
           <span data-show="pending">保存中…</span>
         </Button>
       </Show>
+      {props.accountMenu}
     </header>
   );
 }
@@ -235,16 +254,14 @@ export function AdminLayout(props: {
                 )} />
                 <DrawerBackdrop />
                 <DrawerContent class="mobile-sidebar">
-                  <div class="admin-drawer-heading flex items-center justify-between px-4 py-2">
-                    <DrawerTitle class="m-0 text-base font-semibold">管理菜单</DrawerTitle>
-                    <DrawerClose class={rowAction}>关闭</DrawerClose>
-                  </div>
+                  <DrawerTitle class="sr-only">管理菜单</DrawerTitle>
                   <AdminSidebar {...props} mobile rail={() => false} onNavigate={(view) => { setDrawerOpen(false); props.onNavigate(view); }} />
                 </DrawerContent>
               </Drawer>
             </Show>
           }
           uploadSaveApi={props.uploadSaveApi}
+          accountMenu={<AdminAccountMenu {...props} />}
         />
         {/* 红框 3：内容区 */}
         <div

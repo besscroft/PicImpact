@@ -31,7 +31,6 @@ import { twoFactor } from "../../auth-client";
 
 const btnDangerOutline = `inline-flex h-(--glass-control-height) shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-(--glass-action-padding) text-sm font-medium transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-50 border border-destructive/40 bg-transparent text-destructive hover:bg-destructive/10 ${focusRing}`;
 
-/* 双因素验证设置行：标题 + 状态徽标 + 开关操作；流程弹窗见下方 */
 export function TwoFactorCard(props: {
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
@@ -58,9 +57,6 @@ export function TwoFactorCard(props: {
         <SettingRow
           icon={<Shield class="size-4" aria-hidden="true" />}
           title="双因素验证"
-          badge={
-            props.enabled ? { label: "已开启", tone: "primary" } : { label: "未开启", tone: "neutral" }
-          }
           action={
             <Button
               class={props.enabled ? btnDangerOutline : btnPrimary}

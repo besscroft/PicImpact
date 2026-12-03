@@ -2,7 +2,7 @@ import { render } from "@solidjs/web";
 
 import App from "./App";
 import { toast } from "./notifications";
-import { applySiteConfig, fetchSiteConfig } from "./site";
+import { applySiteConfig, fetchSiteConfig, injectUmami } from "./site";
 import "./styles.css";
 import "./glass.css";
 
@@ -18,4 +18,7 @@ root.addEventListener("invalid", (event) => {
 render(() => <App />, root);
 
 // 启动时读取站点配置并应用标题 / favicon / Umami（失败时保留默认值）
-void fetchSiteConfig().then(applySiteConfig);
+void fetchSiteConfig().then((config) => {
+  applySiteConfig(config);
+  injectUmami(config);
+});

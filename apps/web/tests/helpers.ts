@@ -160,6 +160,16 @@ export class MemoryPicImpactStore implements PicImpactStore {
     this.relations = next;
   }
 
+  async setImagesAlbum(ids: string[], albumValue: string | null) {
+    if (albumValue !== null && this.albumMap.get(albumValue)?.del !== 0) return null;
+    const targets = new Set(ids.filter((id) => this.imageMap.get(id)?.del === 0));
+    this.relations = new Set([...this.relations].filter((value) => !targets.has(value.split("::")[0])));
+    if (albumValue !== null) {
+      for (const imageId of targets) this.relations.add(relationKey({ imageId, album_value: albumValue }));
+    }
+    return targets.size;
+  }
+
   async deleteImage(id: string) {
     return (await this.deleteImages([id])) > 0;
   }

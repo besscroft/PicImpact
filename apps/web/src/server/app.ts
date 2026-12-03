@@ -60,6 +60,10 @@ const batchDeleteSchema = z.object({
   ids: z.array(z.string().min(1)).min(1),
 });
 
+const batchAlbumSchema = batchDeleteSchema.extend({
+  album_value: albumBindSchema.shape.album_value.nullable(),
+});
+
 const batchVisibilitySchema = z.object({
   ids: z.array(z.string().min(1)).min(1),
   field: z.enum(["show", "show_on_mainpage"]),
@@ -318,7 +322,10 @@ export function createApp(options: {
    */
   app.get("/api/public/site", async (c) => {
     c.header("Cache-Control", "public, max-age=60");
-    return c.json({ data: await readSiteConfig(options.store) });
+    const config = await readSiteConfig(options.store);
+    const umamiAnalytics = config.umamiAnalytics.trim();
+    const umamiHost = config.umamiHost.trim() || (umamiAnalytics ? "https://cloud.umami.is/script.js" : "");
+    return c.json({ data: { ...config, umamiHost, umamiAnalytics } });
   });
 
   app.get("/api/health", (c) =>
@@ -547,6 +554,13 @@ export function createApp(options: {
   app.post("/api/photos/batch-visibility", async (c) => {
     const input = parseBody(batchVisibilitySchema, await c.req.json().catch(() => null));
     const updated = await options.store.updateImagesVisibility(input.ids, input.field, input.value);
+    return c.json({ data: { updated } });
+  });
+
+  app.post("/api/photos/batch-album", async (c) => {
+    const input = parseBody(batchAlbumSchema, await c.req.json().catch(() => null));
+    const updated = await options.store.setImagesAlbum(input.ids, input.album_value);
+    if (updated === null) return c.json(jsonError("找不到所选相册，可能已被删除", 400), 400);
     return c.json({ data: { updated } });
   });
 

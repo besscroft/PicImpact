@@ -1,4 +1,4 @@
-import { Check, ListChecks, LoaderCircle, RefreshCw, Replace, SquarePen, X } from "@lucide/solid";
+import { Check, FolderInput, ListChecks, LoaderCircle, Maximize, RefreshCw, SquarePen, X } from "@lucide/solid";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -19,6 +19,7 @@ import {
   DialogClose,
   DialogContent,
   DialogTitle,
+  DialogTrigger,
 } from "@ui-sdk/solid/dialog";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { animate } from "motion";
@@ -26,7 +27,6 @@ import { animate } from "motion";
 import {
   EXIF_ROWS,
   EmptyState,
-  ChoiceSelect,
   FilterSelect,
   PHOTO_PAGE_SIZE,
   SwitchRow,
@@ -56,7 +56,9 @@ import {
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
 import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
+import { PreviewZoomContent } from "../public/PreviewZoom";
 import type { AdminPhotoPage, Album, Photo } from "../types";
+import { BatchAlbumDialog } from "./BatchAlbumDialog";
 
 /* 卡片操作统一为图标按钮，参考 v3 的简约样式 */
 const iconActionCls = `inline-flex size-(--glass-control-height) shrink-0 cursor-pointer items-center justify-center rounded-icon border border-border bg-background p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
@@ -88,8 +90,7 @@ export function PhotosView(props: {
   const [editing, setEditing] = createSignal<Photo | null>(null);
   const [viewing, setViewing] = createSignal<Photo | null>(null);
   const [savingVisibility, setSavingVisibility] = createSignal(false);
-  const [binding, setBinding] = createSignal<Photo | null>(null);
-  const [bindAlbum, setBindAlbum] = createSignal("");
+  const [batchAlbumIds, setBatchAlbumIds] = createSignal<string[] | null>(null);
   const [batchSelecting, setBatchSelecting] = createSignal(false);
   const [batchIds, setBatchIds] = createSignal<string[]>([]);
   const [batchBusy, setBatchBusy] = createSignal(false);
@@ -119,11 +120,11 @@ export function PhotosView(props: {
     () => {
       void (async () => {
         try {
-          const response = await getJson<{ cameras: string[]; lenses: string[] }>(
+          const { data } = await getJson<{ data: { cameras: string[]; lenses: string[] } }>(
             "/api/photos/camera-lens-list",
           );
-          setCameras(response.cameras ?? []);
-          setLenses(response.lenses ?? []);
+          setCameras(data.cameras);
+          setLenses(data.lenses);
         } catch {
           // 相机/镜头筛选列表加载失败时保持为空
         }
@@ -303,28 +304,6 @@ export function PhotosView(props: {
     }
   }
 
-  async function submitBindAlbum(event: SubmitEvent) {
-    event.preventDefault();
-    const target = binding();
-    const albumValue = bindAlbum();
-    if (!target || !albumValue) return;
-    try {
-      const response = await fetch(`/api/photos/${encodeURIComponent(target.id)}/album`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ album_value: albumValue }),
-      });
-      if (!response.ok) throw new Error("相册绑定失败");
-      setBinding(null);
-      setBindAlbum("");
-      toast.success("相册已绑定");
-      reload();
-      void props.onChanged();
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "相册绑定失败");
-    }
-  }
-
   function exitBatchSelection() {
     setBatchSelecting(false);
     setBatchIds([]);
@@ -400,7 +379,7 @@ export function PhotosView(props: {
   const batchActionLabel = () => batchSelecting() ? "取消批量操作" : "批量操作";
 
   return (
-    <section class={`@container flex flex-col gap-5 min-[1010px]:h-full ${batchSelecting() ? "pb-[calc(9rem+env(safe-area-inset-bottom))] min-[760px]:pb-20" : ""}`}>
+    <section class="@container flex flex-col gap-5 min-[1010px]:h-full">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div class="flex flex-wrap gap-2">
           <FilterSelect
@@ -487,7 +466,7 @@ export function PhotosView(props: {
             <div class="min-w-0 flex-1 min-[1010px]:flex min-[1010px]:min-h-0 min-[1010px]:flex-col">
               <div
                 ref={listGrid}
-                class={`${photoGridCls} no-scrollbar min-[1010px]:overflow-y-auto`}
+                class={`${photoGridCls} no-scrollbar min-[1010px]:overflow-y-auto ${batchSelecting() ? "pb-[calc(9rem+env(safe-area-inset-bottom))] min-[760px]:pb-20" : ""}`}
               >
                 <For each={photos()}>
                   {(photo) => (
@@ -564,12 +543,6 @@ export function PhotosView(props: {
             <Show when={viewing()}>
               <PhotoInspector
                 photo={viewing()!}
-                onBind={() => {
-                  const current = viewing();
-                  if (!current) return;
-                  setBinding(current);
-                  setBindAlbum(current.album_value ?? "");
-                }}
                 onEdit={() => {
                   const current = viewing();
                   if (current) setEditing(current);
@@ -601,38 +574,18 @@ export function PhotosView(props: {
         )}
       </Show>
 
-      <Show when={binding()}>
-        {(photo) => (
-          <Dialog
-            defaultOpen
-            onOpenChange={(open) => {
-              if (!open) setBinding(null);
+      <Show when={batchAlbumIds()}>
+        {(ids) => (
+          <BatchAlbumDialog
+            ids={ids()}
+            albums={props.albums}
+            onClose={() => setBatchAlbumIds(null)}
+            onSaved={() => {
+              setBatchAlbumIds(null);
+              reload();
+              void props.onChanged();
             }}
-          >
-            <DialogBackdrop class={dialogBackdropCls} />
-            <DialogContent class={`${dialogContentCls} w-[min(520px,100%)]`} aria-label="绑定相册">
-              <form class="flex min-h-0 flex-1 flex-col" onSubmit={submitBindAlbum}>
-                <header class={dialogHeadingCls}>
-                  <DialogTitle class={dialogTitleCls}>绑定相册</DialogTitle>
-                  <DialogClose class={rowAction}>关闭</DialogClose>
-                </header>
-                <div class={dialogBodyCls}>
-                  <ChoiceSelect
-                    label="相册"
-                    placeholder="请选择相册"
-                    value={bindAlbum()}
-                    options={props.albums.map((item) => ({ value: item.album_value, label: item.name }))}
-                    onChange={setBindAlbum}
-                  />
-                </div>
-                <footer class={dialogFooterCls}>
-                  <Button class={btnPrimary} type="submit" disabled={!bindAlbum()}>
-                    更新
-                  </Button>
-                </footer>
-              </form>
-            </DialogContent>
-          </Dialog>
+          />
         )}
       </Show>
 
@@ -651,6 +604,10 @@ export function PhotosView(props: {
                 {allLoadedSelected() ? "取消全选" : "全选"}
               </Button>
             </div>
+            <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => setBatchAlbumIds([...batchIds()])}>
+              <FolderInput class="size-4" aria-hidden="true" />
+              修改相册
+            </Button>
             <div class="flex items-center gap-1.5 whitespace-nowrap">
               <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show", 0, "已显示所选图片")}>
                 显示
@@ -838,12 +795,23 @@ type InspectorBodyProps = {
 };
 
 function PhotoInspector(props: InspectorBodyProps & {
-  onBind: () => void;
   onEdit: () => void;
   onRetryProcessing: () => void;
   onClose: () => void;
 }) {
   const photo = () => props.photo;
+  const originalUrl = () => {
+    const source = photo().type === 2 ? photo().video_url || photo().url : photo().url;
+    if (!source) return null;
+    try {
+      const url = new URL(source, window.location.href);
+      return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    } catch {
+      return null;
+    }
+  };
+  const originalLabel = () => photo().type === 2 ? "查看原视频" : "查看原图";
+  const [originalOpen, setOriginalOpen] = createSignal(false);
   let inspector!: HTMLElement;
   // 两段式挂载：外壳（标题栏+骨架）随滑入动画先上屏，动画结束后再挂大图/EXIF 等重内容，
   // 避免首帧「建 DOM + 网格重排 + 图片解码」和动画抢主线程导致卡顿
@@ -889,14 +857,35 @@ function PhotoInspector(props: InspectorBodyProps & {
               重试处理
             </Button>
           </Show>
-          <IconButton
-            class={iconActionCls}
-            type="button"
-            aria-label="绑定相册"
-            onClick={() => props.onBind()}
-          >
-            <Replace class="size-4" aria-hidden="true" />
-          </IconButton>
+          <Show when={originalUrl()}>
+            {(url) => (
+              <Dialog open={originalOpen()} onOpenChange={setOriginalOpen}>
+                <DialogTrigger render={(trigger) => (
+                  <IconButton {...trigger} class={iconActionCls} aria-label={originalLabel()}>
+                    <Maximize class="size-4" aria-hidden="true" />
+                  </IconButton>
+                )} />
+                <Show when={photo().type === 2} fallback={
+                  <Show when={originalOpen() && url()} keyed>{(source) => (
+                    <PreviewZoomContent source={source} title={photo().title || photo().image_name || "原图"} />
+                  )}</Show>
+                }>
+                  <DialogBackdrop class={dialogBackdropCls} />
+                  <DialogContent class={dialogContentCls}>
+                    <header class={`${dialogHeadingCls} gap-3`}>
+                      <DialogTitle class={`${dialogTitleCls} min-w-0 truncate`}>
+                        {photo().title || photo().image_name || originalLabel()}
+                      </DialogTitle>
+                      <DialogClose class={rowAction}>关闭</DialogClose>
+                    </header>
+                    <Show when={url()} keyed>{(source) => (
+                      <OriginalVideo source={source} label={photo().title || photo().image_name || "原视频"} />
+                    )}</Show>
+                  </DialogContent>
+                </Show>
+              </Dialog>
+            )}
+          </Show>
           <IconButton
             class={iconActionCls}
             type="button"
@@ -920,6 +909,22 @@ function PhotoInspector(props: InspectorBodyProps & {
         </Show>
       </div>
     </aside>
+  );
+}
+
+function OriginalVideo(props: { source: string; label: string }) {
+  const [status, setStatus] = createSignal<"loading" | "ready" | "error">("loading");
+
+  return (
+    <div class="relative grid h-[min(68dvh,42rem)] min-h-0 place-items-center overflow-hidden bg-muted">
+      <Show when={status() !== "error"} fallback={<p class="px-4 text-center text-sm text-muted-foreground" role="status">无法预览原文件</p>}>
+        <video class="absolute inset-0 size-full object-contain" src={props.source} aria-label={props.label} controls playsinline preload="metadata"
+          onLoadedMetadata={() => setStatus("ready")} onError={() => setStatus("error")} />
+        <Show when={status() === "loading"}>
+          <p class="pointer-events-none absolute rounded-md bg-background px-3 py-1.5 text-sm text-muted-foreground" role="status">正在加载原文件…</p>
+        </Show>
+      </Show>
+    </div>
   );
 }
 

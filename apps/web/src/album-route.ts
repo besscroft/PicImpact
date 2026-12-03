@@ -1,5 +1,5 @@
 const reservedSegments = new Set(["admin", "api", "assets", "map", "p", "preview", "tags"]);
-const reservedFiles = new Set(["/favicon.svg", "/index.html"]);
+const reservedFiles = new Set(["/favicon.ico", "/favicon.svg", "/index.html"]);
 
 export function isReservedAlbumRoute(path: string): boolean {
   const pathname = new URL(`https://picimpact.invalid/${path.trim().replace(/^[/\\]+/, "")}`).pathname;

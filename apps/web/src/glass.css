@@ -92,12 +92,6 @@
     box-shadow: var(--admin-card-shadow);
   }
 
-  .admin-drawer-heading {
-    position: relative;
-    z-index: 1;
-    box-shadow: 0 6px 16px -8px oklch(0 0 0 / 16%);
-  }
-
   .admin-toolbar {
     margin-bottom: 0.75rem;
     padding-block: 0.625rem;
@@ -123,7 +117,7 @@
     border-color: var(--separator);
   }
 
-  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="select-content"], [data-slot="drawer-content"], .gallery-map-popup) {
+  :is([data-slot="dialog-content"]:not(:where(.preview-zoom)), [data-slot="alert-dialog-content"], [data-slot="select-content"], [data-slot="drawer-content"], .gallery-map-popup) {
     border: 1px solid var(--border);
     border-radius: var(--glass-panel-radius);
     background: var(--popover);
@@ -136,7 +130,7 @@
   }
 
   @media (max-width: 760px) {
-    &:has(.app-shell) :is([data-slot="dialog-content"]:not(.album-create-dialog), [data-slot="alert-dialog-content"]) {
+    &:has(.app-shell) :is([data-slot="dialog-content"]:not(.album-create-dialog, .preview-zoom), [data-slot="alert-dialog-content"]) {
       max-width: calc(100% - 2rem);
     }
   }
@@ -181,7 +175,7 @@
     max-height: none;
     gap: 0;
     padding: 0;
-    border-radius: 0 var(--glass-panel-radius) var(--glass-panel-radius) 0;
+    border-radius: 0;
   }
 
   :is(.action-primary, .action-outline, .action-danger, .action-secondary) {

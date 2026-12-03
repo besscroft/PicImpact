@@ -119,9 +119,10 @@ sign-in requires the site to be served over HTTPS or `localhost`.
 The 配置 module stores site display settings in the `configs` table:
 `custom_title` (site title, defaults to PicImpact), `custom_favicon_url`
 (favicon URL), `custom_author`, and Umami analytics via `umami_host` (the
-`script.js` URL) and `umami_analytics` (website ID). The public endpoint
-`GET /api/public/site` exposes only these display values, and the client
-applies the title, favicon, and Umami script at startup.
+full script URL for self-hosted Umami) and `umami_analytics` (website ID).
+With a website ID and no custom URL, `GET /api/public/site` defaults to
+`https://cloud.umami.is/script.js`, as in v3. Without a website ID, the
+client does not load the script. Umami changes take effect on page reload.
 
 ## Testing
 

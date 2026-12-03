@@ -1,4 +1,4 @@
-import { Grid2X2, MapPin, Search, Target } from "@lucide/solid";
+import { MapPin, MonitorDot, Search, Target } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
@@ -149,7 +149,7 @@ export function PublicNav() {
               href="/admin"
               aria-label="管理"
             >
-              <Grid2X2 class="size-[18px]" aria-hidden="true" />
+              <MonitorDot class="size-[18px]" aria-hidden="true" />
             </a>
           )} />
         </div>

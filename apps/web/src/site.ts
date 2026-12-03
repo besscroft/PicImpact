@@ -32,13 +32,13 @@ export async function fetchSiteConfig(): Promise<SiteConfig> {
   }
 }
 
-/** 把站点配置应用到浏览器环境：标题、favicon、Umami 统计脚本。 */
+/** 把站点配置应用到浏览器环境：标题、favicon。 */
 export function applySiteConfig(config: SiteConfig) {
   if (typeof document === "undefined") return;
   setSiteConfig(config);
   if (config.title) document.title = config.title;
 
-  const faviconHref = config.faviconUrl || "/favicon.svg";
+  const faviconHref = config.faviconUrl || "/favicon.ico";
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) {
     link = document.createElement("link");
@@ -46,14 +46,12 @@ export function applySiteConfig(config: SiteConfig) {
     document.head.appendChild(link);
   }
   if (link.href !== faviconHref) link.href = faviconHref;
-
-  injectUmami(config);
 }
 
 let umamiInjected = false;
 
 /** Umami：脚本地址与 Website ID 都配置后才注入，整个页面生命周期只注入一次。 */
-function injectUmami(config: SiteConfig) {
+export function injectUmami(config: SiteConfig) {
   if (umamiInjected) return;
   if (!config.umamiHost || !config.umamiAnalytics) return;
   if (!/^https?:\/\//i.test(config.umamiHost)) return;

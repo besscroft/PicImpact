@@ -378,6 +378,7 @@ describe("PicImpact web API", () => {
     "/travel/preview/photo-1",
     "/travel/preview/",
     "/assets",
+    "/favicon.ico",
     "/favicon.svg",
     "/index.html",
     "//map/",
@@ -879,7 +880,7 @@ describe("PicImpact web API", () => {
       body: JSON.stringify({
         title: "我的影集",
         faviconUrl: "https://cdn.example.test/favicon.ico",
-        umamiHost: "https://cloud.umami.is/script.js",
+        umamiHost: "https://analytics.example.test/script.js",
         umamiAnalytics: "umami-site-id",
       }),
     });
@@ -888,13 +889,15 @@ describe("PicImpact web API", () => {
       data: {
         title: "我的影集",
         faviconUrl: "https://cdn.example.test/favicon.ico",
-        umamiHost: "https://cloud.umami.is/script.js",
+        umamiHost: "https://analytics.example.test/script.js",
         umamiAnalytics: "umami-site-id",
       },
     });
 
     const updated = await app.request("http://localhost/api/public/site");
-    expect(await updated.json()).toMatchObject({ data: { title: "我的影集" } });
+    expect(await updated.json()).toMatchObject({
+      data: { title: "我的影集", umamiHost: "https://analytics.example.test/script.js" },
+    });
 
     // 清空：空字符串存为 null，读取时回落默认标题
     const cleared = await app.request("http://localhost/api/site", {
@@ -905,6 +908,21 @@ describe("PicImpact web API", () => {
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toMatchObject({
       data: { title: "PicImpact", author: "" },
+    });
+  });
+
+  it("uses Umami Cloud for a v3 Website ID with no custom script URL", async () => {
+    const store = new MemoryPicImpactStore();
+    await store.upsertConfig({ config_key: "umami_analytics", config_value: "umami-site-id" });
+    await store.upsertConfig({ config_key: "umami_host", config_value: "" });
+    const app = createApp({ store });
+
+    const settings = await app.request("/api/site");
+    expect(await settings.json()).toMatchObject({ data: { umamiHost: "", umamiAnalytics: "umami-site-id" } });
+
+    const site = await app.request("/api/public/site");
+    expect(await site.json()).toMatchObject({
+      data: { umamiHost: "https://cloud.umami.is/script.js", umamiAnalytics: "umami-site-id" },
     });
   });
 

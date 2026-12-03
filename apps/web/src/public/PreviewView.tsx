@@ -98,7 +98,6 @@ export function PublicPreview(props: {
   const [playing, setPlaying] = createSignal(false);
   const [strip, setStrip] = createSignal<HTMLDivElement>();
   const [closeButton, setCloseButton] = createSignal<HTMLButtonElement>();
-  const [mobileClose, setMobileClose] = createSignal<HTMLButtonElement>();
   const [mediaError, setMediaError] = createSignal(false);
   const [displayed, setDisplayed] = createSignal<{ id: string; source: string; original?: string }>();
   const [visiblePhoto, setVisiblePhoto] = createSignal<PublicImage>();
@@ -245,8 +244,7 @@ export function PublicPreview(props: {
     return () => cancelAnimationFrame(frame);
   });
 
-  createEffect(() => closeButton() && mobileClose() ? [closeButton()!, mobileClose()!] : undefined, (buttons) => {
-    const button = buttons?.find((element) => element.getClientRects().length);
+  createEffect(closeButton, (button) => {
     if (!button) return;
     const opener = document.activeElement;
     button.focus({ preventScroll: true });
@@ -267,8 +265,32 @@ export function PublicPreview(props: {
 
   return (
     <main class={`photo-preview${props.album === undefined ? "" : " preview-overlay"}`} aria-label="照片预览">
-      <IconButton class="preview-icon preview-mobile-close" type="button" ref={setMobileClose} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></IconButton>
       <div class="preview-layout">
+        <div class="preview-toolbar">
+          <div class="preview-actions" role="group" aria-label="照片操作">
+            <Show when={current()}>{(item) => (
+              <>
+                <Show when={item().url || item().video_url}>{(source) => (
+                  <IconButton class="preview-icon" type="button" aria-label="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><Copy strokeWidth={1.7} aria-hidden="true" /></IconButton>
+                )}</Show>
+                <IconButton class="preview-icon" type="button" aria-label="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><Link strokeWidth={1.7} aria-hidden="true" /></IconButton>
+                <Show when={item().url || item().video_url}>
+                  <IconButton class="preview-icon" type="button" aria-label="下载原文件"
+                    disabled={downloadProgress() !== undefined} pendingAnnouncement="" onClick={() => startDownload(item())}>
+                    <Download strokeWidth={1.7} aria-hidden="true" />
+                  </IconButton>
+                </Show>
+                <Show when={still() || original()}>
+                  <IconButton class="preview-icon" type="button" aria-label="全屏缩放" onClick={() => setZoom(true)}><Maximize strokeWidth={1.7} aria-hidden="true" /></IconButton>
+                </Show>
+              </>
+            )}</Show>
+            <IconButton class="preview-icon preview-close" type="button" ref={setCloseButton} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></IconButton>
+          </div>
+          <Show when={downloadProgress() !== undefined}>
+            <PreviewProgress class="preview-download-progress" value={downloadProgress() ?? null} label="正在下载原文件…" />
+          </Show>
+        </div>
         <section class="preview-viewer" aria-label="相册照片" aria-busy={!current() && !error() ? "true" : "false"}>
           <div class="preview-stage" style={{ "--preview-media-aspect": visibleAspect() ?? photoAspect(current()) }}
             onTouchStart={(event) => { const point = event.touches[0]; start = event.touches.length === 1 && !(event.target instanceof Element && event.target.closest("video,button")) ? { x: point.clientX, y: point.clientY } : undefined; }}
@@ -329,32 +351,10 @@ export function PublicPreview(props: {
           </Show>
         </section>
         <aside class="preview-inspector" aria-label="照片信息">
-          <div class="preview-inspector-heading">
-            <h1>{current() ? photoTitle(current()!) : error() ? "照片不可用" : "照片信息"}</h1>
-            <IconButton class="preview-icon preview-desktop-close" type="button" ref={setCloseButton} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></IconButton>
-          </div>
           <Show when={current()} fallback={<Show when={!error()}>
             <div class="preview-inspector-placeholder" aria-hidden="true"><span /><span /><span /><span /></div>
           </Show>}>{(item) => (
             <>
-              <div class="preview-actions" aria-label="照片操作">
-                <Show when={item().url || item().video_url}>{(source) => (
-                  <IconButton class="preview-icon" type="button" aria-label="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><Copy strokeWidth={1.7} aria-hidden="true" /></IconButton>
-                )}</Show>
-                <IconButton class="preview-icon" type="button" aria-label="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><Link strokeWidth={1.7} aria-hidden="true" /></IconButton>
-                <Show when={item().url || item().video_url}>
-                  <IconButton class="preview-icon" type="button" aria-label="下载原文件"
-                    disabled={downloadProgress() !== undefined} pendingAnnouncement="" onClick={() => startDownload(item())}>
-                    <Download strokeWidth={1.7} aria-hidden="true" />
-                  </IconButton>
-                </Show>
-                <Show when={still() || original()}>
-                  <IconButton class="preview-icon" type="button" aria-label="全屏缩放" onClick={() => setZoom(true)}><Maximize strokeWidth={1.7} aria-hidden="true" /></IconButton>
-                </Show>
-                <Show when={downloadProgress() !== undefined}>
-                  <PreviewProgress class="preview-download-progress" value={downloadProgress() ?? null} label="正在下载原文件…" />
-                </Show>
-              </div>
               <PreviewFacts photo={item()} source={analysisSource()}
                 analysisVisible={Boolean(video() ? !playing() && still() : original() || still())}
                 mediaError={mediaError()} />
@@ -452,7 +452,7 @@ function PreviewFacts(props: { photo: PublicImage; source: string | null; analys
     const { width, height, album_name, album_license } = props.photo;
     const date = exif("dateTime");
     return {
-      basic: [["尺寸", width && height ? `${width} × ${height}` : null], ["像素", width && height ? `${(width * height / 1_000_000).toFixed(1)} MP` : null], ["拍摄时间", date && formatExifDateTime(date)], ["色彩空间", exif("color_space")], ["相册", album_name], ["许可协议", album_license]],
+      basic: [["名称", photoTitle(props.photo)], ["尺寸", width && height ? `${width} × ${height}` : null], ["像素", width && height ? `${(width * height / 1_000_000).toFixed(1)} MP` : null], ["拍摄时间", date && formatExifDateTime(date)], ["色彩空间", exif("color_space")], ["相册", album_name], ["许可协议", album_license]],
       capture: [["焦段", exif("focal_length")], ["光圈", exif("f_number")], ["快门", exif("exposure_time")], ["ISO", exif("iso_speed_rating")]],
       gear: [["相机", [exif("make"), exif("model")].filter(Boolean).join(" ")], ["镜头", exif("lens_model")]],
       mode: [["曝光程序", exif("exposure_program")], ["曝光模式", exif("exposure_mode")], ["白平衡", exif("white_balance")]],

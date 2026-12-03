@@ -1,5 +1,6 @@
 import { ChevronRight, Database, Plus } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/solid/field";
 import { FileInput, FileInputTrigger } from "@ui-sdk/solid/file-input";
 import { Input } from "@ui-sdk/solid/input";
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
@@ -317,6 +318,7 @@ const SITE_CONFIG_GROUPS: Array<{
     label: string;
     placeholder: string;
     wide?: boolean;
+    description?: string;
   }>;
 }> = [
   {
@@ -330,8 +332,20 @@ const SITE_CONFIG_GROUPS: Array<{
   {
     label: "统计",
     fields: [
-      { key: "umamiHost", label: "Umami 脚本地址", placeholder: "https://cloud.umami.is/script.js", wide: true },
-      { key: "umamiAnalytics", label: "Umami Website ID", placeholder: "" },
+      {
+        key: "umamiHost",
+        label: "Umami 脚本地址（可选）",
+        placeholder: "https://cloud.umami.is/script.js",
+        description: "留空使用 Umami Cloud；自托管请填写完整脚本地址。",
+        wide: true,
+      },
+      {
+        key: "umamiAnalytics",
+        label: "Umami Website ID",
+        placeholder: "",
+        description: "留空则不启用统计，保存后刷新页面生效。",
+        wide: true,
+      },
     ],
   },
 ];
@@ -413,7 +427,6 @@ function SiteConfigPanel() {
       }
       if (body?.data) {
         setDraft(body.data);
-        // 立即让当前页面生效：标题 / favicon / Umami
         applySiteConfig(body.data);
       }
       toast.success("站点配置已保存");
@@ -443,10 +456,8 @@ function SiteConfigPanel() {
                 <div class={siteFieldGrid}>
                   <For each={group.fields}>
                     {(field) => (
-                      <label
-                        class={`${siteFieldClass(field.wide)} ${labelCls}`}
-                      >
-                        {field.label}
+                      <Field class={siteFieldClass(field.wide)}>
+                        <FieldLabel class={labelCls}>{field.label}</FieldLabel>
                         <Input
                           class={inputCls}
                           type={field.key === "faviconUrl" || field.key === "umamiHost" ? "url" : "text"}
@@ -454,7 +465,10 @@ function SiteConfigPanel() {
                           placeholder={field.placeholder}
                           onValueChange={(value) => setDraft({ ...draft(), [field.key]: value })}
                         />
-                      </label>
+                        <Show when={field.description}>
+                          <FieldDescription class="text-xs text-muted-foreground">{field.description}</FieldDescription>
+                        </Show>
+                      </Field>
                     )}
                   </For>
                 </div>

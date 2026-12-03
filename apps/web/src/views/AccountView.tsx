@@ -11,7 +11,7 @@ import {
 } from "@ui-sdk/solid/dialog";
 import { Input } from "@ui-sdk/solid/input";
 import { toast } from "../notifications";
-import { Show, createEffect, createMemo, createSignal } from "solid-js";
+import { Show, createEffect, createSignal } from "solid-js";
 
 import {
   SaveButton,
@@ -57,13 +57,6 @@ export function AccountView(props: {
   const [passkeysError, setPasskeysError] = createSignal<string>();
   const [sessionVersion, setSessionVersion] = createSignal(0);
   let panelHeading: HTMLHeadingElement | undefined;
-  const passkeyStatus = createMemo(() => {
-    if (passkeysError()) return "读取失败";
-    const count = passkeys()?.length;
-    if (count === undefined) return "读取中…";
-    return count ? `已注册 ${count} 个` : "未注册";
-  });
-
   async function loadPasskeys() {
     setPasskeysError(undefined);
     const result = await passkey.list();
@@ -99,7 +92,7 @@ export function AccountView(props: {
               void reloadProfile();
             }}
           />
-          <section class={`${cardCls} p-5`}>
+          <section class={`${cardCls} p-5 max-[380px]:px-2.5`}>
             <div class="mb-3 flex items-baseline justify-between gap-3">
               <h2 class="m-0 shrink-0 text-lg font-semibold tracking-tight text-foreground">安全</h2>
               <p class={`m-0 text-right ${metaCls}`}>管理登录方式和已登录的设备。</p>
@@ -111,7 +104,6 @@ export function AccountView(props: {
                 <SettingRow
                   icon={<KeyRound class="size-4" aria-hidden="true" />}
                   title="Passkey"
-                  badge={{ label: passkeyStatus() }}
                   action={
                     <Button
                       class={panel() === "passkeys" ? btnPrimary : btnOutline}

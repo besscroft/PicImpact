@@ -4,10 +4,19 @@ import { Show, createEffect, createSignal } from "solid-js";
 import { IconButton, IconTooltip } from "../components/IconTooltip";
 import { loadPhotoImage } from "./photo-analysis";
 import type { createPreviewRenderer } from "./preview-webgl";
+import "./preview-zoom.css";
 
 type Point = { x: number; y: number };
 
 export function PreviewZoom(props: { title: string; source: string; fallback?: string | null; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
+      <PreviewZoomContent title={props.title} source={props.source} fallback={props.fallback} />
+    </Dialog>
+  );
+}
+
+export function PreviewZoomContent(props: { title: string; source: string; fallback?: string | null }) {
   const [stage, setStage] = createSignal<HTMLDivElement>();
   const [canvas, setCanvas] = createSignal<HTMLCanvasElement>();
   const [imageSize, setImageSize] = createSignal({ width: 0, height: 0 });
@@ -104,7 +113,6 @@ export function PreviewZoom(props: { title: string; source: string; fallback?: s
   }
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <DialogContent class="preview-zoom" onKeyDown={(event) => {
         if (event.key === "+" || event.key === "=") zoom(1.5);
         else if (event.key === "-") zoom(1 / 1.5);
@@ -131,20 +139,22 @@ export function PreviewZoom(props: { title: string; source: string; fallback?: s
           }} onPointerMove={movePointer}
           onLostPointerCapture={(event) => { pointers.delete(event.pointerId); }}
           onDblClick={(event) => { if (view().scale > 1) reset(); else zoom(2, local({ x: event.clientX, y: event.clientY })); }}>
-          <Show when={!failed()} fallback={<p role="status">无法显示这张照片，请下载原图。</p>}>
+          <Show when={!failed()} fallback={<p role="status">无法预览这张照片。</p>}>
             <img src={source()} alt={props.title} draggable={false} hidden={Boolean(renderer())}
               style={{ transform: `translate(${view().x}px, ${view().y}px) scale(${view().scale})` }}
               onLoad={(event) => setImageSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
               onError={() => {
-              if (props.fallback && props.fallback !== source()) setUsingFallback(true);
+                if (props.fallback && props.fallback !== source()) setUsingFallback(true);
                 else setFailed(true);
               }} />
             <Show when={source()} keyed>
               {(url) => <canvas class="preview-zoom-canvas" data-source={url} ref={setCanvas} hidden={!renderer()} aria-hidden="true" />}
             </Show>
+            <Show when={!imageSize().width}>
+              <p class="preview-zoom-status" role="status">正在加载照片…</p>
+            </Show>
           </Show>
         </div>
       </DialogContent>
-    </Dialog>
   );
 }

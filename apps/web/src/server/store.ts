@@ -131,6 +131,7 @@ export interface PicImpactStore {
   deleteAlbum(id: string): Promise<boolean>;
   upsertConfig(input: ConfigInput): Promise<BackupConfigRecord>;
   setImageAlbum(imageId: string, albumValue: string): Promise<void>;
+  setImagesAlbum(ids: string[], albumValue: string | null): Promise<number | null>;
   deleteImage(id: string): Promise<boolean>;
   deleteImages(ids: string[]): Promise<number>;
   updateImagesVisibility(
@@ -879,6 +880,32 @@ export class DrizzlePicImpactStore implements PicImpactStore {
         .insert(imagesAlbumsRelation)
         .values({ imageId, album_value: albumValue })
         .onConflictDoNothing();
+    });
+  }
+
+  async setImagesAlbum(ids: string[], albumValue: string | null) {
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0) return 0;
+    return this.db.transaction(async (tx) => {
+      if (albumValue !== null) {
+        const [album] = await tx.select({ id: albums.id }).from(albums)
+          .where(and(eq(albums.album_value, albumValue), eq(albums.del, 0)))
+          .for("share");
+        if (!album) return null;
+      }
+      const targets = await tx.select({ id: images.id }).from(images)
+        .where(and(inArray(images.id, uniqueIds), eq(images.del, 0)))
+        .orderBy(asc(images.id))
+        .for("update", { of: images });
+      if (targets.length === 0) return 0;
+
+      await tx.delete(imagesAlbumsRelation)
+        .where(inArray(imagesAlbumsRelation.imageId, targets.map(({ id }) => id)));
+      if (albumValue !== null) {
+        await tx.insert(imagesAlbumsRelation)
+          .values(targets.map(({ id }) => ({ imageId: id, album_value: albumValue })));
+      }
+      return targets.length;
     });
   }
 
