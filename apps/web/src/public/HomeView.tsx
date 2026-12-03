@@ -1,4 +1,4 @@
-import { MapPin, MonitorDot, Search, Target } from "@lucide/solid";
+import { Layers, MapPin, MonitorDot, Search, Target } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
@@ -7,8 +7,9 @@ import { exifField } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
 import { IconButton, IconTooltip } from "../components/IconTooltip";
+import { libraryHref, libraryPath, type LibraryFilter } from "../library";
 import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
-import { previewRoute } from "../router";
+import { libraryRoute, previewRoute } from "../router";
 import { siteConfig, siteConfigReady } from "../site";
 import type { PublicImage, PublicImagePage } from "../types";
 import { PublicPreview } from "./PreviewView";
@@ -19,13 +20,17 @@ const skeletonRatios = [
   "3 / 5", "1 / 1", "5 / 6", "6 / 5", "3 / 4", "4 / 5",
 ];
 
-export function PublicHome(props: { album: string }) {
+export function PublicHome(props: { album?: string; library?: LibraryFilter }) {
   const [feed, setFeed] = createSignal<PublicImagePage>();
   const photos = () => feed()?.data ?? [];
   const [loading, setLoading] = createSignal(true);
   const [loadingMore, setLoadingMore] = createSignal(false);
   const [loadFailed, setLoadFailed] = createSignal(false);
   let request = 0;
+  const feedUrl = (page: number) => {
+    const filters = props.library ?? { album: props.album ?? "/" };
+    return `/api/public/images?${new URLSearchParams({ ...filters, page: String(page), pageSize: "60" })}`;
+  };
 
   useProcessingPolling(photos, true, (patches) => {
     if (patches.size) setFeed((current) => current && { ...current, data: current.data.map((photo) => mergeProcessing(photo, patches)) });
@@ -44,9 +49,7 @@ export function PublicHome(props: { album: string }) {
     }
     setLoadFailed(false);
     try {
-      const pageResponse = await getJson<PublicImagePage>(
-        `/api/public/images?album=${encodeURIComponent(props.album)}&page=${nextPage}&pageSize=60`,
-      );
+      const pageResponse = await getJson<PublicImagePage>(feedUrl(nextPage));
       if (currentRequest !== request) return;
       setFeed((current) => reset ? pageResponse : { ...pageResponse, data: [...(current?.data ?? []), ...pageResponse.data] });
       return pageResponse.data[0]?.id;
@@ -63,7 +66,7 @@ export function PublicHome(props: { album: string }) {
   }
 
   createEffect(
-    () => props.album,
+    () => feedUrl(1),
     () => {
       void load();
     },
@@ -79,7 +82,12 @@ export function PublicHome(props: { album: string }) {
           <Show
             when={photos().length > 0}
             fallback={
-              <Show when={!loadFailed()}>
+              <Show when={!loadFailed()} fallback={
+                <div class="my-6 flex flex-wrap items-center justify-center gap-3" role="status">
+                  <p>照片加载失败</p>
+                  <Button class="action-outline" onClick={() => void load()}>重试</Button>
+                </div>
+              }>
                 <p class="my-4 text-center">还没有公开照片</p>
               </Show>
             }
@@ -99,7 +107,8 @@ export function PublicHome(props: { album: string }) {
         </Show>
       </main>
       <Show when={previewRoute()}>
-        {(preview) => <PublicPreview id={preview().id} album={props.album} feed={feed()}
+        {(preview) => <PublicPreview id={preview().id} album={props.album ?? "/"} feed={feed()}
+          closeHref={props.library && libraryHref(props.library.dimension, props.library.value)}
           loadMore={hasMore() ? () => load(false) : undefined} loadingMore={loadingMore()} />}
       </Show>
     </>
@@ -109,7 +118,7 @@ export function PublicHome(props: { album: string }) {
 export function PublicNav() {
   return (
     <header class="public-nav fixed inset-x-0 top-0 z-[70] h-(--public-nav-height) w-full">
-      <div class="mx-auto flex h-full w-full items-center justify-between gap-2 px-3 min-[1024px]:px-4 md:max-w-[80%]">
+      <div class="mx-auto flex h-full w-full items-center justify-between gap-2 px-3 min-[1024px]:px-4 md:max-w-[80%] lg:max-w-[75%]">
         <a
           class="public-nav-brand grid min-h-6 min-w-0 items-center text-base font-semibold text-gallery-ink no-underline transition-opacity hover:opacity-80"
           href="/"
@@ -125,6 +134,17 @@ export function PublicNav() {
           />
         </a>
         <div class="flex flex-none items-center gap-1">
+          <IconTooltip label="照片档案" side="bottom" render={(trigger) => (
+            <a
+              {...trigger}
+              class="public-library-nav grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
+              href={libraryPath}
+              aria-label="照片档案"
+              aria-current={libraryRoute() ? "page" : undefined}
+            >
+              <Layers class="size-[18px]" aria-hidden="true" />
+            </a>
+          )} />
           <IconTooltip label="地图" side="bottom" render={(trigger) => (
             <a
               {...trigger}

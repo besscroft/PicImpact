@@ -5,6 +5,7 @@ import { type Context, type Next } from "hono";
 
 import { isReservedAlbumRoute } from "../album-route";
 import { AVIF_PREVIEW, hasAvifBrand } from "../avif-preview";
+import { isLibraryDimension, libraryDimensions, type LibraryGroup } from "../library";
 import { isNamedStorage, isStorageId, isStorageProvider, type StorageProfile, type UploadStorage } from "../storage-provider";
 import { BackupValidationError, parseBackupEnvelope } from "./backup/format";
 import type { BackupImageRecord, BackupJsonValue } from "./backup/types";
@@ -343,11 +344,43 @@ export function createApp(options: {
     }),
   );
 
+  async function decorateLibraryGroups(groups: LibraryGroup[]) {
+    const uniqueCovers = new Map(groups.flatMap(({ covers }) => covers.map((cover) => [cover.id, cover] as const)));
+    const covers = new Map((await decorate([...uniqueCovers.values()], true))
+      .map(({ id, preview_url, blurhash }) => [id, { id, preview_url, blurhash }]));
+    return (section: LibraryGroup[]) => section.map((group) => ({
+      ...group,
+      covers: group.covers.map((cover) => covers.get(cover.id) ?? cover),
+    }));
+  }
+
+  app.get("/api/public/library", async (c) => {
+    const dimension = c.req.query("dimension") ?? "year";
+    if (!isLibraryDimension(dimension)) return c.json(jsonError("Invalid library dimension", 400), 400);
+    const groups = await options.store.listPublicLibrary(dimension);
+    const decorateSection = await decorateLibraryGroups(groups);
+    return c.json({ data: decorateSection(groups) });
+  });
+
+  app.get("/api/public/library/overview", async (c) => {
+    const overview = await options.store.getPublicLibraryOverview();
+    const decorateSection = await decorateLibraryGroups(Object.values(overview).flat());
+    return c.json({ data: Object.fromEntries(libraryDimensions.map((dimension) => [
+      dimension, decorateSection(overview[dimension]),
+    ])) });
+  });
+
   app.get("/api/public/images", async (c) => {
     const page = Number(c.req.query("page") ?? 1);
     const pageSize = Number(c.req.query("pageSize") ?? c.req.query("limit") ?? 24);
     const album = c.req.query("album") ?? "/";
-    const result = await options.store.listPublicImages({ album, page, pageSize });
+    const dimension = c.req.query("dimension");
+    const value = c.req.query("value");
+    if ((dimension !== undefined || value !== undefined) && (!isLibraryDimension(dimension) || !value?.trim())) {
+      return c.json(jsonError("Invalid library filter", 400), 400);
+    }
+    const library = isLibraryDimension(dimension) && value ? { dimension, value } : undefined;
+    const result = await options.store.listPublicImages({ album, library, page, pageSize });
     return c.json({ ...result, data: await decorate(result.data, true) });
   });
 

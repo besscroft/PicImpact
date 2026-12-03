@@ -1,5 +1,6 @@
 ﻿import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
+import { libraryDimensions, type LibraryDimension, type LibraryFilter, type LibraryGroup, type LibraryOverview } from "../library";
 import type { Database } from "./db";
 import { albums, configs, images, imagesAlbumsRelation } from "./db/schema";
 import {
@@ -65,6 +66,7 @@ export type ImageVisibilityField = "show" | "show_on_mainpage";
 
 export type PublicImageQuery = {
   album?: string;
+  library?: LibraryFilter;
   page?: number;
   pageSize?: number;
 };
@@ -140,6 +142,8 @@ export interface PicImpactStore {
     value: number,
   ): Promise<number>;
   listPublicAlbums(): Promise<BackupAlbumRecord[]>;
+  listPublicLibrary(dimension: LibraryDimension): Promise<LibraryGroup[]>;
+  getPublicLibraryOverview(): Promise<LibraryOverview>;
   listPublicImages(query?: PublicImageQuery): Promise<PublicImagePage>;
   listMapImages(): Promise<PublicImageRecord[]>;
   getPublicImage(id: string): Promise<PublicImageRecord | null>;
@@ -392,6 +396,91 @@ function resolveAlbumValue(albumValue: string, albums: BackupAlbumRecord[]) {
   return albums.some((album) => album.album_value === alternate) ? alternate : albumValue;
 }
 
+function libraryPhotos(images: BackupImageRecord[], albums: BackupAlbumRecord[], relations: PublicRelation[]) {
+  const visibleAlbums = new Map(findPublicAlbums(albums).map((album) => [album.album_value, album]));
+  const assigned = new Set<string>();
+  const byPhoto = new Map<string, Map<string, BackupAlbumRecord>>();
+  for (const { imageId, album_value } of relations) {
+    if (album_value === "/") continue;
+    assigned.add(imageId);
+    const album = visibleAlbums.get(album_value);
+    if (!album) continue;
+    const related = byPhoto.get(imageId) ?? new Map<string, BackupAlbumRecord>();
+    related.set(album_value, album);
+    byPhoto.set(imageId, related);
+  }
+
+  return images
+    .filter((image) => image.del === 0 && image.show === 0 && (!assigned.has(image.id) || byPhoto.has(image.id)))
+    .sort(compareImages)
+    .map((image) => ({ image, albums: [...(byPhoto.get(image.id)?.values() ?? [])] }));
+}
+
+function libraryKeys({ image, albums }: ReturnType<typeof libraryPhotos>[number], dimension: LibraryDimension) {
+  switch (dimension) {
+    case "album": return albums.map((album) => ({ value: album.album_value, label: album.name }));
+    case "tag": {
+      const labels = Array.isArray(image.labels)
+        ? [...new Set(image.labels.flatMap((label) => typeof label === "string" && label.trim() ? [label.trim()] : []))]
+        : [];
+      return labels.map((label) => ({ value: label, label }));
+    }
+    case "year": {
+      const date = getExifField(image, "dateTime");
+      const match = date?.match(/^([1-9]\d{3})[-:](0[1-9]|1[0-2])[-:](0[1-9]|[12]\d|3[01])(?:[ T]|$)/);
+      const year = match?.[1] ?? image.createdAt.slice(0, 4);
+      return /^[1-9]\d{3}$/.test(year) ? [{ value: year, label: year }] : [];
+    }
+    case "camera":
+    case "lens": {
+      const value = getExifField(image, dimension === "camera" ? "model" : "lens_model");
+      const make = dimension === "camera" ? getExifField(image, "make") : null;
+      return value ? [{ value, label: make && !value.toLowerCase().startsWith(make.toLowerCase()) ? `${make} ${value}` : value }] : [];
+    }
+  }
+}
+
+export function createPublicLibrary(
+  images: BackupImageRecord[],
+  albums: BackupAlbumRecord[],
+  relations: PublicRelation[],
+  dimension: LibraryDimension,
+): LibraryGroup[] {
+  return groupLibraryPhotos(libraryPhotos(images, albums, relations), dimension);
+}
+
+export function createPublicLibraryOverview(
+  images: BackupImageRecord[],
+  albums: BackupAlbumRecord[],
+  relations: PublicRelation[],
+): LibraryOverview {
+  const photos = libraryPhotos(images, albums, relations);
+  return Object.fromEntries(libraryDimensions.map((dimension) => [dimension, groupLibraryPhotos(photos, dimension)])) as LibraryOverview;
+}
+
+function groupLibraryPhotos(photos: ReturnType<typeof libraryPhotos>, dimension: LibraryDimension): LibraryGroup[] {
+  const groups = new Map<string, LibraryGroup>();
+  for (const photo of photos) {
+    for (const key of libraryKeys(photo, dimension)) {
+      let group = groups.get(key.value);
+      if (!group) {
+        group = { ...key, count: 0, covers: [] };
+        groups.set(key.value, group);
+      }
+      group.count += 1;
+      if (group.covers.length >= 7) continue;
+      const { id, preview_url, url, video_url, type, blurhash } = photo.image;
+      const still = preview_url && preview_url !== video_url && (type !== 2 || preview_url !== url)
+        ? preview_url
+        : type !== 2 ? url : null;
+      group.covers.push({ id, preview_url: still, blurhash });
+    }
+  }
+  return [...groups.values()].sort((left, right) => dimension === "year"
+    ? right.value.localeCompare(left.value)
+    : right.count - left.count || left.label.localeCompare(right.label) || left.value.localeCompare(right.value));
+}
+
 export function createPublicImagePage(
   images: BackupImageRecord[],
   albums: BackupAlbumRecord[],
@@ -400,12 +489,21 @@ export function createPublicImagePage(
 ): PublicImagePage {
   const { album: requestedAlbum, page, pageSize } = normalizePageQuery(query);
   const album = resolveAlbumValue(requestedAlbum, albums);
-  const feed = findPublicFeed(images, albums, relations, album);
-  const total = feed.images.length;
+  const filter = query?.library;
+  const feed = filter
+    ? libraryPhotos(images, albums, relations).flatMap((photo) => {
+        if (!libraryKeys(photo, filter.dimension).some(({ value }) => value === filter.value)) return [];
+        const album = filter.dimension === "album"
+          ? photo.albums.find((item) => item.album_value === filter.value)
+          : photo.albums[0];
+        return [buildPublicImage(photo.image, album)];
+      })
+    : findPublicFeed(images, albums, relations, album).images;
+  const total = feed.length;
   const pages = total === 0 ? 0 : Math.ceil(total / pageSize);
   const start = (page - 1) * pageSize;
   return {
-    data: feed.images.slice(start, start + pageSize),
+    data: feed.slice(start, start + pageSize),
     page,
     pageSize,
     total,
@@ -967,6 +1065,16 @@ export class DrizzlePicImpactStore implements PicImpactStore {
 
   async listPublicAlbums() {
     return findPublicAlbums(await this.listAlbums());
+  }
+
+  async listPublicLibrary(dimension: LibraryDimension) {
+    const { imageRecords, albumRecords, relations } = await this.loadPublicData();
+    return createPublicLibrary(imageRecords, albumRecords, relations, dimension);
+  }
+
+  async getPublicLibraryOverview() {
+    const { imageRecords, albumRecords, relations } = await this.loadPublicData();
+    return createPublicLibraryOverview(imageRecords, albumRecords, relations);
   }
 
   async listPublicImages(query?: PublicImageQuery) {

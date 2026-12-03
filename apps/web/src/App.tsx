@@ -12,10 +12,11 @@ import { Notifications } from "./components/Notifications";
 import { LoginScreen } from "./LoginScreen";
 import { toast } from "./notifications";
 import { PublicHome, PublicNav } from "./public/HomeView";
+import { PublicLibrary } from "./public/LibraryView";
 import { PublicMap } from "./public/MapView";
 import { PublicPreview } from "./public/PreviewView";
 import { type AuthUser, type AuthSessionInfo } from "./auth-client";
-import { adminRoute, galleryRoute, installRouter, mapRoute, previewRoute } from "./router";
+import { adminRoute, galleryRoute, homeRoute, installRouter, libraryRoute, mapRoute, previewRoute } from "./router";
 import type { Album, Dashboard, View } from "./types";
 import { AccountView } from "./views/AccountView";
 import { AlbumsView } from "./views/AlbumsView";
@@ -247,7 +248,10 @@ function App() {
           <Show when={!previewRoute()}>
             <PublicNav />
           </Show>
-          <Show when={galleryRoute()}>{(gallery) => <PublicHome album={gallery().album} />}</Show>
+          <Show when={homeRoute()}>{(gallery) => <PublicHome album={gallery().album} />}</Show>
+          <Show when={libraryRoute()}>
+            {(archive) => <PublicLibrary dimension={archive().dimension} value={archive().value} />}
+          </Show>
           <Show when={mapRoute()}>
             <PublicMap />
           </Show>

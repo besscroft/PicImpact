@@ -6,6 +6,8 @@ import {
   createMapImages,
   createPublicImageNeighbors,
   createPublicImagePage,
+  createPublicLibrary,
+  createPublicLibraryOverview,
   findPublicAlbums,
   imageAlbumFor,
   normalizeAlbum,
@@ -228,6 +230,16 @@ export class MemoryPicImpactStore implements PicImpactStore {
 
   async listPublicAlbums() {
     return findPublicAlbums(await this.listAlbums());
+  }
+
+  async listPublicLibrary(dimension: Parameters<PicImpactStore["listPublicLibrary"]>[0]) {
+    const [images, albums] = await Promise.all([this.listImages(), this.listAlbums()]);
+    return createPublicLibrary(images, albums, this.relationValues(), dimension);
+  }
+
+  async getPublicLibraryOverview() {
+    const [images, albums] = await Promise.all([this.listImages(), this.listAlbums()]);
+    return createPublicLibraryOverview(images, albums, this.relationValues());
   }
 
   async listPublicImages(query?: Parameters<PicImpactStore["listPublicImages"]>[0]) {

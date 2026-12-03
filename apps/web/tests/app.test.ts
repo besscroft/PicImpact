@@ -378,6 +378,7 @@ describe("PicImpact web API", () => {
     "/travel/preview/photo-1",
     "/travel/preview/",
     "/assets",
+    "/lib",
     "/favicon.ico",
     "/favicon.svg",
     "/index.html",
@@ -413,7 +414,7 @@ describe("PicImpact web API", () => {
     expect(await store.listAlbums()).toMatchObject([{ album_value: "/travel", name: "Travel" }]);
   });
 
-  it.each(["/maps", "/photos/2026", "/tagstories", "/travel/p"])(
+  it.each(["/maps", "/library", "/photos/2026", "/tagstories", "/travel/p"])(
     "allows album routes that do not conflict with reserved paths: %s",
     async (path) => {
       const app = createApp({ store: new MemoryPicImpactStore() });

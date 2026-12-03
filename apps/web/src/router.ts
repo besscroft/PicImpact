@@ -1,16 +1,26 @@
 import { createSignal } from "solid-js";
 
+import { isLibraryDimension, libraryPath, type LibraryDimension } from "./library";
+
 export type Route =
   | { kind: "public"; album: string }
+  | { kind: "library"; dimension: LibraryDimension; value?: string }
   | { kind: "map" }
   | { kind: "preview"; id: string }
   | { kind: "admin" };
 
-export type PublicRoute = Extract<Route, { kind: "public" }>;
+type GalleryRoute = Extract<Route, { kind: "public" | "library" }>;
 
-export function routeFromPath(pathname: string): Route {
+export function routeFromPath(pathname: string, search = ""): Route {
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return { kind: "admin" };
   if (pathname === "/map") return { kind: "map" };
+  if (pathname === libraryPath || pathname === `${libraryPath}/`) {
+    const query = new URLSearchParams(search);
+    const dimension = query.get("dimension");
+    return isLibraryDimension(dimension)
+      ? { kind: "library", dimension, value: query.get("value")?.trim() || undefined }
+      : { kind: "library", dimension: "year" };
+  }
   const previewIndex = pathname.lastIndexOf("/preview/");
   if (previewIndex !== -1) {
     return {
@@ -27,7 +37,7 @@ export function routeFromPath(pathname: string): Route {
 const [route, setRoute] = createSignal<Route>(
   typeof window === "undefined"
     ? { kind: "public", album: "/" }
-    : routeFromPath(window.location.pathname),
+    : routeFromPath(window.location.pathname, window.location.search),
 );
 
 export { route };
@@ -37,9 +47,19 @@ export { route };
  * 值为 null 表示当前没有图库背景（直接打开 /preview/... 或后台），预览按独立页渲染。
  */
 const initialRoute = route();
-export const [galleryRoute, setGalleryRoute] = createSignal<PublicRoute | null>(
-  initialRoute.kind === "public" ? { kind: "public", album: initialRoute.album } : null,
+export const [galleryRoute, setGalleryRoute] = createSignal<GalleryRoute | null>(
+  initialRoute.kind === "public" || initialRoute.kind === "library" ? initialRoute : null,
 );
+
+export const homeRoute = () => {
+  const current = galleryRoute();
+  return current?.kind === "public" ? current : null;
+};
+
+export const libraryRoute = () => {
+  const current = galleryRoute();
+  return current?.kind === "library" ? current : null;
+};
 
 export const previewRoute = () => {
   const current = route();
@@ -58,11 +78,12 @@ export const mapRoute = () => {
 
 function applyRoute(next: Route, scroll: boolean) {
   setRoute(next);
-  if (next.kind === "public") {
-    // 同相册保持对象不变，避免浮层关闭等场景触发无谓的子树更新
-    setGalleryRoute((current) =>
-      current?.album === next.album ? current : { kind: "public", album: next.album },
-    );
+  if (next.kind === "public" || next.kind === "library") {
+    setGalleryRoute((current) => {
+      if (next.kind === "public" && current?.kind === "public" && current.album === next.album) return current;
+      if (next.kind === "library" && current?.kind === "library" && current.dimension === next.dimension && current.value === next.value) return current;
+      return next;
+    });
     if (scroll) window.scrollTo(0, 0);
   } else if (next.kind === "admin" || next.kind === "map") {
     setGalleryRoute(null);
@@ -71,15 +92,16 @@ function applyRoute(next: Route, scroll: boolean) {
 }
 
 /** 客户端导航：写历史后应用路由；公开页滚动回顶部，预览浮层保持背景图库的滚动位置。 */
-export function navigate(pathname: string) {
-  const next = routeFromPath(pathname);
-  if (window.location.pathname !== pathname) {
+export function navigate(href: string) {
+  const url = new URL(href, window.location.origin);
+  const next = routeFromPath(url.pathname, url.search);
+  if (window.location.pathname + window.location.search !== url.pathname + url.search) {
     if (next.kind === "preview" && route().kind === "preview") {
-      history.replaceState(history.state, "", pathname);
+      history.replaceState(history.state, "", href);
     } else if (next.kind === "preview") {
-      history.pushState({ picimpactPreviewDepth: 1 }, "", pathname);
+      history.pushState({ picimpactPreviewDepth: 1 }, "", href);
     } else {
-      history.pushState(null, "", pathname);
+      history.pushState(null, "", href);
     }
   }
   applyRoute(next, true);
@@ -105,7 +127,7 @@ export function installRouter() {
   if (installed || typeof window === "undefined") return;
   installed = true;
   window.addEventListener("popstate", () => {
-    applyRoute(routeFromPath(window.location.pathname), false);
+    applyRoute(routeFromPath(window.location.pathname, window.location.search), false);
   });
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented) return;

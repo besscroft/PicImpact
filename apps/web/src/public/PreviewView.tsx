@@ -87,6 +87,7 @@ async function downloadPhoto(photo: PublicImage, onProgress: (progress: number |
 export function PublicPreview(props: {
   id: string;
   album?: string;
+  closeHref?: string;
   feed?: PublicImagePage;
   loadingMore?: boolean;
   loadMore?: () => Promise<string | undefined>;
@@ -191,7 +192,7 @@ export function PublicPreview(props: {
       if (!disposed && props.id === id) move(loaded);
     });
   };
-  const close = () => closePreview(albumHref(photo()?.album_value ?? "/"));
+  const close = () => closePreview(props.closeHref ?? albumHref(photo()?.album_value ?? "/"));
   const video = () => photoVideo(current());
   const still = () => photoStill(current());
   const original = () => photoOriginal(current());
