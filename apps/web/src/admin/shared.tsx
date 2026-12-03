@@ -1,4 +1,5 @@
-import { Check, ChevronDown, Database, Folder, House, Image, LayoutDashboard, LoaderCircle, PanelLeft, Settings, Upload, UserRound, X } from "@lucide/solid";
+import { Check, ChevronDown, House, LoaderCircle, PanelLeft } from "@lucide/solid";
+import { CompassIcon, FoldersIcon, InstagramIcon, RocketIcon, ServerCogIcon, SettingsIcon, UserIcon, XIcon } from "@picimpact/utils/icons";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { Button } from "@ui-sdk/solid/button";
 import { Field, FieldLabel } from "@ui-sdk/solid/field";
@@ -149,13 +150,13 @@ export function albumHref(albumValue: string) {
 export const navIconCls = "size-[18px] flex-none";
 
 const navIcons = {
-  dashboard: LayoutDashboard,
-  upload: Upload,
-  photos: Image,
-  albums: Folder,
-  storage: Database,
-  config: Settings,
-  account: UserRound,
+  dashboard: CompassIcon,
+  upload: RocketIcon,
+  photos: InstagramIcon,
+  albums: FoldersIcon,
+  storage: ServerCogIcon,
+  config: SettingsIcon,
+  account: UserIcon,
   home: House,
 };
 
@@ -255,11 +256,12 @@ export function TagInput(props: {
             {tag}
             <IconButton
               type="button"
-              class="h-auto cursor-pointer border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-transparent hover:text-destructive"
+              class="size-5 min-w-0 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-transparent hover:text-destructive"
               aria-label={`移除标签 ${tag}`}
+              data-animated-icon-trigger=""
               onClick={() => props.onChange(props.tags.filter((item) => item !== tag))}
             >
-              <X class="size-3" aria-hidden="true" />
+              <XIcon class="size-3" strokeWidth={2} />
             </IconButton>
           </span>
         )}

@@ -1,0 +1,27 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon="file-pen-line"] > [data-file-pen] {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="file-pen-line"] > [data-file-pen] {
+    animation: picimpact-file-pen-write 500ms ease-in-out 2;
+  }
+
+  @keyframes picimpact-file-pen-write {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    33.333% { transform: translate(-0.5px, 1px) rotate(0.2deg); }
+    66.667% { transform: translate(1px, -0.5px) rotate(-0.4deg); }
+  }
+
+  @supports (d: path("M8 18h1")) {
+    [data-animated-icon="file-pen-line"] > [data-file-line] {
+      d: path("M8 18h1");
+      transition: d 500ms ease-in-out;
+    }
+
+    [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="file-pen-line"] > [data-file-line] {
+      d: path("M8 18h5");
+    }
+  }
+}

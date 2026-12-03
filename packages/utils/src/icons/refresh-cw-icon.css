@@ -1,0 +1,11 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon="refresh-cw"] > g {
+    transform-box: view-box;
+    transform-origin: center;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="refresh-cw"] > g {
+    transform: rotate(50deg);
+  }
+}

@@ -233,6 +233,14 @@ function AdminApp() {
 }
 
 function App() {
+  const [singleColumn, setSingleColumn] = createSignal(false);
+  const isHomePage = () => homeRoute()?.album === "/";
+
+  function toggleHomeLayout() {
+    setSingleColumn((previous) => !previous);
+    window.scrollTo(0, 0);
+  }
+
   // 预览从图库打开时图库保持挂载（浮层模式），返回时无重载、滚动位置原位保留
   createEffect(
     () => true,
@@ -246,9 +254,11 @@ function App() {
       <Show when={!adminRoute()} fallback={<AdminApp />}>
         <div class="public-shell">
           <Show when={!previewRoute()}>
-            <PublicNav />
+            <PublicNav singleColumn={singleColumn()} onToggleLayout={isHomePage() ? toggleHomeLayout : undefined} />
           </Show>
-          <Show when={homeRoute()}>{(gallery) => <PublicHome album={gallery().album} />}</Show>
+          <Show when={homeRoute()}>
+            {(gallery) => <PublicHome album={gallery().album} singleColumn={isHomePage() && singleColumn()} />}
+          </Show>
           <Show when={libraryRoute()}>
             {(archive) => <PublicLibrary dimension={archive().dimension} value={archive().value} />}
           </Show>

@@ -1,0 +1,10 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon="download"] > g {
+    transform-box: view-box;
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="download"] > g {
+    transform: translateY(calc(100% / 12));
+  }
+}

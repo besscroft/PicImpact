@@ -1,4 +1,5 @@
 import { KeyRound } from "@lucide/solid";
+import { DeleteIcon, FilePenLineIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { Input } from "@ui-sdk/solid/input";
 import { toast } from "../../notifications";
@@ -89,11 +90,13 @@ export function PasskeyCard(props: {
                         </Show>
                       </div>
                       <div class="flex flex-wrap justify-end">
-                        <Button class={rowAction} disabled={deleting()} aria-label={`重命名 ${displayName(item)}`} onClick={() => setPendingRename(item)}>
-                          重命名
+                        <Button class={`${rowAction} gap-1.5`} disabled={deleting()} aria-label={`重命名 ${displayName(item)}`} data-animated-icon-trigger="" onClick={() => setPendingRename(item)}>
+                          <FilePenLineIcon size={16} class="shrink-0" />
+                          <span>重命名</span>
                         </Button>
-                        <Button class={rowAction} disabled={deleting()} aria-label={`删除 ${displayName(item)}`} onClick={() => setPendingDelete(item)}>
-                          删除
+                        <Button class={`${rowAction} gap-1.5`} disabled={deleting()} aria-label={`删除 ${displayName(item)}`} data-animated-icon-trigger="" onClick={() => setPendingDelete(item)}>
+                          <DeleteIcon size={16} class="shrink-0" />
+                          <span>删除</span>
                         </Button>
                       </div>
                     </li>
@@ -128,6 +131,7 @@ export function PasskeyCard(props: {
             title="删除 Passkey？"
             description={`「${displayName(target)}」删除后将无法再用它登录。`}
             action="删除"
+            actionIcon={<DeleteIcon size={16} class="shrink-0" />}
             onConfirm={() => void removeTarget(target)}
             onClose={() => setPendingDelete(undefined)}
           />

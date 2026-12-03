@@ -329,6 +329,10 @@
   .library-skeleton { animation: var(--animate-pulse); }
 }
 
+@media (min-width: 64rem) {
+  .library-index { width: 75%; }
+}
+
 @media (max-width: 54rem) {
   .library-index { width: calc(100% - 2rem); }
   .library-header { padding-top: 1.6rem; }

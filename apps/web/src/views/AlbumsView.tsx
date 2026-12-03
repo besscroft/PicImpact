@@ -1,4 +1,5 @@
-import { Search, X } from "@lucide/solid";
+import { Search } from "@lucide/solid";
+import { DeleteIcon, FilePenLineIcon, XIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import {
   AlertDialog,
@@ -540,20 +541,24 @@ function AlbumDetails(props: {
       </section>
       <footer class="mt-auto flex flex-wrap items-center justify-end gap-2 px-4 py-3">
         <Button
-          class={`${textActionCls} mr-auto text-muted-foreground hover:text-destructive hover:no-underline`}
+          class={`${textActionCls} mr-auto gap-1.5 text-muted-foreground hover:text-destructive hover:no-underline`}
           type="button"
           disabled={props.busy}
+          data-animated-icon-trigger=""
           onClick={(event) => props.onDelete(event.currentTarget)}
         >
+          <DeleteIcon size={16} class="shrink-0" />
           删除相册
         </Button>
         <Button
           class={`${btnOutline} album-edit`}
           type="button"
           disabled={props.busy}
+          data-animated-icon-trigger=""
           onClick={(event) => props.onEdit(event.currentTarget)}
         >
-          编辑相册
+          <FilePenLineIcon size={16} class="shrink-0" />
+          <span>编辑相册</span>
         </Button>
       </footer>
     </>
@@ -601,7 +606,8 @@ function DeleteAlbumDialog(props: {
           <AlertDialogClose class={btnOutline} disabled={props.pending}>
             取消
           </AlertDialogClose>
-          <Button class={btnDanger} type="button" disabled={props.pending} onClick={props.onConfirm}>
+          <Button class={btnDanger} type="button" disabled={props.pending} data-animated-icon-trigger="" onClick={props.onConfirm}>
+            <DeleteIcon size={16} class="shrink-0" />
             {props.pending ? "删除中…" : "确认删除"}
           </Button>
         </footer>
@@ -708,9 +714,10 @@ function AlbumEditor(props: {
                 {...trigger}
                 class={`grid size-10 shrink-0 cursor-pointer place-items-center rounded-icon text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${focusRing}`}
                 aria-label="关闭新建相册"
+                data-animated-icon-trigger=""
                 disabled={pending()}
               >
-                <X class="size-5" aria-hidden="true" />
+                <XIcon class="size-5" strokeWidth={2} />
               </DialogClose>
             )} />
           </div>

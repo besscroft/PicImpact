@@ -307,7 +307,8 @@
     outline-offset: 0;
   }
 
-  [data-slot="input-group"] [data-slot="input"]:focus-visible {
+  [data-slot="input-group"] [data-slot="input"]:focus-visible,
+  .tag-editor:focus-visible {
     outline: none;
   }
 

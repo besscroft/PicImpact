@@ -1,0 +1,15 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon="delete"] {
+    overflow: visible;
+  }
+
+  [data-animated-icon="delete"] > * {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="delete"] {
+    & > g { transform: translateY(-1.1px); }
+    & > path { transform: translateY(1px); }
+    & > line { transform: translateY(0.5px); }
+  }
+}

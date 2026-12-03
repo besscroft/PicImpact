@@ -1,4 +1,5 @@
-import { Layers, MapPin, MonitorDot, Search, Target } from "@lucide/solid";
+import { Target } from "@lucide/solid";
+import { LayoutGridIcon, LayoutPanelTopIcon, MapPinIcon, MonitorCogIcon, SearchIcon, TelescopeIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
@@ -15,12 +16,13 @@ import type { PublicImage, PublicImagePage } from "../types";
 import { PublicPreview } from "./PreviewView";
 
 const galleryGap = 4;
+const singleColumnClass = "mx-auto flex w-full max-w-3xl flex-col gap-10 px-3 sm:px-4";
 const skeletonRatios = [
   "4 / 5", "1 / 1", "3 / 4", "5 / 4", "2 / 3", "4 / 3",
   "3 / 5", "1 / 1", "5 / 6", "6 / 5", "3 / 4", "4 / 5",
 ];
 
-export function PublicHome(props: { album?: string; library?: LibraryFilter }) {
+export function PublicHome(props: { album?: string; library?: LibraryFilter; singleColumn?: boolean }) {
   const [feed, setFeed] = createSignal<PublicImagePage>();
   const photos = () => feed()?.data ?? [];
   const [loading, setLoading] = createSignal(true);
@@ -78,7 +80,7 @@ export function PublicHome(props: { album?: string; library?: LibraryFilter }) {
   return (
     <>
       <main id="main-content" class="px-1 pt-2 pb-4 min-[640px]:px-2">
-        <Show when={!loading()} fallback={<PublicGallerySkeleton />}>
+        <Show when={!loading()} fallback={<PublicGallerySkeleton singleColumn={props.singleColumn} />}>
           <Show
             when={photos().length > 0}
             fallback={
@@ -92,7 +94,9 @@ export function PublicHome(props: { album?: string; library?: LibraryFilter }) {
               </Show>
             }
           >
-            <MasonryGallery photos={photos()} />
+            <Show when={props.singleColumn} fallback={<MasonryGallery photos={photos()} />}>
+              <SingleColumnGallery photos={photos()} />
+            </Show>
             <Show when={hasMore()}>
               <Button
                 class="action-outline mx-auto my-4 flex cursor-pointer text-sm text-gallery-ink disabled:opacity-60"
@@ -115,7 +119,7 @@ export function PublicHome(props: { album?: string; library?: LibraryFilter }) {
   );
 }
 
-export function PublicNav() {
+export function PublicNav(props: { singleColumn: boolean; onToggleLayout?: () => void }) {
   return (
     <header class="public-nav fixed inset-x-0 top-0 z-[70] h-(--public-nav-height) w-full">
       <div class="mx-auto flex h-full w-full items-center justify-between gap-2 px-3 min-[1024px]:px-4 md:max-w-[80%] lg:max-w-[75%]">
@@ -134,15 +138,33 @@ export function PublicNav() {
           />
         </a>
         <div class="flex flex-none items-center gap-1">
+          <Show when={props.onToggleLayout}>
+            <IconTooltip label="单列布局" side="bottom" render={(trigger) => (
+              <button
+                {...trigger}
+                class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
+                type="button"
+                aria-label="单列布局"
+                aria-pressed={props.singleColumn ? "true" : "false"}
+                data-animated-icon-trigger=""
+                onClick={() => props.onToggleLayout?.()}
+              >
+                <Show when={props.singleColumn} fallback={<LayoutGridIcon size={18} />}>
+                  <LayoutPanelTopIcon size={18} />
+                </Show>
+              </button>
+            )} />
+          </Show>
           <IconTooltip label="照片档案" side="bottom" render={(trigger) => (
             <a
               {...trigger}
-              class="public-library-nav grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
+              class="public-library-nav grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
               href={libraryPath}
               aria-label="照片档案"
               aria-current={libraryRoute() ? "page" : undefined}
+              data-animated-icon-trigger=""
             >
-              <Layers class="size-[18px]" aria-hidden="true" />
+              <TelescopeIcon size={18} />
             </a>
           )} />
           <IconTooltip label="地图" side="bottom" render={(trigger) => (
@@ -151,16 +173,18 @@ export function PublicNav() {
               class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
               href="/map"
               aria-label="地图"
+              data-animated-icon-trigger=""
             >
-              <MapPin class="size-[18px]" aria-hidden="true" />
+              <MapPinIcon size={18} />
             </a>
           )} />
           <IconButton
             class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted shadow-none transition-colors hover:bg-gallery-accent hover:text-gallery-primary"
             type="button"
             aria-label="搜索"
+            data-animated-icon-trigger=""
           >
-            <Search class="size-[18px]" aria-hidden="true" />
+            <SearchIcon size={18} />
           </IconButton>
           <IconTooltip label="管理" side="bottom" render={(trigger) => (
             <a
@@ -168,8 +192,9 @@ export function PublicNav() {
               class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary max-[760px]:hidden"
               href="/admin"
               aria-label="管理"
+              data-animated-icon-trigger=""
             >
-              <MonitorDot class="size-[18px]" aria-hidden="true" />
+              <MonitorCogIcon size={18} />
             </a>
           )} />
         </div>
@@ -262,7 +287,7 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
   return (
     <div
       ref={setGrid}
-      class="relative w-full md:w-[80%] md:mx-auto [--gallery-columns:2] sm:[--gallery-columns:3] lg:[--gallery-columns:4] xl:[--gallery-columns:5] motion-safe:transition-[translate] motion-safe:duration-180 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]"
+      class="relative w-full md:w-[80%] md:mx-auto lg:max-w-[75%] [--gallery-columns:2] sm:[--gallery-columns:3] lg:[--gallery-columns:4] xl:[--gallery-columns:5] motion-safe:transition-[translate] motion-safe:duration-180 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]"
       style={{ height: `${layout().height}px` }}
     >
       <For each={props.photos}>
@@ -290,32 +315,11 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
 
 function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
   const title = () => props.photo.title || props.photo.image_name || "未命名照片";
-  const source = () => photoPreviewSource(props.photo);
-  const exif = createMemo(() => {
-    const iso = exifField(props.photo, "iso_speed_rating");
-    return [
-      exifField(props.photo, "focal_length"),
-      exifField(props.photo, "f_number"),
-      exifField(props.photo, "exposure_time"),
-      iso && `ISO ${iso}`,
-    ].filter(Boolean);
-  });
+  const exif = createMemo(() => exposureDetails(props.photo));
 
   return (
     <div class="relative size-full bg-gallery-accent">
-      <Show when={!source() && photoProcessingLabel(props.photo.processing_status)}>
-        <span class="absolute bottom-2 left-2 z-10 rounded-full bg-black/55 px-2 py-1 text-[0.68rem] text-white backdrop-blur-sm">
-          {photoProcessingLabel(props.photo.processing_status)}
-        </span>
-      </Show>
-      <BlurhashImage
-        class="size-full"
-        hoverZoom
-        src={source()}
-        originalSrc={props.photo.url}
-        blurhash={props.photo.blurhash}
-        loading={props.priority ? "eager" : "lazy"}
-      />
+      <GalleryPhotoImage photo={props.photo} priority={props.priority} hoverZoom />
       <div class="pointer-events-none absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-3 text-white opacity-0 transition-opacity duration-300 group-focus-visible:opacity-100 group-hover:opacity-100">
         <strong class="truncate text-sm font-medium">{title()}</strong>
         <Show when={exif().length > 0}>
@@ -330,19 +334,123 @@ function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
           </div>
         </Show>
       </div>
-      <Show when={props.photo.type === 2}>
-        <span class="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs leading-4 text-white backdrop-blur-sm">
-          <Target class="size-3.5" aria-hidden="true" /> Live
-        </span>
-      </Show>
+      <LiveBadge photo={props.photo} />
     </div>
   );
 }
 
-function PublicGallerySkeleton() {
+function exposureDetails(photo: PublicImage) {
+  const iso = exifField(photo, "iso_speed_rating");
+  return [
+    exifField(photo, "focal_length"),
+    exifField(photo, "f_number"),
+    exifField(photo, "exposure_time"),
+    iso && `ISO ${iso}`,
+  ].filter(Boolean);
+}
+
+function GalleryPhotoImage(props: { photo: PublicImage; priority: boolean; hoverZoom?: boolean }) {
+  const source = () => photoPreviewSource(props.photo);
+
+  return (
+    <>
+      <Show when={!source() && photoProcessingLabel(props.photo.processing_status)}>
+        {(label) => (
+          <span class="absolute bottom-2 left-2 z-10 rounded-full bg-black/55 px-2 py-1 text-[0.68rem] text-white backdrop-blur-sm">
+            {label()}
+          </span>
+        )}
+      </Show>
+      <BlurhashImage
+        class="size-full"
+        hoverZoom={props.hoverZoom}
+        src={source()}
+        originalSrc={props.photo.url}
+        blurhash={props.photo.blurhash}
+        loading={props.priority ? "eager" : "lazy"}
+      />
+    </>
+  );
+}
+
+function LiveBadge(props: { photo: PublicImage }) {
+  return (
+    <Show when={props.photo.type === 2}>
+      <span class="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs leading-4 text-white backdrop-blur-sm">
+        <Target class="size-3.5" aria-hidden="true" /> Live
+      </span>
+    </Show>
+  );
+}
+
+function SingleColumnGallery(props: { photos: PublicImage[] }) {
+  return (
+    <div class={singleColumnClass}>
+      <For each={props.photos}>
+        {(photo, index) => {
+          const title = () => photo.title || photo.image_name || "未命名照片";
+          const exif = createMemo(() => {
+            const camera = [exifField(photo, "make"), exifField(photo, "model")].filter(Boolean).join(" ");
+            return [camera, ...exposureDetails(photo)].filter(Boolean).join(" · ");
+          });
+
+          return (
+            <article class="min-w-0">
+              <a
+                class="relative block w-full bg-gallery-accent focus-visible:z-10"
+                href={`/preview/${encodeURIComponent(photo.id)}`}
+                aria-label={title()}
+                style={{ "aspect-ratio": photo.width > 0 && photo.height > 0 ? `${photo.width} / ${photo.height}` : "1" }}
+              >
+                <GalleryPhotoImage photo={photo} priority={index() < 2} />
+                <LiveBadge photo={photo} />
+              </a>
+              <div class="mt-3 px-1">
+                <h2 class="text-lg break-words text-gallery-ink">{title()}</h2>
+                <Show when={exif()}>
+                  {(details) => <p class="mt-1 text-sm break-words text-gallery-muted">{details()}</p>}
+                </Show>
+                <Show when={photo.labels?.length}>
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    <For each={photo.labels}>
+                      {(tag) => (
+                        <a class="max-w-full rounded-full bg-gallery-accent px-2 py-0.5 text-xs break-words text-gallery-ink no-underline hover:underline" href={libraryHref("tag", tag)}>
+                          {tag}
+                        </a>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            </article>
+          );
+        }}
+      </For>
+    </div>
+  );
+}
+
+function PublicGallerySkeleton(props: { singleColumn?: boolean }) {
+  return (
+    <Show when={props.singleColumn} fallback={<MasonryGallerySkeleton />}>
+      <div class={singleColumnClass} aria-hidden="true">
+        <For each={["3 / 2", "4 / 3"]}>
+          {(ratio) => (
+            <div>
+              <div class="bg-gallery-accent/80 motion-safe:animate-pulse" style={{ "aspect-ratio": ratio }} />
+              <div class="mt-3 ml-1 h-5 w-40 max-w-full rounded bg-gallery-accent/80 motion-safe:animate-pulse" />
+            </div>
+          )}
+        </For>
+      </div>
+    </Show>
+  );
+}
+
+function MasonryGallerySkeleton() {
   return (
     <div
-      class="w-full md:w-[80%] md:mx-auto columns-2 gap-1 sm:columns-3 lg:columns-4 xl:columns-5"
+      class="w-full md:w-[80%] md:mx-auto lg:max-w-[75%] columns-2 gap-1 sm:columns-3 lg:columns-4 xl:columns-5"
       aria-hidden="true"
     >
       <For each={skeletonRatios}>

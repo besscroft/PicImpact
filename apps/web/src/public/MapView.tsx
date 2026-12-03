@@ -1,4 +1,5 @@
-import { Camera, ExternalLink, Image, Info, LocateFixed, LocateOff, Maximize, Minimize, Minus, Navigation, Plus, X } from "@lucide/solid";
+import { Camera, ExternalLink, Image, Info, LocateFixed, LocateOff, Maximize, Minimize, Minus, Navigation, Plus } from "@lucide/solid";
+import { XIcon } from "@picimpact/utils/icons";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, getOwner, onCleanup, runWithOwner } from "solid-js";
 import { render, type JSX } from "@solidjs/web";
@@ -389,11 +390,12 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
         <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
         <IconButton
           type="button"
+          data-animated-icon-trigger=""
           aria-label="关闭"
           class="absolute right-2 top-2 z-10 grid size-(--glass-control-height) cursor-pointer place-items-center rounded-full border-0 bg-black/50 p-0 text-white shadow-none backdrop-blur-sm transition-colors hover:bg-black/70"
           onClick={props.onClose}
         >
-          <X class="size-3.5" aria-hidden="true" />
+          <XIcon class="size-3.5" strokeWidth={2} />
         </IconButton>
         <div class="absolute bottom-0 left-0 right-0 p-3">
           <h3 class="truncate text-sm font-semibold text-white drop-shadow-md">{title()}</h3>

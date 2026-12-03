@@ -1,0 +1,12 @@
+{
+  "name": "@picimpact/utils",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./icons": "./src/icons/index.ts"
+  },
+  "peerDependencies": {
+    "@solidjs/web": "^2.0.3"
+  }
+}

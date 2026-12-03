@@ -1,4 +1,5 @@
-import { Minus, Plus, X } from "@lucide/solid";
+import { Minus, Plus } from "@lucide/solid";
+import { XIcon } from "@picimpact/utils/icons";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog";
 import { Show, createEffect, createSignal } from "solid-js";
 import { IconButton, IconTooltip } from "../components/IconTooltip";
@@ -127,7 +128,7 @@ export function PreviewZoomContent(props: { title: string; source: string; fallb
             <button type="button" aria-label="重置缩放" onClick={reset}>{Math.round(view().scale * 100)}%</button>
             <IconButton type="button" aria-label="放大" onClick={() => zoom(1.5)}><Plus class="mx-auto size-5" aria-hidden="true" /></IconButton>
             <IconTooltip label="退出全屏" side="bottom" render={(trigger) => (
-              <DialogClose {...trigger} aria-label="退出全屏"><X class="mx-auto size-5" aria-hidden="true" /></DialogClose>
+              <DialogClose {...trigger} data-animated-icon-trigger="" aria-label="退出全屏"><XIcon class="mx-auto size-5" strokeWidth={2} /></DialogClose>
             )} />
           </div>
         </header>

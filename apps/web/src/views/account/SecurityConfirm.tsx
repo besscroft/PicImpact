@@ -1,3 +1,4 @@
+import type { JSX } from "@solidjs/web";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -22,6 +23,7 @@ export function SecurityConfirm(props: {
   title: string;
   description: string;
   action: string;
+  actionIcon?: JSX.Element;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -44,7 +46,8 @@ export function SecurityConfirm(props: {
         </AlertDialogDescription>
         <footer class={dialogFooterCls}>
           <AlertDialogClose class={btnOutline}>取消</AlertDialogClose>
-          <AlertDialogClose class={btnDanger} value="confirm">
+          <AlertDialogClose class={btnDanger} value="confirm" data-animated-icon-trigger={props.actionIcon ? "" : undefined}>
+            {props.actionIcon}
             {props.action}
           </AlertDialogClose>
         </footer>

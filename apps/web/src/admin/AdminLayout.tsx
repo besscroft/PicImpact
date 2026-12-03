@@ -98,6 +98,7 @@ function AdminSidebar(props: {
               href={adminPathForView(item)}
               aria-current={props.view() === item ? "page" : undefined}
               aria-label={props.rail() ? moduleLabels[item] : undefined}
+              data-animated-icon-trigger=""
               class={moduleLinkCls(props.view() === item, props.rail())}
               onClick={(event) => {
                 if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

@@ -1,4 +1,5 @@
 import { ChevronRight, Database, Plus } from "@lucide/solid";
+import { FilePenLineIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/solid/field";
 import { FileInput, FileInputTrigger } from "@ui-sdk/solid/file-input";
@@ -229,9 +230,11 @@ export function StorageConfigView() {
                   class={`${btnOutline} max-sm:min-h-11 max-sm:min-w-11`}
                   aria-label={`编辑 ${profile().name}`}
                   disabled={Boolean(toggling())}
+                  data-animated-icon-trigger=""
                   onClick={() => setEditor({ profile: profile() })}
                 >
-                  编辑
+                  <FilePenLineIcon size={16} class="shrink-0" />
+                  <span>编辑</span>
                 </Button>
               )}
             </Show>

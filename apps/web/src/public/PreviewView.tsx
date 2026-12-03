@@ -1,4 +1,5 @@
-import { ChevronLeft, ChevronRight, Copy, Download, Image, Link, Maximize, X } from "@lucide/solid";
+import { ChevronLeft, ChevronRight, Image } from "@lucide/solid";
+import { CopyIcon, DownloadIcon, LinkIcon, MaximizeIcon, XIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
@@ -26,6 +27,7 @@ const photoStill = (photo?: PublicImage) => {
   return source && source !== video ? source : null;
 };
 const photoOriginal = (photo?: PublicImage) => photo?.url === photoVideo(photo) ? null : photo?.url;
+
 async function copy(value: string, label: string) {
   try {
     await navigator.clipboard.writeText(value);
@@ -272,21 +274,21 @@ export function PublicPreview(props: {
             <Show when={current()}>{(item) => (
               <>
                 <Show when={item().url || item().video_url}>{(source) => (
-                  <IconButton class="preview-icon" type="button" aria-label="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><Copy strokeWidth={1.7} aria-hidden="true" /></IconButton>
+                  <IconButton class="preview-icon" type="button" data-animated-icon-trigger="" aria-label="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><CopyIcon /></IconButton>
                 )}</Show>
-                <IconButton class="preview-icon" type="button" aria-label="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><Link strokeWidth={1.7} aria-hidden="true" /></IconButton>
+                <IconButton class="preview-icon" type="button" data-animated-icon-trigger="" aria-label="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><LinkIcon /></IconButton>
                 <Show when={item().url || item().video_url}>
-                  <IconButton class="preview-icon" type="button" aria-label="下载原文件"
+                  <IconButton class="preview-icon" type="button" data-animated-icon-trigger="" aria-label="下载原文件"
                     disabled={downloadProgress() !== undefined} pendingAnnouncement="" onClick={() => startDownload(item())}>
-                    <Download strokeWidth={1.7} aria-hidden="true" />
+                    <DownloadIcon />
                   </IconButton>
                 </Show>
                 <Show when={still() || original()}>
-                  <IconButton class="preview-icon" type="button" aria-label="全屏缩放" onClick={() => setZoom(true)}><Maximize strokeWidth={1.7} aria-hidden="true" /></IconButton>
+                  <IconButton class="preview-icon" type="button" data-animated-icon-trigger="" aria-label="全屏缩放" onClick={() => setZoom(true)}><MaximizeIcon /></IconButton>
                 </Show>
               </>
             )}</Show>
-            <IconButton class="preview-icon preview-close" type="button" ref={setCloseButton} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></IconButton>
+            <IconButton class="preview-icon preview-close" type="button" data-animated-icon-trigger="" ref={setCloseButton} aria-label="关闭预览" onClick={close}><XIcon /></IconButton>
           </div>
           <Show when={downloadProgress() !== undefined}>
             <PreviewProgress class="preview-download-progress" value={downloadProgress() ?? null} label="正在下载原文件…" />
@@ -475,7 +477,7 @@ function PreviewFacts(props: { photo: PublicImage; source: string | null; analys
       </Show>
       <Show when={props.photo.detail}><p class="preview-description">{props.photo.detail}</p></Show>
       <Show when={props.photo.exif && Object.keys(props.photo.exif).length > 0}>
-        <Button class="preview-copy-exif" type="button" onClick={() => copy(JSON.stringify(props.photo.exif, null, 2), "EXIF")}><Copy strokeWidth={1.7} aria-hidden="true" />复制 EXIF</Button>
+        <Button class="preview-copy-exif" type="button" data-animated-icon-trigger="" onClick={() => copy(JSON.stringify(props.photo.exif, null, 2), "EXIF")}><CopyIcon />复制 EXIF</Button>
       </Show>
     </div>
   );

@@ -1,4 +1,5 @@
-import { Check, FolderInput, ListChecks, LoaderCircle, Maximize, RefreshCw, SquarePen, X } from "@lucide/solid";
+import { Check, FolderInput, ListChecks, LoaderCircle, Maximize } from "@lucide/solid";
+import { DeleteIcon, FilePenLineIcon, RefreshCWIcon, XIcon } from "@picimpact/utils/icons";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -418,6 +419,7 @@ export function PhotosView(props: {
             class={`${iconActionCls} data-[selecting]:border-foreground/30 data-[selecting]:bg-muted data-[selecting]:text-foreground`}
             type="button"
             aria-label={batchActionLabel()}
+            data-animated-icon-trigger={batchSelecting() ? "" : undefined}
             data-selecting={batchSelecting() ? "" : undefined}
             disabled={batchBusy() || (!batchSelecting() && (listLoading() || total() === 0))}
             onClick={() => {
@@ -430,7 +432,7 @@ export function PhotosView(props: {
             }}
           >
             <Show when={batchSelecting()} fallback={<ListChecks class="size-4" aria-hidden="true" />}>
-              <X class="size-4" aria-hidden="true" />
+              <XIcon class="size-4" strokeWidth={2} />
             </Show>
           </IconButton>
           <IconButton
@@ -439,9 +441,10 @@ export function PhotosView(props: {
             aria-label={listLoading() ? "正在刷新" : "刷新"}
             aria-busy={listLoading() ? "true" : undefined}
             disabled={listLoading() || batchBusy()}
+            data-animated-icon-trigger=""
             onClick={reload}
           >
-            <Show when={listLoading()} fallback={<RefreshCw class="size-4" aria-hidden="true" />}>
+            <Show when={listLoading()} fallback={<RefreshCWIcon size={16} />}>
               <LoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true" />
             </Show>
           </IconButton>
@@ -630,7 +633,9 @@ export function PhotosView(props: {
               <AlertDialogTrigger
                 class={btnDanger}
                 disabled={batchActionsDisabled()}
+                data-animated-icon-trigger=""
               >
+                <DeleteIcon size={16} class="shrink-0" />
                 删除
               </AlertDialogTrigger>
               <AlertDialogBackdrop class={dialogBackdropCls} />
@@ -649,8 +654,10 @@ export function PhotosView(props: {
                     class={btnDanger}
                     value="confirm"
                     disabled={batchActionsDisabled()}
+                    data-animated-icon-trigger=""
                     data-agent-confirm={`删除已选的 ${batchIds().length} 张照片`}
                   >
+                    <DeleteIcon size={16} class="shrink-0" />
                     确认删除
                   </AlertDialogClose>
                 </footer>
@@ -890,12 +897,13 @@ function PhotoInspector(props: InspectorBodyProps & {
             class={iconActionCls}
             type="button"
             aria-label="编辑图片"
+            data-animated-icon-trigger=""
             onClick={() => props.onEdit()}
           >
-            <SquarePen class="size-4" aria-hidden="true" />
+            <FilePenLineIcon size={16} />
           </IconButton>
-          <IconButton class={iconActionCls} type="button" aria-label="关闭详情" onClick={props.onClose}>
-            <X class="size-4" aria-hidden="true" />
+          <IconButton class={iconActionCls} type="button" data-animated-icon-trigger="" aria-label="关闭详情" onClick={props.onClose}>
+            <XIcon class="size-4" strokeWidth={2} />
           </IconButton>
         </div>
       </header>
