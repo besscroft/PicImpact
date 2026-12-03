@@ -17,6 +17,7 @@ import { PublicPreview } from "./PreviewView";
 
 const galleryGap = 4;
 const singleColumnClass = "mx-auto flex w-full max-w-3xl flex-col gap-10 px-3 sm:px-4";
+const singleColumnSizes = "(min-width: 784px) 736px, (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)";
 const skeletonRatios = [
   "4 / 5", "1 / 1", "3 / 4", "5 / 4", "2 / 3", "4 / 3",
   "3 / 5", "1 / 1", "5 / 6", "6 / 5", "3 / 4", "4 / 5",
@@ -349,8 +350,19 @@ function exposureDetails(photo: PublicImage) {
   ].filter(Boolean);
 }
 
-function GalleryPhotoImage(props: { photo: PublicImage; priority: boolean; hoverZoom?: boolean }) {
-  const source = () => photoPreviewSource(props.photo);
+function GalleryPhotoImage(props: { photo: PublicImage; priority: boolean; hoverZoom?: boolean; singleColumn?: boolean }) {
+  const thumbnail = () => {
+    const { preview_url, url, video_url } = props.photo;
+    return preview_url && preview_url !== url && preview_url !== video_url ? preview_url : null;
+  };
+  const source = () => props.singleColumn ? props.photo.gallery_url ?? thumbnail() : photoPreviewSource(props.photo);
+  const srcset = () => {
+    const { gallery_url, gallery_width, preview_width } = props.photo;
+    const preview = thumbnail();
+    return props.singleColumn && gallery_url && gallery_width && preview && preview_width && preview_width < gallery_width
+      ? `${preview} ${preview_width}w, ${gallery_url} ${gallery_width}w`
+      : undefined;
+  };
 
   return (
     <>
@@ -365,7 +377,9 @@ function GalleryPhotoImage(props: { photo: PublicImage; priority: boolean; hover
         class="size-full"
         hoverZoom={props.hoverZoom}
         src={source()}
-        originalSrc={props.photo.url}
+        sizes={props.singleColumn ? singleColumnSizes : undefined}
+        srcset={srcset()}
+        originalSrc={props.singleColumn ? thumbnail() : props.photo.url}
         blurhash={props.photo.blurhash}
         loading={props.priority ? "eager" : "lazy"}
       />
@@ -402,7 +416,7 @@ function SingleColumnGallery(props: { photos: PublicImage[] }) {
                 aria-label={title()}
                 style={{ "aspect-ratio": photo.width > 0 && photo.height > 0 ? `${photo.width} / ${photo.height}` : "1" }}
               >
-                <GalleryPhotoImage photo={photo} priority={index() < 2} />
+                <GalleryPhotoImage photo={photo} priority={index() < 2} singleColumn />
                 <LiveBadge photo={photo} />
               </a>
               <div class="mt-3 px-1">

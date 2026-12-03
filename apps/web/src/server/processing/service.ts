@@ -91,7 +91,7 @@ export class ProcessingService {
 
   async presentation(ids: string[], publicOnly: boolean) {
     const rows = await this.repo.presentation(ids, publicOnly);
-    return rows.map(({ image, job, thumbnail, source }) => {
+    return rows.map(({ image, job, thumbnail, gallery, source }) => {
       const videoOnly = !job && classifyUpload(source.filename, source.mime) === "video";
       const originalUrl = videoOnly ? null : mediaUrl(image.id, "original");
       const previewUrl = thumbnail
@@ -101,6 +101,9 @@ export class ProcessingService {
         id: image.id, url: originalUrl,
         video_url: videoOnly || source.videoKey ? mediaUrl(image.id, "video") : null,
         preview_url: previewUrl,
+        preview_width: thumbnail?.width ?? null,
+        gallery_url: gallery ? mediaUrl(image.id, "gallery", gallery.version) : null,
+        gallery_width: gallery?.width ?? null,
         processing_status: job?.status ?? null, media_managed: true,
         width: image.width, height: image.height, blurhash: image.blurhash, exif: image.exif, lat: image.lat, lon: image.lon,
       };

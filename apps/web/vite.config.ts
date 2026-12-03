@@ -8,6 +8,8 @@ import { createApp } from "./src/server/app";
 import { createAuth } from "./src/server/auth";
 import { createPostgresDb } from "./src/server/db";
 import { createPostgresPool } from "./src/server/db/pool";
+import { ProcessingRepository } from "./src/server/processing/repository";
+import { ProcessingService } from "./src/server/processing/service";
 import { DrizzlePicImpactStore } from "./src/server/store";
 import { createStorageResolver } from "./src/server/storage-config";
 import { S3ObjectStorage } from "./src/server/storage-s3";
@@ -46,6 +48,9 @@ function apiMiddleware() {
       }
       const db = createPostgresDb(createPostgresPool(process.env.DATABASE_URL));
       const store = new DrizzlePicImpactStore(db);
+      const storageResolver = createStorageResolver(store, {
+        createS3: (options) => new S3ObjectStorage(options),
+      });
       const app = createApp({
         store,
         auth: createAuth(db, {
@@ -54,9 +59,8 @@ function apiMiddleware() {
           passkeyRpId: process.env.BETTER_AUTH_PASSKEY_RP_ID,
           passkeyRpName: process.env.BETTER_AUTH_PASSKEY_RP_NAME,
         }),
-        storageResolver: createStorageResolver(store, {
-          createS3: (options) => new S3ObjectStorage(options),
-        }),
+        storageResolver,
+        processing: new ProcessingService(new ProcessingRepository(db), storageResolver),
       });
       const listener = getRequestListener(app.fetch);
       server.middlewares.use((request, response, next) => {

@@ -33,4 +33,25 @@ describe("image derivatives", () => {
     expect(result.thumbnail).toMatchObject({ width: 80, height: 640 });
     expect(await sharp(result.thumbnail!.data).metadata()).toMatchObject({ width: 80, height: 640 });
   });
+
+  it("limits the oriented gallery image by width, preserving its proportions", async () => {
+    const { generateDerivatives } = await import("../src/server/processing/derive");
+    const input = await sharp({ create: { width: 2400, height: 1800, channels: 3, background: "red" } })
+      .jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    const result = await generateDerivatives(input, "portrait.jpg", ["gallery", "thumbnail"]);
+
+    expect(result.failures).toEqual([]);
+    expect(result.gallery).toMatchObject({ width: 1536, height: 2048 });
+    expect(await sharp(result.gallery!.data).metadata()).toMatchObject({ format: "heif", compression: "av1", width: 1536, height: 2048 });
+    expect(result.thumbnail).toMatchObject({ width: 480, height: 640 });
+  });
+
+  it("does not upscale a small gallery image or generate an unrequested thumbnail", async () => {
+    const { generateDerivatives } = await import("../src/server/processing/derive");
+    const input = await sharp({ create: { width: 100, height: 200, channels: 3, background: "red" } }).jpeg().toBuffer();
+    const result = await generateDerivatives(input, "small.jpg", ["gallery"]);
+
+    expect(result.gallery).toMatchObject({ width: 100, height: 200 });
+    expect(result.thumbnail).toBeUndefined();
+  });
 });

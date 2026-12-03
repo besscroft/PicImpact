@@ -8,13 +8,14 @@ import { MemoryPicImpactStore } from "./helpers";
 it("serves managed thumbnails as AVIF and keeps the original available", async () => {
   const target = { ...storage(), stream: async (key: string) => key === "original.jpg"
     ? new Response("original", { headers: { "Content-Length": "8" } })
-    : new Response("thumbnail") };
+    : new Response(key) };
   const source = { key: "original.jpg", mime: "image/jpeg", filename: "original.jpg", provider: "r2", location: "r2-location" };
   const repo = {
     presentation: async () => [{
       image: { id: "photo", show: 0 }, job: { status: "completed" },
       source,
-      thumbnail: { key: "thumbnail.avif", location: "r2-location", version: "version" },
+      thumbnail: { key: "thumbnail.avif", location: "r2-location", version: "version", width: 480 },
+      gallery: { key: "gallery.avif", location: "r2-location", version: "gallery-version", width: 1536 },
     }],
     seen: async () => ({ source }),
   } as never;
@@ -30,10 +31,21 @@ it("serves managed thumbnails as AVIF and keeps the original available", async (
 
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("image/avif");
+  const galleryUrl = "/api/media/photo/gallery/gallery-version";
   expect(await service.presentation(["photo"], true)).toMatchObject([{
     preview_url: url,
+    preview_width: 480,
+    gallery_url: galleryUrl,
+    gallery_width: 1536,
     url: "/api/media/photo/original",
   }]);
+  const gallery = await app.request(galleryUrl);
+  expect(gallery.status).toBe(200);
+  expect(gallery.headers.get("content-type")).toBe("image/avif");
+  expect(gallery.headers.get("etag")).toBe('"gallery-version"');
+  expect(await gallery.text()).toBe("gallery.avif");
+  expect((await app.request("/api/media/photo/gallery/version")).status).toBe(404);
+  expect((await app.request("/api/media/photo/gallery")).status).toBe(404);
   const original = await app.request("/api/media/photo/original");
   expect(original.status).toBe(200);
   expect(original.headers.get("content-type")).toBe("image/jpeg");

@@ -1,6 +1,5 @@
 import { LogOut } from "@lucide/solid";
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/solid/avatar";
-import { Button } from "@ui-sdk/solid/button";
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/solid/drawer";
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu";
 import { For, Show, createSignal, onCleanup } from "solid-js";
@@ -10,7 +9,7 @@ import type { AuthUser } from "../auth-client";
 import { IconButton, IconTooltip } from "../components/IconTooltip";
 import { siteConfig } from "../site";
 import type { View } from "../types";
-import { NavIcon, ToolbarIcon, btnPrimary } from "./shared";
+import { NavIcon, ToolbarIcon } from "./shared";
 
 /* 菜单数据：View 既是路由段也是菜单文案的单一来源 */
 export const moduleLabels: Record<View, string> = {
@@ -21,13 +20,6 @@ export const moduleLabels: Record<View, string> = {
   storage: "存储管理",
   config: "配置",
   account: "账户设置",
-};
-
-export type UploadSaveApi = {
-  save: () => Promise<void>;
-  ready: () => boolean;
-  /** 是否显示「保存」按钮：批量上传自动入库不显示，仅单张（含 LivePhoto）手动保存时显示 */
-  visible: () => boolean;
 };
 
 /* 解析 /admin 与 /admin/<view>；非规范路径（未知子段、/admin/dashboard 等）返回 null，由调用方归一化 */
@@ -181,11 +173,10 @@ function AdminAccountMenu(props: {
   );
 }
 
-/* 红框 2：顶栏（折叠触发 + 视图上下文操作） */
+/* 红框 2：顶栏（折叠触发 + 账户菜单） */
 function AdminHeader(props: {
   view: () => View;
   sidebarToggle: JSX.Element;
-  uploadSaveApi: () => UploadSaveApi | null;
   accountMenu: JSX.Element;
 }) {
   return (
@@ -195,18 +186,6 @@ function AdminHeader(props: {
         {props.view() === "albums" ? "相册管理" : moduleLabels[props.view()]}
       </h1>
       <div class="flex-1" />
-      <Show when={props.view() === "upload" && props.uploadSaveApi()?.visible()}>
-        <Button
-          class={btnPrimary}
-          type="button"
-          disabled={!props.uploadSaveApi()!.ready()}
-          onClick={() => props.uploadSaveApi()!.save()}
-          pendingAnnouncement="保存中"
-        >
-          <span data-show="idle">保存</span>
-          <span data-show="pending">保存中…</span>
-        </Button>
-      </Show>
       {props.accountMenu}
     </header>
   );
@@ -221,7 +200,6 @@ export function AdminLayout(props: {
   authConfigured: () => boolean;
   onNavigate: (view: View) => void;
   onSignOut: () => void;
-  uploadSaveApi: () => UploadSaveApi | null;
   children: JSX.Element;
 }) {
   const viewport = window.matchMedia("(max-width: 760px)");
@@ -261,7 +239,6 @@ export function AdminLayout(props: {
               </Drawer>
             </Show>
           }
-          uploadSaveApi={props.uploadSaveApi}
           accountMenu={<AdminAccountMenu {...props} />}
         />
         {/* 红框 3：内容区 */}

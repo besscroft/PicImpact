@@ -182,10 +182,12 @@ Run the derivative worker separately from the web process:
 pnpm --filter @picimpact/web process
 ```
 
-The worker reads the PostgreSQL-backed queue, generates the thumbnail and
-ThumbHash with Sharp, and writes only immutable AVIF thumbnails to R2. The
-AVIF profile is fixed in source: longest edge at most 640 px (no upscaling), quality
-50, effort 2, and 4:2:0 chroma subsampling. Originals and LivePhoto videos are
+The worker reads the PostgreSQL-backed queue and generates ThumbHash and two
+immutable AVIF derivatives with Sharp: a 640 px longest-edge thumbnail and a
+1536 px wide single-column gallery image. Both preserve aspect ratio without
+upscaling and use quality 50, effort 2, and 4:2:0 chroma subsampling. Existing
+managed photos can request just the `gallery` resource through the processing
+API; legacy photos keep using their existing preview. Originals and LivePhoto videos are
 not transcoded. In the compatibility upload path, the browser generates the
 AVIF preview, loading a WebAssembly encoder on demand when Canvas cannot
 encode AVIF. If preview generation fails, only the original is saved.

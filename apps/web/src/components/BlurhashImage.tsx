@@ -53,6 +53,8 @@ export function blurhashDataUrl(hash: string | null | undefined): string | null 
  */
 export function BlurhashImage(props: {
   src?: string | null;
+  srcset?: string;
+  sizes?: string;
   originalSrc?: string | null;
   alt?: string;
   blurhash?: string | null;
@@ -105,6 +107,8 @@ export function BlurhashImage(props: {
           <img
             class={`block size-full ${props.hoverZoom ? "motion-safe:transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:pointer-fine:group-hover:scale-105" : ""} ${props.imgClass ?? ""}`}
             style={{ "object-fit": fit() }}
+            sizes={props.sizes}
+            srcset={props.src === failedPreview() ? undefined : props.srcset}
             src={src() ?? ""}
             alt={props.alt ?? ""}
             loading={props.loading ?? "lazy"}

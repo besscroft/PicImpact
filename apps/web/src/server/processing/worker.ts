@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 
-import { AVIF_PREVIEW } from "../../avif-preview";
+import { AVIF_GALLERY_MAX_WIDTH, AVIF_PREVIEW } from "../../avif-preview";
 import type { ObjectStorage } from "../storage";
 import { generateDerivatives } from "./derive";
-import { PROCESSING_VERSIONS, RESOURCE_KINDS, type ResourceKind } from "./model";
+import { IMAGE_DERIVATIVE_KINDS, PROCESSING_VERSIONS, RESOURCE_KINDS, type ResourceKind } from "./model";
 import type { ProcessingRepository } from "./repository";
 import { sourceRevision, type ProcessingService } from "./service";
 
@@ -90,14 +90,23 @@ export class ProcessingWorker {
       const derived = await generateDerivatives(await readBoundedBody(input, MAX_SOURCE_BYTES), row.source.filename, resources);
       const rows = [];
       const remaining: ResourceKind[] = [...derived.failures];
-      if (derived.thumbnail) {
+      if (derived.thumbnail || derived.gallery) {
         const derivativeTarget = (await this.service.resolve(row.source.provider)).managed;
         if (!derivativeTarget || derivativeTarget.location !== row.source.location) throw new Error("Source storage is not available for derivatives");
-        const version = resourceVersion(row.source.revision, "thumbnail");
-        const key = derivativeKey(derivativeTarget.storageFolder, row.source.imageId, row.source.revision, "thumbnail", AVIF_PREVIEW.extension);
-        await put(derivativeTarget.storage, key, derived.thumbnail.data, AVIF_PREVIEW.mime);
-        rows.push({ imageId: job.imageId, kind: "thumbnail" as const, revision: row.source.revision, version, location: derivativeTarget.location, key,
-          width: derived.thumbnail.width, height: derived.thumbnail.height });
+        for (const kind of IMAGE_DERIVATIVE_KINDS) {
+          const derivative = derived[kind];
+          if (!derivative) continue;
+          const version = resourceVersion(row.source.revision, kind);
+          const key = derivativeKey(derivativeTarget.storageFolder, row.source.imageId, row.source.revision, kind, AVIF_PREVIEW.extension);
+          try {
+            await put(derivativeTarget.storage, key, derivative.data, AVIF_PREVIEW.mime);
+            rows.push({ imageId: job.imageId, kind, revision: row.source.revision, version, location: derivativeTarget.location, key,
+              width: derivative.width, height: derivative.height });
+          } catch (error) {
+            remaining.push(kind);
+            this.logger.error("Image derivative upload failed", { imageId: job.imageId, kind, error: error instanceof Error ? error.message : String(error) });
+          }
+        }
       }
       const patch: Record<string, unknown> = {};
       if (derived.thumbhash) {
@@ -131,7 +140,7 @@ export class ProcessingWorker {
         });
       }
       if (derived.failures.length) this.logger.error("Image derivative failed", { imageId: job.imageId, resources: derived.failures });
-      await this.repository.finish(job, { rows, patch: patch as never, remaining, error: derived.failures.length ? "One or more resources failed" : undefined });
+      await this.repository.finish(job, { rows, patch: patch as never, remaining, error: remaining.length ? "One or more resources failed" : undefined });
     } catch (error) {
       this.logger.error("Image processing failed", { imageId: job.imageId, error: error instanceof Error ? error.message : String(error) });
       await this.repository.finish(job, { rows: [], patch: {}, remaining: job.resources, error: error instanceof Error ? error.message : String(error) });
@@ -156,9 +165,11 @@ export class ProcessingWorker {
 }
 
 export function resourceVersionFor(revision: string, kind: ResourceKind) {
-  const version = kind === "thumbnail" ? PROCESSING_VERSIONS.thumbnail : kind === "thumbhash" ? PROCESSING_VERSIONS.thumbhash : PROCESSING_VERSIONS.metadata;
+  const version = PROCESSING_VERSIONS[kind];
   const { maxEdge, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
-  const configuration = kind === "thumbnail" ? `${maxEdge}-${quality}-${effort}-${chromaSubsampling.replaceAll(":", "")}` : "1";
+  const configuration = kind === "thumbnail" || kind === "gallery"
+    ? `${kind === "gallery" ? AVIF_GALLERY_MAX_WIDTH : maxEdge}-${quality}-${effort}-${chromaSubsampling.replaceAll(":", "")}`
+    : "1";
   return `${version}-${configuration}-${hash(revision).slice(0, 16)}`;
 }
 

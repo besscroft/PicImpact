@@ -1,4 +1,5 @@
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import type { Database } from "../db";
 import { images, imagesAlbumsRelation, photoJobs, photoResources, photoSources, photoUploads } from "../db/schema";
@@ -9,6 +10,7 @@ export type Source = typeof photoSources.$inferSelect;
 export type Job = typeof photoJobs.$inferSelect;
 export type Resource = typeof photoResources.$inferSelect;
 const maxAttempts = 4;
+const galleryResource = alias(photoResources, "gallery_resource");
 
 export class ProcessingRepository {
   constructor(private readonly db: Database) {}
@@ -22,10 +24,11 @@ export class ProcessingRepository {
 
   async presentation(ids: string[], publicOnly: boolean) {
     if (!ids.length) return [];
-    return this.db.select({ image: images, job: photoJobs, thumbnail: photoResources, source: photoSources })
+    return this.db.select({ image: images, job: photoJobs, thumbnail: photoResources, gallery: galleryResource, source: photoSources })
       .from(photoSources).innerJoin(images, eq(images.id, photoSources.imageId))
       .leftJoin(photoJobs, eq(photoJobs.imageId, images.id))
       .leftJoin(photoResources, and(eq(photoResources.imageId, images.id), eq(photoResources.kind, "thumbnail"), eq(photoResources.revision, photoSources.revision)))
+      .leftJoin(galleryResource, and(eq(galleryResource.imageId, images.id), eq(galleryResource.kind, "gallery"), eq(galleryResource.revision, photoSources.revision)))
       .where(and(inArray(images.id, ids), eq(images.del, 0), publicOnly ? eq(images.show, 0) : undefined));
   }
 

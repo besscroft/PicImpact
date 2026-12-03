@@ -2,9 +2,9 @@ import ExifReader from "exifreader";
 import sharp from "sharp";
 import { rgbaToThumbHash } from "thumbhash";
 
-import { AVIF_PREVIEW } from "../../avif-preview";
+import { AVIF_GALLERY_MAX_WIDTH, AVIF_PREVIEW } from "../../avif-preview";
 import { readImageExif } from "../../photo-client";
-import type { ResourceKind } from "./model";
+import type { ImageDerivativeKind, ResourceKind } from "./model";
 
 type Metadata = Omit<Awaited<ReturnType<typeof readImageExif>>, "exif"> & {
   exif: Awaited<ReturnType<typeof readImageExif>>["exif"] | null;
@@ -12,10 +12,9 @@ type Metadata = Omit<Awaited<ReturnType<typeof readImageExif>>, "exif"> & {
   height: number;
 };
 
-export type Derivatives = {
+export type Derivatives = Partial<Record<ImageDerivativeKind, { data: Buffer; width: number; height: number }>> & {
   metadata?: Metadata;
   thumbhash?: string;
-  thumbnail?: { data: Buffer; width: number; height: number };
   failures: ResourceKind[];
 };
 
@@ -50,13 +49,13 @@ export async function generateDerivatives(
       } else {
         const { maxEdge, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
         const { data, info } = await image.clone().resize({
-          width: maxEdge,
-          height: maxEdge,
+          width: kind === "gallery" ? AVIF_GALLERY_MAX_WIDTH : maxEdge,
+          height: kind === "gallery" ? undefined : maxEdge,
           fit: "inside",
           withoutEnlargement: true,
         })
           .avif({ quality, effort, chromaSubsampling }).toBuffer({ resolveWithObject: true });
-        result.thumbnail = { data, width: info.width, height: info.height };
+        result[kind] = { data, width: info.width, height: info.height };
       }
     } catch {
       result.failures.push(kind);

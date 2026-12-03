@@ -265,25 +265,26 @@ export function createApp(options: {
       if (!row) return notFound();
       const publicPhoto = row.image.show === 0;
       if (!publicPhoto && options.auth && !(await options.auth.api.getSession({ headers: c.req.raw.headers }))) return notFound();
-      const { source, thumbnail } = row;
+      const { source } = row;
       const videoOnly = classifyUpload(source.filename, source.mime) === "video";
-      const isThumbnail = kind === "thumbnail";
-      if (isThumbnail && (!thumbnail?.key || !thumbnail.location || version !== thumbnail.version)) return notFound();
-      if (!isThumbnail && version) return notFound();
-      const key = isThumbnail ? thumbnail?.key : kind === "video" ? source.videoKey ?? (videoOnly ? source.key : null)
+      const isDerivative = kind === "thumbnail" || kind === "gallery";
+      const derivative = isDerivative ? row[kind] : null;
+      if (isDerivative && (!derivative?.key || !derivative.location || version !== derivative.version)) return notFound();
+      if (!isDerivative && version) return notFound();
+      const key = isDerivative ? derivative?.key : kind === "video" ? source.videoKey ?? (videoOnly ? source.key : null)
         : kind === "original" && !videoOnly ? source.key : null;
       if (!key) return notFound();
-      const storage = await processing.locate(source.provider, isThumbnail ? thumbnail!.location! : source.location);
-      const etag = isThumbnail ? `"${version}"` : undefined;
+      const storage = await processing.locate(source.provider, derivative?.location ?? source.location);
+      const etag = isDerivative ? `"${version}"` : undefined;
       const headers = new Headers({
-        "Cache-Control": publicPhoto && isThumbnail ? "private, no-cache" : "private, no-store",
+        "Cache-Control": publicPhoto && isDerivative ? "private, no-cache" : "private, no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Type": isThumbnail ? AVIF_PREVIEW.mime : kind === "video" ? source.videoMime ?? source.mime : source.mime,
+        "Content-Type": isDerivative ? AVIF_PREVIEW.mime : kind === "video" ? source.videoMime ?? source.mime : source.mime,
       });
       if (etag) headers.set("ETag", etag);
       if (etag && publicPhoto && c.req.header("If-None-Match") === etag) return new Response(null, { status: 304, headers });
       const object = await storage.stream!(key, { signal: c.req.raw.signal, etag: key === source.key ? source.etag : undefined,
-        range: isThumbnail ? undefined : c.req.header("Range") });
+        range: isDerivative ? undefined : c.req.header("Range") });
       if (!object) return notFound();
       for (const name of ["Content-Length", "Content-Range", "Accept-Ranges"]) {
         const value = object.headers.get(name);

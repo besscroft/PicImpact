@@ -26,6 +26,7 @@ import {
   inputCls,
   rowAction,
   btnOutline,
+  btnPrimary,
   ChoiceSelect,
   TagInput,
 } from "../admin/shared";
@@ -165,11 +166,6 @@ function uploadWithProgress(
 export function UploadView(props: {
   albums: Album[];
   onChanged: () => Promise<void>;
-  registerSave?: (api: {
-    save: () => Promise<void>;
-    ready: () => boolean;
-    visible: () => boolean;
-  } | null) => void;
 }) {
   const [album, setAlbum] = createSignal("");
   const [storage, setStorage] = createSignal("");
@@ -724,21 +720,7 @@ export function UploadView(props: {
     setItems((current) => current.filter((item) => item.status !== "done"));
   }
 
-  // 注册保存 API 到页面右上角工具栏（由 App 渲染「保存」按钮；批量上传自动入库，按钮不显示）
-  createEffect(
-    () => true,
-    () => {
-      props.registerSave?.({
-        save: saveSingle,
-        ready: () => doneCount() > 0 && !saving(),
-        // 仅单张（含 LivePhoto 对与单个视频）需要手动保存；批量上传走自动入库
-        visible: () => !batch() && items().length === 1,
-      });
-    },
-  );
-
   onCleanup(() => {
-    props.registerSave?.(null);
     thumbnailsDisposed = true;
     thumbnailQueue = [];
     thumbnailObserver?.disconnect();
@@ -781,10 +763,22 @@ export function UploadView(props: {
               <Show when={counts().uploading > 0}> · 上传中 {counts().uploading}</Show>
               {" "}· 已上传 {counts().done + counts().saving} · 失败 {counts().error}
             </span>
-            <div class="flex items-center gap-2">
+            <div class="ml-auto flex items-center gap-2">
               <Show when={!batch() && doneCount() > 0}>
                 <Button class={rowAction} type="button" onClick={clearDone}>
                   清空已上传
+                </Button>
+              </Show>
+              <Show when={!batch() && items().length === 1}>
+                <Button
+                  class={btnPrimary}
+                  type="button"
+                  disabled={doneCount() === 0 || saving()}
+                  onClick={saveSingle}
+                  pendingAnnouncement="保存中"
+                >
+                  <span data-show="idle">保存</span>
+                  <span data-show="pending">保存中…</span>
                 </Button>
               </Show>
             </div>

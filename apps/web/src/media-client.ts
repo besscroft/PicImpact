@@ -22,7 +22,7 @@ export function photoProcessingLabel(status: Photo["processing_status"]) {
   return "";
 }
 
-export type ProcessingPatch = Pick<Photo, "id" | "preview_url" | "url" | "video_url" | "media_managed" | "blurhash" | "processing_status" | "width" | "height" | "exif" | "lat" | "lon">;
+export type ProcessingPatch = Pick<Photo, "id" | "preview_url" | "preview_width" | "gallery_url" | "gallery_width" | "url" | "video_url" | "media_managed" | "blurhash" | "processing_status" | "width" | "height" | "exif" | "lat" | "lon">;
 
 export function isProcessingActive(status: Photo["processing_status"]) {
   return status === "pending" || status === "processing" || status === "partial";

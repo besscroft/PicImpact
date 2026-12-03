@@ -1,11 +1,6 @@
 import { Show, createEffect, createSignal } from "solid-js";
 
-import {
-  AdminLayout,
-  adminPathForView,
-  adminViewFromPath,
-  type UploadSaveApi,
-} from "./admin/AdminLayout";
+import { AdminLayout, adminPathForView, adminViewFromPath } from "./admin/AdminLayout";
 import { LoadingState } from "./admin/shared";
 import { getJson } from "./api";
 import { Notifications } from "./components/Notifications";
@@ -40,7 +35,6 @@ function AdminApp() {
   const [registrationOpen, setRegistrationOpen] = createSignal(false);
   const [user, setUser] = createSignal<AuthUser | null>(null);
   const [sidebarOpen, setSidebarOpen] = createSignal(true);
-  const [uploadSaveApi, setUploadSaveApi] = createSignal<UploadSaveApi | null>(null);
   // 概览「最近上传」点击后要定位的图片：进入图片管理时打开对应详情
   const [photoFocus, setPhotoFocus] = createSignal<string | null>(null);
 
@@ -176,7 +170,6 @@ function AdminApp() {
           authConfigured={authConfigured}
           onNavigate={navigate}
           onSignOut={signOut}
-          uploadSaveApi={uploadSaveApi}
         >
           <Show when={view() === "dashboard"}>
             <DashboardView
@@ -194,7 +187,6 @@ function AdminApp() {
               <UploadView
                 albums={albums()}
                 onChanged={refreshDashboard}
-                registerSave={setUploadSaveApi}
               />
             </Show>
             <Show when={view() === "photos"}>

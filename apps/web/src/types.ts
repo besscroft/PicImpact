@@ -12,6 +12,9 @@ export type Photo = {
   image_name: string | null;
   url: string | null;
   preview_url: string | null;
+  preview_width?: number | null;
+  gallery_url?: string | null;
+  gallery_width?: number | null;
   video_url?: string | null;
   storage_id?: string | null;
   width: number;

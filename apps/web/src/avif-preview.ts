@@ -7,6 +7,8 @@ export const AVIF_PREVIEW = {
   chromaSubsampling: "4:2:0",
 } as const;
 
+export const AVIF_GALLERY_MAX_WIDTH = 1536;
+
 export function hasAvifBrand(buffer: ArrayBuffer) {
   if (buffer.byteLength < 16) return false;
   const view = new DataView(buffer);
