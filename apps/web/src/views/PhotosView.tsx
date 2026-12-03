@@ -1,3 +1,4 @@
+import { Check, ListChecks, LoaderCircle, RefreshCw, Replace, SquarePen, X } from "@lucide/solid";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -9,7 +10,7 @@ import {
 } from "@ui-sdk/solid/alert-dialog";
 import { Button } from "@ui-sdk/solid/button";
 import { Input } from "@ui-sdk/solid/input";
-import { toast } from "@ui-sdk/solid/toast";
+import { toast } from "../notifications";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox";
 import {
   Dialog,
@@ -19,7 +20,6 @@ import {
   DialogTitle,
 } from "@ui-sdk/solid/dialog";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import type { JSX } from "@solidjs/web";
 import { animate } from "motion";
 
 import {
@@ -59,6 +59,8 @@ import type { AdminPhotoPage, Album, Photo } from "../types";
 
 /* 卡片操作统一为图标按钮，参考 v3 的简约样式 */
 const iconActionCls = `inline-flex size-(--glass-control-height) shrink-0 cursor-pointer items-center justify-center rounded-icon border border-border bg-background p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 ${focusRing}`;
+const photoGridCls = "grid grid-cols-2 content-start gap-2 min-[540px]:grid-cols-[repeat(auto-fill,minmax(240px,1fr))] min-[1010px]:min-h-0 min-[1010px]:flex-1";
+const photoThumbnailSizeCls = "aspect-3/2 w-full min-[540px]:aspect-auto min-[540px]:h-[180px]";
 
 type PhotoVisibilityField = "show" | "show_on_mainpage";
 
@@ -394,6 +396,7 @@ export function PhotosView(props: {
     props.albums.map((item) => ({ value: item.album_value, label: item.name }));
   // 只有首次加载（还没拿到过数据）才展示骨架屏
   const initialLoading = () => listLoading() && photos().length === 0;
+  const batchActionLabel = () => batchSelecting() ? "取消批量操作" : "批量操作";
 
   return (
     <section class={`@container flex flex-col gap-5 min-[1010px]:h-full ${batchSelecting() ? "pb-[calc(9rem+env(safe-area-inset-bottom))] min-[760px]:pb-20" : ""}`}>
@@ -401,13 +404,13 @@ export function PhotosView(props: {
         <div class="flex flex-wrap gap-2">
           <FilterSelect
             value={album()}
-            placeholder="全部相册"
+            placeholder="相册"
             options={albumOptions()}
             onChange={(value) => setAlbum(value)}
           />
           <FilterSelect
             value={showStatus()}
-            placeholder="全部状态"
+            placeholder="状态"
             options={[
               { value: "0", label: "公开" },
               { value: "1", label: "私有" },
@@ -416,23 +419,27 @@ export function PhotosView(props: {
           />
           <FilterSelect
             value={camera()}
-            placeholder="全部相机"
+            placeholder="相机"
             options={cameras().map((item) => ({ value: item, label: item }))}
             onChange={(value) => setCamera(value)}
           />
           <FilterSelect
             value={lens()}
-            placeholder="全部镜头"
+            placeholder="镜头"
             options={lenses().map((item) => ({ value: item, label: item }))}
             onChange={(value) => setLens(value)}
           />
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="ml-auto flex items-center justify-end gap-2 max-sm:w-full">
           <Show when={total() > 0}>
-            <span class={`${metaCls} self-center`} aria-live="polite">共 {total()} 张</span>
+            <span class={`${metaCls} mr-auto`} aria-live="polite">共 {total()} 张</span>
           </Show>
           <Button
-            class={rowAction}
+            class={`${iconActionCls} data-[selecting]:border-foreground/30 data-[selecting]:bg-muted data-[selecting]:text-foreground`}
+            type="button"
+            aria-label={batchActionLabel()}
+            title={batchActionLabel()}
+            data-selecting={batchSelecting() ? "" : undefined}
             disabled={batchBusy() || (!batchSelecting() && (listLoading() || total() === 0))}
             onClick={() => {
               if (batchSelecting()) {
@@ -443,10 +450,22 @@ export function PhotosView(props: {
               }
             }}
           >
-            {batchSelecting() ? "退出批量操作" : "批量操作"}
+            <Show when={batchSelecting()} fallback={<ListChecks class="size-4" aria-hidden="true" />}>
+              <X class="size-4" aria-hidden="true" />
+            </Show>
           </Button>
-          <Button class={rowAction} type="button" disabled={listLoading() || batchBusy()} onClick={reload}>
-            刷新
+          <Button
+            class={iconActionCls}
+            type="button"
+            aria-label="刷新"
+            aria-busy={listLoading() ? "true" : undefined}
+            title={listLoading() ? "正在刷新" : "刷新"}
+            disabled={listLoading() || batchBusy()}
+            onClick={reload}
+          >
+            <Show when={listLoading()} fallback={<RefreshCw class="size-4" aria-hidden="true" />}>
+              <LoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true" />
+            </Show>
           </Button>
         </div>
       </div>
@@ -469,25 +488,24 @@ export function PhotosView(props: {
             <div class="min-w-0 flex-1 min-[1010px]:flex min-[1010px]:min-h-0 min-[1010px]:flex-col">
               <div
                 ref={listGrid}
-                class="no-scrollbar grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-y-auto"
+                class={`${photoGridCls} no-scrollbar min-[1010px]:overflow-y-auto`}
               >
-                {/* 卡片 min-h 对齐图高：overflow-hidden 的 flex 卡片在 Chromium 里
-                    会被压缩行高（行轨平分容器高度），显式下限避免整批卡片被压扁 */}
                 <For each={photos()}>
                   {(photo) => (
                     <article
-                      class={`${cardCls} group relative flex min-h-[180px] flex-col overflow-hidden data-current:ring-2 data-current:ring-ring/50`}
+                      class={`${cardCls} ${photoThumbnailSizeCls} group relative overflow-hidden data-current:ring-2 data-current:ring-ring/50`}
                       data-current={viewing()?.id === photo.id ? "" : undefined}
                     >
                       <Button
-                        class="block h-[180px] w-full cursor-pointer border-0 bg-secondary p-0 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        class="absolute inset-0 block size-full cursor-pointer border-0 bg-secondary p-0 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                         type="button"
                         aria-label={`${batchSelecting() ? (selectedIds().has(photo.id) ? "取消选择" : "选择") : "查看"} ${photo.title || photo.image_name || "图片"}`}
                         aria-pressed={batchSelecting() ? (selectedIds().has(photo.id) ? "true" : "false") : undefined}
                         onClick={() => handlePhotoClick(photo)}
                       >
                         <BlurhashImage
-                          class="h-[180px] w-full bg-secondary"
+                          class="size-full bg-secondary"
+                          hoverZoom
                           src={photoPreviewSource(photo)}
                           originalSrc={photo.url}
                           blurhash={photo.blurhash}
@@ -498,7 +516,7 @@ export function PhotosView(props: {
                         </Show>
                       </Button>
                       <Show when={photoPreviewSource(photo)}>
-                        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/70 via-black/30 to-transparent px-3 pb-2.5 pt-10 text-left opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
+                        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/70 via-black/30 to-transparent px-3 pb-2.5 pt-10 text-left opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100">
                           <span class="truncate text-sm font-semibold text-white">
                             {photo.title || photo.image_name || photo.id}
                           </span>
@@ -529,7 +547,7 @@ export function PhotosView(props: {
                           disabled={listLoading() || batchBusy()}
                           onCheckedChange={(checked) => toggleBatch(photo.id, checked === true)}
                         >
-                          <CheckboxIndicator aria-hidden="true" />
+                          <CheckboxIndicator aria-hidden="true"><Check class="size-full" /></CheckboxIndicator>
                         </Checkbox>
                       </Show>
                     </article>
@@ -631,15 +649,15 @@ export function PhotosView(props: {
                 disabled={listLoading() || batchBusy() || loadedIds().length === 0}
                 onClick={() => setBatchIds(allLoadedSelected() ? [] : loadedIds())}
               >
-                {allLoadedSelected() ? "取消全选" : "全选已加载"}
+                {allLoadedSelected() ? "取消全选" : "全选"}
               </Button>
             </div>
             <div class="flex items-center gap-1.5 whitespace-nowrap">
               <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show", 0, "已显示所选图片")}>
-                显示所选
+                显示
               </Button>
               <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show", 1, "已隐藏所选图片")}>
-                隐藏所选
+                隐藏
               </Button>
             </div>
             <div class="flex items-center gap-1.5 whitespace-nowrap">
@@ -647,7 +665,7 @@ export function PhotosView(props: {
                 首页显示
               </Button>
               <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show_on_mainpage", 1, "已取消所选图片的首页显示")}>
-                取消首页显示
+                首页隐藏
               </Button>
             </div>
             <AlertDialog onOpenChange={(open, details) => {
@@ -657,7 +675,7 @@ export function PhotosView(props: {
                 class={btnDanger}
                 disabled={batchActionsDisabled()}
               >
-                删除所选
+                删除
               </AlertDialogTrigger>
               <AlertDialogBackdrop class={dialogBackdropCls} />
               <AlertDialogContent
@@ -695,9 +713,9 @@ function PhotoGridSkeleton() {
   return (
     <div class="flex gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1" aria-hidden="true">
       <div class="min-w-0 flex-1 min-[1010px]:flex min-[1010px]:min-h-0 min-[1010px]:flex-col">
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] content-start gap-3.5 min-[1010px]:min-h-0 min-[1010px]:flex-1 min-[1010px]:overflow-hidden">
+        <div class={`${photoGridCls} min-[1010px]:overflow-hidden`}>
           <For each={Array.from({ length: 12 })}>
-            {() => <div class="h-[180px] rounded-xl bg-black/10 motion-safe:animate-pulse" />}
+            {() => <div class={`${photoThumbnailSizeCls} rounded-md bg-black/10 motion-safe:animate-pulse`} />}
           </For>
         </div>
       </div>
@@ -719,23 +737,6 @@ function preloadDetailImage(photo: Photo) {
   if (!url) return;
   const img = new Image();
   img.src = url;
-}
-
-function CardIcon(props: { class?: string; children?: JSX.Element }) {
-  return (
-    <svg
-      class={props.class ?? "size-4"}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      {props.children}
-    </svg>
-  );
 }
 
 function PhotoEditDialog(props: { photo: Photo; onClose: () => void; onSaved: () => void }) {
@@ -895,15 +896,7 @@ function PhotoInspector(props: InspectorBodyProps & {
             aria-label="绑定相册"
             onClick={() => props.onBind()}
           >
-            <CardIcon>
-              <path d="M14 4a1 1 0 0 1 1-1" />
-              <path d="M15 10a1 1 0 0 1-1-1" />
-              <path d="M21 4a1 1 0 0 0-1-1" />
-              <path d="M21 9a1 1 0 0 1-1 1" />
-              <path d="m3 7 3 3 3-3" />
-              <path d="M6 10V5a2 2 0 0 1 2-2h2" />
-              <rect x="3" y="14" width="7" height="7" rx="1" />
-            </CardIcon>
+            <Replace class="size-4" aria-hidden="true" />
           </Button>
           <Button
             class={iconActionCls}
@@ -911,16 +904,10 @@ function PhotoInspector(props: InspectorBodyProps & {
             aria-label="编辑图片"
             onClick={() => props.onEdit()}
           >
-            <CardIcon>
-              <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-              <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
-            </CardIcon>
+            <SquarePen class="size-4" aria-hidden="true" />
           </Button>
           <Button class={iconActionCls} type="button" aria-label="关闭详情" onClick={props.onClose}>
-            <CardIcon>
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </CardIcon>
+            <X class="size-4" aria-hidden="true" />
           </Button>
         </div>
       </header>
@@ -957,7 +944,7 @@ function InspectorBody(props: InspectorBodyProps) {
         when={photo().type === 2 && photo().video_url}
         fallback={
           <BlurhashImage
-            class="aspect-[3/2] w-full rounded-lg bg-secondary"
+            class="aspect-[3/2] w-full rounded-md bg-secondary"
             src={photoPreviewSource(photo())}
             originalSrc={photo().url}
             blurhash={photo().blurhash}
@@ -966,7 +953,7 @@ function InspectorBody(props: InspectorBodyProps) {
         }
       >
         <video
-          class="aspect-[3/2] w-full rounded-lg bg-secondary object-cover"
+          class="aspect-[3/2] w-full rounded-md bg-secondary object-cover"
           src={photo().video_url ?? ""}
           controls
           muted
@@ -1038,7 +1025,7 @@ function InspectorBody(props: InspectorBodyProps) {
 function InspectorSkeleton() {
   return (
     <div class="grid gap-3" aria-hidden="true">
-      <div class="aspect-[3/2] w-full rounded-lg bg-secondary motion-safe:animate-pulse" />
+      <div class="aspect-[3/2] w-full rounded-md bg-secondary motion-safe:animate-pulse" />
       <div class="h-9 rounded-lg bg-secondary motion-safe:animate-pulse" />
       <div class="h-9 rounded-lg bg-secondary motion-safe:animate-pulse" />
     </div>

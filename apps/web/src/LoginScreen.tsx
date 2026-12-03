@@ -1,10 +1,10 @@
 import { Button } from "@ui-sdk/solid/button";
 import { Input } from "@ui-sdk/solid/input";
-import { toast } from "@ui-sdk/solid/toast";
 import { Show, createSignal } from "solid-js";
 
 import { btnOutline, btnPrimary, cardCls, fieldCls, inputCls, labelCls } from "./admin/shared";
 import { passkey } from "./auth-client";
+import { toast } from "./notifications";
 
 export function LoginScreen(props: {
   registrationOpen: boolean;

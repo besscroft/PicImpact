@@ -1,7 +1,7 @@
 import { Button } from "@ui-sdk/solid/button";
 import { FileInput, FileInputTrigger } from "@ui-sdk/solid/file-input";
 import { Input } from "@ui-sdk/solid/input";
-import { toast } from "@ui-sdk/solid/toast";
+import { toast } from "../notifications";
 import {
   Dialog,
   DialogBackdrop,

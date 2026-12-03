@@ -1,12 +1,3 @@
-import {
-  Toast,
-  ToastAction,
-  ToastClose,
-  ToastDescription,
-  ToastRegion,
-  ToastTitle,
-  toast,
-} from "@ui-sdk/solid/toast";
 import { Show, createEffect, createSignal } from "solid-js";
 
 import {
@@ -17,7 +8,9 @@ import {
 } from "./admin/AdminLayout";
 import { LoadingState } from "./admin/shared";
 import { getJson } from "./api";
+import { Notifications } from "./components/Notifications";
 import { LoginScreen } from "./LoginScreen";
+import { toast } from "./notifications";
 import { PublicHome, PublicNav } from "./public/HomeView";
 import { PublicMap } from "./public/MapView";
 import { PublicPreview } from "./public/PreviewView";
@@ -30,8 +23,6 @@ import { ConfigView, StorageConfigView } from "./views/ConfigView";
 import { DashboardView } from "./views/DashboardView";
 import { PhotosView } from "./views/PhotosView";
 import { UploadView } from "./views/UploadView";
-
-const MAX_TOAST_DURATION = 3000;
 
 function AdminApp() {
   // 初始视图来自 URL，深链 /admin/<view> 可直达对应页面
@@ -274,34 +265,6 @@ function App() {
     },
   );
 
-  createEffect(
-    () => true,
-    () => {
-      const timers = new Map<string, ReturnType<typeof setTimeout>>();
-      function syncTimers() {
-        const notifications = toast.toasts();
-        const activeIds = new Set(notifications.map(({ id }) => id));
-        for (const [id, timer] of timers) {
-          if (activeIds.has(id)) continue;
-          clearTimeout(timer);
-          timers.delete(id);
-        }
-        for (const { id, duration } of notifications) {
-          if (timers.has(id)) continue;
-          const timeout = Math.min(duration, MAX_TOAST_DURATION);
-          timers.set(id, setTimeout(() => toast.dismiss(id), timeout));
-        }
-      }
-
-      const unsubscribe = toast.subscribe(syncTimers);
-      syncTimers();
-      return () => {
-        unsubscribe();
-        for (const timer of timers.values()) clearTimeout(timer);
-      };
-    },
-  );
-
   return (
     <>
       <Show when={!adminRoute()} fallback={<AdminApp />}>
@@ -318,85 +281,7 @@ function App() {
           </Show>
         </div>
       </Show>
-      <ToastRegion side="bottom" align="end" aria-label="通知">
-        {(item) => (
-          <Toast>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              data-show="success"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <path d="m16 9-5.5 5.5L8 12" />
-            </svg>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              data-show="error"
-              aria-hidden="true"
-            >
-              <path d="m15 9-6 6" />
-              <path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z" />
-              <path d="m9 9 6 6" />
-            </svg>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              data-show="warning"
-              aria-hidden="true"
-            >
-              <path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-              <path d="M12 9v4m0 4h.01" />
-            </svg>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              data-show="loading"
-              aria-hidden="true"
-            >
-              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-            </svg>
-            <div data-slot="stack">
-              <ToastTitle />
-              <ToastDescription />
-            </div>
-            <Show when={item.action}>
-              <ToastAction data-variant="solid" />
-            </Show>
-            <ToastClose aria-label="关闭">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
-            </ToastClose>
-          </Toast>
-        )}
-      </ToastRegion>
+      <Notifications />
     </>
   );
 }

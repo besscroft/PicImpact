@@ -1,6 +1,7 @@
+import { Shield } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import { Input } from "@ui-sdk/solid/input";
-import { toast } from "@ui-sdk/solid/toast";
+import { toast } from "../../notifications";
 import {
   Dialog,
   DialogBackdrop,
@@ -55,7 +56,7 @@ export function TwoFactorCard(props: {
     <>
       <div class="border-b border-border py-3.5">
         <SettingRow
-          icon={<ShieldIcon />}
+          icon={<Shield class="size-4" aria-hidden="true" />}
           title="双因素验证"
           badge={
             props.enabled ? { label: "已开启", tone: "primary" } : { label: "未开启", tone: "neutral" }
@@ -85,23 +86,6 @@ export function TwoFactorCard(props: {
         />
       </Show>
     </>
-  );
-}
-
-function ShieldIcon() {
-  return (
-    <svg
-      class="size-4"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-    </svg>
   );
 }
 

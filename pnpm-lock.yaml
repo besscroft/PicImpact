@@ -356,6 +356,9 @@ importers:
       '@jsquash/avif':
         specifier: 2.1.1
         version: 2.1.1
+      '@lucide/solid':
+        specifier: 1.86.0
+        version: 1.86.0(solid-js@2.0.3)
       '@simplewebauthn/browser':
         specifier: 13.3.0
         version: 13.3.0
@@ -2316,6 +2319,11 @@ packages:
 
   '@levischuck/tiny-cbor@0.2.11':
     resolution: {integrity: sha512-llBRm4dT4Z89aRsm6u2oEZ8tfwL/2l6BwpZ7JcyieouniDECM5AqNgr/y08zalEIvW3RSK4upYyybDcmjXqAow==}
+
+  '@lucide/solid@1.86.0':
+    resolution: {integrity: sha512-3+K3n4+4M2UAjsxITj/bXA+KiscKh/WONc/RQglGtmDB4OhtR4nunP5z4rON40db5L9VsHTHhCkALME6u9/FQg==}
+    peerDependencies:
+      solid-js: ^2.0.0-rc.0
 
   '@mapbox/jsonlint-lines-primitives@2.0.2':
     resolution: {integrity: sha512-rY0o9A5ECsTQRVhv7tL/OyDpGAoUB4tTvLiW1DSzQGq4bvTPhNw1VpSNjDJc5GFZ2XuyOtSWSVN05qOtcD71qQ==}
@@ -10846,6 +10854,10 @@ snapshots:
       wasm-feature-detect: 1.10.1
 
   '@levischuck/tiny-cbor@0.2.11': {}
+
+  '@lucide/solid@1.86.0(solid-js@2.0.3)':
+    dependencies:
+      solid-js: 2.0.3
 
   '@mapbox/jsonlint-lines-primitives@2.0.2': {}
 

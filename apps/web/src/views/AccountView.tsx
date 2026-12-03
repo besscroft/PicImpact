@@ -1,6 +1,7 @@
+import { Lock, Monitor, Smartphone } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import { Input } from "@ui-sdk/solid/input";
-import { toast } from "@ui-sdk/solid/toast";
+import { toast } from "../notifications";
 import { For, Show, createEffect, createSignal } from "solid-js";
 
 import {
@@ -46,28 +47,32 @@ export function AccountView(props: {
   }
 
   return (
-    <section class="grid max-w-[900px] gap-5">
-      <ProfileCard
-        profile={profile()}
-        name={name()}
-        onNameChange={setName}
-        onSaved={(savedName) => {
-          props.onUserNameChange(savedName);
-          void reloadProfile();
-        }}
-      />
-      <section class={`${cardCls} p-5`}>
-        <div class="mb-3 grid gap-1">
-          <h2 class="m-0 text-lg font-semibold tracking-tight text-foreground">安全</h2>
-          <p class={`m-0 ${metaCls}`}>管理登录密码、双因素验证与 Passkey。</p>
+    <section class="@container">
+      <div class="grid items-start gap-5 @min-[960px]:grid-cols-[minmax(0,2fr)_minmax(360px,1fr)]">
+        <div class="grid min-w-0 gap-5">
+          <ProfileCard
+            profile={profile()}
+            name={name()}
+            onNameChange={setName}
+            onSaved={(savedName) => {
+              props.onUserNameChange(savedName);
+              void reloadProfile();
+            }}
+          />
+          <section class={`${cardCls} p-5`}>
+            <div class="mb-3 grid gap-1">
+              <h2 class="m-0 text-lg font-semibold tracking-tight text-foreground">安全</h2>
+              <p class={`m-0 ${metaCls}`}>管理登录密码、双因素验证与 Passkey。</p>
+            </div>
+            <div class="grid">
+              <PasswordRow />
+              <TwoFactorCard enabled={twoFactorEnabled()} onEnabledChange={setTwoFactorEnabled} />
+              <PasskeyCard />
+            </div>
+          </section>
         </div>
-        <div class="grid">
-          <PasswordRow />
-          <TwoFactorCard enabled={twoFactorEnabled()} onEnabledChange={setTwoFactorEnabled} />
-          <PasskeyCard />
-        </div>
-      </section>
-      <SessionsCard />
+        <SessionsCard />
+      </div>
     </section>
   );
 }
@@ -191,7 +196,7 @@ function PasswordRow() {
   return (
     <div class="grid gap-3.5 border-b border-border pb-3.5">
       <SettingRow
-        icon={<LockIcon />}
+        icon={<Lock class="size-4" aria-hidden="true" />}
         title="密码"
         description="用于登录账号，修改后会自动撤销其他设备的登录会话。"
         action={
@@ -328,7 +333,7 @@ function SessionsCard() {
                           <span class={badgeSecondary}>本会话</span>
                         ) : null}
                       </span>
-                      <span class={`truncate ${metaCls}`}>
+                      <span class={`wrap-anywhere ${metaCls}`}>
                         {item.ipAddress || "IP 未知"}
                         {item.createdAt ? ` · 登录于 ${formatDate(item.createdAt)}` : ""}
                         {` · 过期于 ${formatDate(item.expiresAt)}`}
@@ -355,54 +360,15 @@ function SessionsCard() {
 }
 
 function DeviceIcon(props: { userAgent?: string | null }) {
-  const mobile = /iPhone|iPad|iOS|Android/i.test(props.userAgent ?? "");
   return (
     <span
       class="grid size-8 flex-none place-items-center rounded-lg bg-muted text-foreground"
       aria-hidden="true"
     >
-      <svg
-        class="size-4"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <Show
-          when={mobile}
-          fallback={
-            <>
-              <rect width="20" height="14" x="2" y="3" rx="2" />
-              <path d="M8 21h8" />
-              <path d="M12 17v4" />
-            </>
-          }
-        >
-          <rect width="14" height="20" x="5" y="2" rx="2" />
-          <path d="M12 18h.01" />
-        </Show>
-      </svg>
+      <Show when={/iPhone|iPad|iOS|Android/i.test(props.userAgent ?? "")} fallback={<Monitor class="size-4" />}>
+        <Smartphone class="size-4" />
+      </Show>
     </span>
-  );
-}
-
-function LockIcon() {
-  return (
-    <svg
-      class="size-4"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <rect width="18" height="11" x="3" y="11" rx="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
   );
 }
 

@@ -1,5 +1,6 @@
+import { ChevronLeft, ChevronRight, Copy, Download, Image, Link, Maximize, X } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
-import { toast } from "@ui-sdk/solid/toast";
+import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { albumHref, exifField, formatExifDateTime, labelsOf } from "../admin/shared";
 import { BlurhashImage } from "../components/BlurhashImage";
@@ -24,19 +25,6 @@ const photoStill = (photo?: PublicImage) => {
   return source && source !== video ? source : null;
 };
 const photoOriginal = (photo?: PublicImage) => photo?.url === photoVideo(photo) ? null : photo?.url;
-const icons = {
-  close: "M6 6l12 12M18 6 6 18", previous: "m15 18-6-6 6-6", next: "m9 18 6-6-6-6",
-  link: "M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-5.7-5.7L12 6m2 5a4 4 0 0 0-6-.5l-4 4a4 4 0 1 0 5.7 5.7L12 18",
-  copy: "M9 3h10a2 2 0 0 1 2 2v10M5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z",
-  download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
-  expand: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5",
-  image: "M21 15v5H3V4h18v11ZM3 16l5-5 4 4 3-3 6 6M16 8h.01",
-} as const;
-
-function Icon(props: { name: keyof typeof icons }) {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={icons[props.name]} /></svg>;
-}
-
 async function copy(value: string, label: string) {
   try {
     await navigator.clipboard.writeText(value);
@@ -277,7 +265,7 @@ export function PublicPreview(props: {
 
   return (
     <main class={`photo-preview${props.album === undefined ? "" : " preview-overlay"}`} aria-label="照片预览">
-      <button class="preview-icon preview-mobile-close" type="button" ref={setMobileClose} aria-label="关闭预览" onClick={close}><Icon name="close" /></button>
+      <button class="preview-icon preview-mobile-close" type="button" ref={setMobileClose} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></button>
       <div class="preview-layout">
         <section class="preview-viewer" aria-label="相册照片" aria-busy={!current() && !error() ? "true" : "false"}>
           <div class="preview-stage" style={{ "--preview-media-aspect": visibleAspect() ?? photoAspect(current()) }}
@@ -296,7 +284,7 @@ export function PublicPreview(props: {
             }}>
             <Show when={!error()} fallback={<div class="preview-message"><strong>无法加载照片</strong><button type="button" class="action-outline" onClick={() => setAttempt((value) => value + 1)}>重试</button></div>}>
               <Show when={!visiblePhoto() && !current()}>
-                <div class="preview-image-placeholder" aria-hidden="true"><Icon name="image" /></div>
+                <div class="preview-image-placeholder" aria-hidden="true"><Image strokeWidth={1.7} /></div>
                 <Show when={activeThumb()}>{(thumb) =>
                   <BlurhashImage class="preview-media" src={thumb().preview_url} blurhash={thumb().blurhash} fit="contain" loading="eager" />
                 }</Show>
@@ -315,8 +303,8 @@ export function PublicPreview(props: {
             </Show>
             <Show when={current() && !error()}>
               <div class="preview-navigation">
-                <Show when={previous()}><button class="preview-icon preview-arrow preview-previous" type="button" aria-label="上一张" onClick={() => move(previous())}><Icon name="previous" /></button></Show>
-                <Show when={canNext()}><button class="preview-icon preview-arrow preview-next" type="button" aria-label="下一张" aria-disabled={!next() && props.loadingMore ? "true" : undefined} onClick={moveNext}><Icon name="next" /></button></Show>
+                <Show when={previous()}><button class="preview-icon preview-arrow preview-previous" type="button" aria-label="上一张" onClick={() => move(previous())}><ChevronLeft strokeWidth={1.7} aria-hidden="true" /></button></Show>
+                <Show when={canNext()}><button class="preview-icon preview-arrow preview-next" type="button" aria-label="下一张" aria-disabled={!next() && props.loadingMore ? "true" : undefined} onClick={moveNext}><ChevronRight strokeWidth={1.7} aria-hidden="true" /></button></Show>
               </div>
             </Show>
           </div>
@@ -341,7 +329,7 @@ export function PublicPreview(props: {
         <aside class="preview-inspector" aria-label="照片信息">
           <div class="preview-inspector-heading">
             <h1>{current() ? photoTitle(current()!) : error() ? "照片不可用" : "照片信息"}</h1>
-            <button class="preview-icon preview-desktop-close" type="button" ref={setCloseButton} aria-label="关闭预览" onClick={close}><Icon name="close" /></button>
+            <button class="preview-icon preview-desktop-close" type="button" ref={setCloseButton} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></button>
           </div>
           <Show when={current()} fallback={<Show when={!error()}>
             <div class="preview-inspector-placeholder" aria-hidden="true"><span /><span /><span /><span /></div>
@@ -349,17 +337,17 @@ export function PublicPreview(props: {
             <>
               <div class="preview-actions" aria-label="照片操作">
                 <Show when={item().url || item().video_url}>{(source) => (
-                  <Button class="preview-icon" type="button" aria-label="复制文件链接" title="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><Icon name="copy" /></Button>
+                  <Button class="preview-icon" type="button" aria-label="复制文件链接" title="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><Copy strokeWidth={1.7} aria-hidden="true" /></Button>
                 )}</Show>
-                <Button class="preview-icon" type="button" aria-label="复制分享链接" title="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><Icon name="link" /></Button>
+                <Button class="preview-icon" type="button" aria-label="复制分享链接" title="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><Link strokeWidth={1.7} aria-hidden="true" /></Button>
                 <Show when={item().url || item().video_url}>
                   <Button class="preview-icon" type="button" aria-label="下载原文件" title="下载原文件"
                     disabled={downloadProgress() !== undefined} pendingAnnouncement="" onClick={() => startDownload(item())}>
-                    <Icon name="download" />
+                    <Download strokeWidth={1.7} aria-hidden="true" />
                   </Button>
                 </Show>
                 <Show when={still() || original()}>
-                  <button class="preview-icon" type="button" aria-label="全屏缩放" title="全屏缩放" onClick={() => setZoom(true)}><Icon name="expand" /></button>
+                  <button class="preview-icon" type="button" aria-label="全屏缩放" title="全屏缩放" onClick={() => setZoom(true)}><Maximize strokeWidth={1.7} aria-hidden="true" /></button>
                 </Show>
                 <Show when={downloadProgress() !== undefined}>
                   <PreviewProgress class="preview-download-progress" value={downloadProgress() ?? null} label="正在下载原文件…" />
@@ -484,7 +472,7 @@ function PreviewFacts(props: { photo: PublicImage; source: string | null; analys
       </Show>
       <Show when={props.photo.detail}><p class="preview-description">{props.photo.detail}</p></Show>
       <Show when={props.photo.exif && Object.keys(props.photo.exif).length > 0}>
-        <Button class="preview-copy-exif" type="button" onClick={() => copy(JSON.stringify(props.photo.exif, null, 2), "EXIF")}><Icon name="copy" />复制 EXIF</Button>
+        <Button class="preview-copy-exif" type="button" onClick={() => copy(JSON.stringify(props.photo.exif, null, 2), "EXIF")}><Copy strokeWidth={1.7} aria-hidden="true" />复制 EXIF</Button>
       </Show>
     </div>
   );

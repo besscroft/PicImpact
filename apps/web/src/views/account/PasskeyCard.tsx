@@ -1,6 +1,7 @@
+import { KeyRound, Smartphone, Usb } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import { Input } from "@ui-sdk/solid/input";
-import { toast } from "@ui-sdk/solid/toast";
+import { toast } from "../../notifications";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -72,7 +73,7 @@ export function PasskeyCard() {
     <>
       <div class="grid gap-3.5 pt-3.5">
         <SettingRow
-          icon={<KeyIcon />}
+          icon={<KeyRound class="size-4" aria-hidden="true" />}
           title="Passkey"
           description={description()}
           action={
@@ -92,28 +93,9 @@ export function PasskeyCard() {
               {(item) => (
                 <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-3 last:border-b-0 max-[560px]:gap-2.5">
                   <span class="grid size-8 flex-none place-items-center rounded-lg bg-muted text-foreground" aria-hidden="true">
-                    <svg
-                      class="size-4"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <Show
-                        when={item.deviceType === "platform"}
-                        fallback={
-                          <>
-                            <path d="M12 2a7 7 0 0 0-4 12.7c.6.4 1 1.1 1 1.8V18a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1.5c0-.7.4-1.4 1-1.8A7 7 0 0 0 12 2" />
-                            <path d="M9 22h6" />
-                          </>
-                        }
-                      >
-                        <rect width="8" height="14" x="8" y="4" rx="2" />
-                        <path d="M12 18h.01" />
-                      </Show>
-                    </svg>
+                    <Show when={item.deviceType === "platform"} fallback={<Usb class="size-4" />}>
+                      <Smartphone class="size-4" />
+                    </Show>
                   </span>
                   <div class="grid min-w-0 gap-0.5">
                     <span class="truncate text-sm font-medium text-foreground">
@@ -182,24 +164,6 @@ export function PasskeyCard() {
         )}
       </Show>
     </>
-  );
-}
-
-function KeyIcon() {
-  return (
-    <svg
-      class="size-4"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 2a7 7 0 0 0-4 12.7c.6.4 1 1.1 1 1.8V18a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1.5c0-.7.4-1.4 1-1.8A7 7 0 0 0 12 2" />
-      <path d="M9 22h6" />
-    </svg>
   );
 }
 

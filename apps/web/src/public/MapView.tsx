@@ -1,7 +1,8 @@
+import { Camera, ExternalLink, Image, Info, LocateFixed, LocateOff, Maximize, Minimize, Minus, Navigation, Plus, X } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
-import { toast } from "@ui-sdk/solid/toast";
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { render } from "@solidjs/web";
+import { toast } from "../notifications";
+import { For, Show, createEffect, createMemo, createSignal, getOwner, onCleanup, runWithOwner } from "solid-js";
+import { render, type JSX } from "@solidjs/web";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import Supercluster from "supercluster";
@@ -11,7 +12,7 @@ import { getJson } from "../api";
 import { BlurhashImage, blurhashDataUrl } from "../components/BlurhashImage";
 import { mergeProcessing, originalImageFallback, photoPreviewSource, useProcessingPolling } from "../media-client";
 import type { PublicImage } from "../types";
-import { GalleryIcon, iconPaths, type IconName } from "./HomeView";
+import "./map.css";
 
 /** 地图打点数据（对齐 v3 fetchMapImages）：已展示且带有效经纬度的公开图片。 */
 export function PublicMap() {
@@ -50,23 +51,28 @@ export function PublicMap() {
 type MapPointProperties = { imageId: string };
 type MapFeature = ReturnType<Supercluster<MapPointProperties>["getClusters"]>[number];
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-/** 供命令式 marker 使用的内联 SVG 图标（与 GalleryIcon 同一套 lucide path）。 */
-function markerIcon(name: IconName, cls: string) {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", cls);
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("d", iconPaths[name]);
-  svg.appendChild(path);
-  return svg;
+function addIconControl(
+  map: maplibregl.Map,
+  control: maplibregl.IControl,
+  position: maplibregl.ControlPosition,
+  icons: Record<string, () => JSX.Element>,
+  mountIcon: (icon: () => JSX.Element, target: HTMLElement) => () => void,
+) {
+  const disposers: Array<() => void> = [];
+  map.addControl({
+    onAdd(currentMap) {
+      const element = control.onAdd(currentMap);
+      for (const [selector, icon] of Object.entries(icons)) {
+        const target = element.querySelector<HTMLElement>(selector);
+        if (target) disposers.push(mountIcon(icon, target));
+      }
+      return element;
+    },
+    onRemove(currentMap) {
+      disposers.splice(0).forEach((dispose) => dispose());
+      control.onRemove(currentMap);
+    },
+  }, position);
 }
 
 function clusterSize(count: number) {
@@ -104,7 +110,8 @@ function buildClusterElement(count: number, onZoom: () => void) {
   countLabel.className = "text-sm font-bold";
   countLabel.textContent = String(count);
   stack.appendChild(countLabel);
-  stack.appendChild(markerIcon("image", "size-3 opacity-70"));
+  const icon = document.createElement("span");
+  stack.appendChild(icon);
 
   core.appendChild(stack);
   root.appendChild(halo);
@@ -113,10 +120,10 @@ function buildClusterElement(count: number, onZoom: () => void) {
     event.stopPropagation();
     onZoom();
   });
-  return root;
+  return { element: root, icon };
 }
 
-/** 单图 marker：圆形缩略图 + 小尾巴（对齐 v3）。 */
+/** 单图 marker：缩略图 + 小尾巴。 */
 function buildPhotoElement(photo: PublicImage, onOpen: () => void) {
   const title = photo.title || photo.image_name || "未命名照片";
   // 注意：根元素同时是 maplibre 的定位元素（内联 transform），不能加 transition-transform，
@@ -129,7 +136,7 @@ function buildPhotoElement(photo: PublicImage, onOpen: () => void) {
 
   const frame = document.createElement("div");
   frame.className =
-    "relative h-10 w-10 overflow-hidden rounded-full border-2 border-gallery-bg bg-gallery-bg shadow-lg transition-transform duration-300 group-hover:scale-110";
+    "relative h-10 w-10 overflow-hidden border-2 border-gallery-bg bg-gallery-bg shadow-lg transition-transform duration-300 group-hover:scale-110";
   const image = document.createElement("img");
   let source = photoPreviewSource(photo);
   const placeholder = blurhashDataUrl(photo.blurhash);
@@ -165,6 +172,9 @@ function buildPhotoElement(photo: PublicImage, onOpen: () => void) {
 
 function MapCanvas(props: { photos: PublicImage[] }) {
   const [container, setContainer] = createSignal<HTMLDivElement>();
+  const owner = getOwner();
+  const mountIcon = (icon: () => JSX.Element, target: HTMLElement) =>
+    runWithOwner(owner, () => render(icon, target));
 
   const photoById = createMemo(() => {
     const byId = new Map<string, PublicImage>();
@@ -199,12 +209,12 @@ function MapCanvas(props: { photos: PublicImage[] }) {
   let map: maplibregl.Map | null = null;
   let popup: maplibregl.Popup | null = null;
   let popupDispose: (() => void) | null = null;
-  const markers = new Map<string, maplibregl.Marker>();
+  const removeMarkers = new Map<string, () => void>();
 
   function openPopup(photo: PublicImage) {
     if (!popup || !map) return;
     const [longitude, latitude] = [Number(photo.lon), Number(photo.lat)];
-    // 弹窗内容用 Solid 渲染（复用 BlurhashImage / GalleryIcon），随弹窗关闭销毁；
+    // 弹窗内容用 Solid 渲染，随弹窗关闭销毁；
     // 先把 wrapper 挂进文档再渲染 —— Solid render 对游离节点会延迟挂载
     popupDispose?.();
     const wrapper = document.createElement("div");
@@ -233,8 +243,8 @@ function MapCanvas(props: { photos: PublicImage[] }) {
         const { cluster_id: clusterId, point_count: count } = properties;
         const key = `cluster-${clusterId}`;
         alive.add(key);
-        if (markers.has(key)) continue;
-        const element = buildClusterElement(count, () => {
+        if (removeMarkers.has(key)) continue;
+        const { element, icon } = buildClusterElement(count, () => {
           if (!map) return;
           map.flyTo({
             center: [longitude, latitude],
@@ -242,39 +252,38 @@ function MapCanvas(props: { photos: PublicImage[] }) {
             duration: 500,
           });
         });
-        markers.set(
-          key,
-          new maplibregl.Marker({ element, anchor: "center" })
-            .setLngLat([longitude, latitude])
-            .addTo(map),
-        );
+        const marker = new maplibregl.Marker({ element, anchor: "center" })
+          .setLngLat([longitude, latitude])
+          .addTo(map);
+        const dispose = mountIcon(() => <Image class="size-3 opacity-70" aria-hidden="true" />, icon);
+        removeMarkers.set(key, () => {
+          dispose();
+          marker.remove();
+        });
       } else {
         const photo = photoById().get(properties.imageId);
         if (!photo) continue;
         const key = `point-${photo.id}`;
         alive.add(key);
-        if (markers.has(key)) continue;
+        if (removeMarkers.has(key)) continue;
         const element = buildPhotoElement(photo, () => openPopup(photo));
-        markers.set(
-          key,
-          new maplibregl.Marker({ element, anchor: "bottom" })
-            .setLngLat([longitude, latitude])
-            .addTo(map),
-        );
+        const marker = new maplibregl.Marker({ element, anchor: "bottom" })
+          .setLngLat([longitude, latitude])
+          .addTo(map);
+        removeMarkers.set(key, () => marker.remove());
       }
     }
-    for (const [key, marker] of markers) {
+    for (const [key, remove] of removeMarkers) {
       if (!alive.has(key)) {
-        marker.remove();
-        markers.delete(key);
+        remove();
+        removeMarkers.delete(key);
       }
     }
   }
 
   createEffect(
-    () => true,
-    () => {
-      const element = container();
+    container,
+    (element) => {
       if (!element) return;
 
       map = new maplibregl.Map({
@@ -282,10 +291,28 @@ function MapCanvas(props: { photos: PublicImage[] }) {
         style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
         center: [121, 31],
         zoom: 1.5,
+        attributionControl: false,
       });
-      map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "top-left");
-      map.addControl(new maplibregl.FullscreenControl(), "top-left");
-      map.addControl(new maplibregl.NavigationControl(), "top-left");
+      addIconControl(map, new maplibregl.AttributionControl(), "bottom-right", {
+        ".maplibregl-ctrl-attrib-button": () => <Info class="size-4" aria-hidden="true" />,
+      }, mountIcon);
+      addIconControl(map, new maplibregl.GeolocateControl({ trackUserLocation: true }), "top-left", {
+        ".maplibregl-ctrl-geolocate .maplibregl-ctrl-icon": () => <>
+          <LocateFixed class="size-4 map-location" aria-hidden="true" />
+          <LocateOff class="size-4 map-location-off" aria-hidden="true" />
+        </>,
+      }, mountIcon);
+      addIconControl(map, new maplibregl.FullscreenControl(), "top-left", {
+        ".maplibregl-ctrl-icon": () => <>
+          <Maximize class="size-4 map-enter-fullscreen" aria-hidden="true" />
+          <Minimize class="size-4 map-exit-fullscreen" aria-hidden="true" />
+        </>,
+      }, mountIcon);
+      addIconControl(map, new maplibregl.NavigationControl(), "top-left", {
+        ".maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon": () => <Plus class="size-4" aria-hidden="true" />,
+        ".maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon": () => <Minus class="size-4" aria-hidden="true" />,
+        ".maplibregl-ctrl-compass .maplibregl-ctrl-icon": () => <Navigation class="size-4 -rotate-45" aria-hidden="true" />,
+      }, mountIcon);
       map.addControl(new maplibregl.ScaleControl());
 
       popup = new maplibregl.Popup({
@@ -305,8 +332,8 @@ function MapCanvas(props: { photos: PublicImage[] }) {
       onCleanup(() => {
         popupDispose?.();
         popup?.remove();
-        markers.forEach((marker) => marker.remove());
-        markers.clear();
+        removeMarkers.forEach((remove) => remove());
+        removeMarkers.clear();
         map?.remove();
         map = null;
         popup = null;
@@ -356,10 +383,7 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
           class="absolute right-2 top-2 z-10 grid size-(--glass-control-height) cursor-pointer place-items-center rounded-full border-0 bg-black/50 p-0 text-white shadow-none backdrop-blur-sm transition-colors hover:bg-black/70"
           onClick={props.onClose}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-3.5">
-            <path d="M18 6 6 18 M6 6l12 12" />
-          </svg>
+          <X class="size-3.5" aria-hidden="true" />
         </Button>
         <div class="absolute bottom-0 left-0 right-0 p-3">
           <h3 class="truncate text-sm font-semibold text-white drop-shadow-md">{title()}</h3>
@@ -369,7 +393,7 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
         <Show when={camera()}>
           {(value) => (
             <div class="flex items-center gap-1.5 text-xs text-gallery-muted">
-              <GalleryIcon name="camera" class="size-3.5 shrink-0" />
+              <Camera class="size-3.5 shrink-0" aria-hidden="true" />
               <span class="truncate">{value()}</span>
             </div>
           )}
@@ -390,7 +414,7 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
             class="action-primary inline-flex items-center gap-1.5 no-underline"
             href={`/preview/${encodeURIComponent(props.photo.id)}`}
           >
-            查看详情 <GalleryIcon name="external" class="size-3" />
+            查看详情 <ExternalLink class="size-3" aria-hidden="true" />
           </a>
         </div>
       </div>

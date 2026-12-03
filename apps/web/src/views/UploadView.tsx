@@ -1,10 +1,11 @@
+import { Upload } from "@lucide/solid";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Button } from "@ui-sdk/solid/button";
 import { FileInput, FileInputDropzone, FileInputTrigger } from "@ui-sdk/solid/file-input";
 import { Input } from "@ui-sdk/solid/input";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/solid/progress";
 import { Textarea } from "@ui-sdk/solid/textarea";
-import { toast } from "@ui-sdk/solid/toast";
+import { toast } from "../notifications";
 
 import {
   compressPreviewImage,
@@ -751,20 +752,7 @@ export function UploadView(props: {
             onReject={(rejected) => toast.error(`${rejected.length} 个文件无法上传`, { description: "请选择受支持的图片或视频" })}
           >
           <FileInputDropzone class={`${cardCls} grid min-h-[180px] place-items-center gap-2 p-6 text-center text-sm data-dragging:ring-2 data-dragging:ring-ring data-disabled:opacity-60`}>
-          <svg
-            class="size-[34px] text-muted-foreground"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 13V3" />
-            <path d="m7 8 5-5 5 5" />
-            <path d="M4.5 15a4.5 4.5 0 0 0 4 4.5h7a4.5 4.5 0 0 0 4-4.5" />
-          </svg>
+          <Upload class="size-[34px] text-muted-foreground" aria-hidden="true" />
           <p class="m-0 text-[0.88rem] text-foreground">
             {album() ? "拖拽文件到这里（可多选）" : "请先选择相册，再上传文件"}
           </p>
@@ -916,9 +904,8 @@ export function UploadView(props: {
             <label class="grid gap-1.5 text-sm font-medium text-foreground">
               描述
               <Textarea
-                class={`${inputCls} h-auto resize-none py-1.5 leading-4`}
-                autoResize
-                rows={1}
+                class={`${inputCls} h-auto resize-y py-2 leading-5`}
+                rows={3}
                 value={detail()}
                 onValueChange={setDetail}
               />

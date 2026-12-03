@@ -1,3 +1,4 @@
+import { Minus, Plus, X } from "@lucide/solid";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog";
 import { Show, createEffect, createSignal } from "solid-js";
 import { loadPhotoImage } from "./photo-analysis";
@@ -113,10 +114,10 @@ export function PreviewZoom(props: { title: string; source: string; fallback?: s
         <header class="preview-zoom-bar">
           <DialogTitle>{props.title}</DialogTitle>
           <div class="preview-zoom-controls">
-            <button type="button" aria-label="缩小" onClick={() => zoom(1 / 1.5)}>−</button>
+            <button type="button" aria-label="缩小" onClick={() => zoom(1 / 1.5)}><Minus class="mx-auto size-5" aria-hidden="true" /></button>
             <button type="button" aria-label="重置缩放" onClick={reset}>{Math.round(view().scale * 100)}%</button>
-            <button type="button" aria-label="放大" onClick={() => zoom(1.5)}>+</button>
-            <DialogClose aria-label="退出全屏" class="preview-zoom-close">×</DialogClose>
+            <button type="button" aria-label="放大" onClick={() => zoom(1.5)}><Plus class="mx-auto size-5" aria-hidden="true" /></button>
+            <DialogClose aria-label="退出全屏"><X class="mx-auto size-5" aria-hidden="true" /></DialogClose>
           </div>
         </header>
         <div class="preview-zoom-stage" ref={setStage}

@@ -1,0 +1,203 @@
+.picimpact-toasts[data-slot="toast-region"] {
+  --toast-inset: 12px;
+  --toast-gap: 8px;
+  --toast-motion: 400ms;
+  --toast-settle: linear(0, 0.1873, 0.4978, 0.7484, 0.9025, 0.9795, 1.0091, 1.0152, 1.0123, 1.0076, 1.0038, 1.0015, 1);
+  --toast-exit: cubic-bezier(0.23, 1, 0.32, 1);
+  width: min(356px, calc(100dvw - 2 * var(--toast-inset) - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-width: none;
+  height: var(--toast-front-height, 0px);
+  margin: 0;
+  margin-inline-end: calc(var(--toast-inset) + env(safe-area-inset-right));
+  margin-block-end: calc(var(--toast-inset) + env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.picimpact-toasts[data-expanded] {
+  height: calc(var(--toast-stack-height) + (var(--toast-count) - 1) * var(--toast-gap));
+}
+
+.picimpact-toast[data-slot="toast"] {
+  --toast-stack-y: calc(var(--toast-index, 0) * -1 * var(--toast-gap));
+  --toast-x: var(--toast-swipe-x, 0px);
+  --toast-y: calc(var(--toast-stack-y) + var(--toast-swipe-y, 0px));
+  position: absolute;
+  inset: auto 0 0;
+  z-index: calc(100 - var(--toast-index, 0));
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  height: var(--toast-height, auto);
+  min-height: 48px;
+  padding: 14px 16px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: #18181b;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 6%), 0 5px 16px rgb(0 0 0 / 10%);
+  backdrop-filter: none;
+  user-select: none;
+  pointer-events: auto;
+  translate: var(--toast-x) var(--toast-y);
+  scale: calc(1 - var(--toast-index, 0) * 0.04);
+  transition:
+    translate var(--toast-motion) var(--toast-settle),
+    scale var(--toast-motion) var(--toast-settle),
+    opacity var(--toast-motion) var(--toast-exit);
+}
+
+.picimpact-toast:not([data-front], [data-expanded]) {
+  height: var(--toast-front-height, auto);
+}
+
+.picimpact-toast[data-expanded] {
+  --toast-stack-y: calc(-1 * (var(--toast-offset, 0px) + var(--toast-index, 0) * var(--toast-gap)));
+  scale: 1;
+}
+
+.picimpact-toast:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+}
+
+.picimpact-toast[data-starting-style][data-front],
+.picimpact-toast[data-ending-style][data-front]:not([data-swipe-direction]) {
+  --toast-y: calc(var(--toast-stack-y) + 32px);
+  scale: 0.97;
+}
+
+.picimpact-toast[data-ending-style] {
+  pointer-events: none;
+  transition-timing-function: var(--toast-exit);
+}
+
+.picimpact-toast[data-ending-style][data-swipe-direction="down"] {
+  --toast-y: calc(var(--toast-stack-y) + 100% + var(--toast-inset));
+}
+
+.picimpact-toast[data-ending-style][data-swipe-direction="right"] {
+  --toast-x: calc(100% + var(--toast-inset));
+}
+
+.picimpact-toast[data-ending-style][data-swipe-direction="left"] {
+  --toast-x: calc(-100% - var(--toast-inset));
+}
+
+.picimpact-toast:is([data-starting-style], [data-swiping]) {
+  transition: none;
+}
+
+.picimpact-toast[data-swiping] {
+  cursor: grabbing;
+}
+
+.toast-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.toast-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.picimpact-toast:has(> [data-slot="toast-action"]) {
+  grid-template-columns: 18px minmax(0, 1fr) fit-content(36%);
+}
+
+.toast-copy [data-slot="toast-title"] {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.toast-copy [data-slot="toast-description"] {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.picimpact-toast [data-slot="toast-action"] {
+  grid-column: 3;
+  min-width: 0;
+  max-width: 8rem;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #18181b;
+  color: white;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .picimpact-toast [data-slot="toast-action"]:hover {
+    background: #3f3f46;
+  }
+}
+
+@media (pointer: coarse) {
+  .picimpact-toast [data-slot="toast-action"] {
+    min-height: 44px;
+  }
+}
+
+.picimpact-toast:focus-visible,
+.picimpact-toast [data-slot="toast-action"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.toast-fuse {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #000 24% 76%, transparent);
+  transform-origin: left center;
+  pointer-events: none;
+  animation: picimpact-toast-fuse linear both;
+}
+
+.picimpact-toast:not([data-front], [data-expanded]) .toast-fuse {
+  visibility: hidden;
+}
+
+.picimpact-toasts:is([data-expanded], [data-away], :has([data-swiping])) .toast-fuse,
+.picimpact-toast:is([data-ending-style], :has([data-pending])) .toast-fuse {
+  animation-play-state: paused;
+}
+
+[data-type="loading"] > .toast-icon {
+  animation: picimpact-toast-spin 900ms linear infinite;
+}
+
+@keyframes picimpact-toast-fuse {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes picimpact-toast-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picimpact-toast[data-slot="toast"] {
+    transition: opacity 120ms ease;
+  }
+
+  .picimpact-toast:is([data-starting-style], [data-ending-style]) {
+    translate: 0 var(--toast-stack-y);
+    scale: calc(1 - var(--toast-index, 0) * 0.04);
+  }
+
+  .toast-fuse,
+  [data-type="loading"] > .toast-icon {
+    animation-name: none;
+  }
+}

@@ -59,6 +59,7 @@ export function BlurhashImage(props: {
   fit?: "cover" | "contain";
   loading?: "lazy" | "eager";
   fadeIn?: boolean;
+  hoverZoom?: boolean;
   /** 容器（占位背景）的 class，负责尺寸、圆角、底色等布局样式。 */
   class?: string;
   /** 原图 img 的附加 class，如 hover 缩放。 */
@@ -102,7 +103,7 @@ export function BlurhashImage(props: {
           style={{ opacity: loaded() ? 1 : 0, "transition-duration": props.fadeIn === false ? "0ms" : undefined }}
         >
           <img
-            class={`block size-full ${props.imgClass ?? ""}`}
+            class={`block size-full ${props.hoverZoom ? "motion-safe:transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:pointer-fine:group-hover:scale-105" : ""} ${props.imgClass ?? ""}`}
             style={{ "object-fit": fit() }}
             src={src() ?? ""}
             alt={props.alt ?? ""}

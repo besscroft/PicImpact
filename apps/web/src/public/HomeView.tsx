@@ -1,5 +1,6 @@
+import { Grid2X2, MapPin, Search, Target } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
-import { toast } from "@ui-sdk/solid/toast";
+import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { exifField } from "../admin/shared";
@@ -128,49 +129,25 @@ export function PublicNav() {
             href="/map"
             aria-label="地图"
           >
-            <GalleryIcon name="map" class="size-[18px]" />
+            <MapPin class="size-[18px]" aria-hidden="true" />
           </a>
           <Button
             class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted shadow-none transition-colors hover:bg-gallery-accent hover:text-gallery-primary"
             type="button"
             aria-label="搜索"
           >
-            <GalleryIcon name="search" class="size-[18px]" />
+            <Search class="size-[18px]" aria-hidden="true" />
           </Button>
           <a
             class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary max-[760px]:hidden"
             href="/admin"
             aria-label="管理"
           >
-            <GalleryIcon name="admin" class="size-[18px]" />
+            <Grid2X2 class="size-[18px]" aria-hidden="true" />
           </a>
         </div>
       </div>
     </header>
-  );
-}
-
-export const iconPaths = {
-  map: "M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z M15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
-  search: "M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0Z M21 21l-6-6",
-  admin: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-  live: "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18Z M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z M12 12h.01",
-  external:
-    "M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
-  camera:
-    "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
-  image:
-    "M21 15V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2Z M8.5 10a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z M21 15l-5-5L5 21",
-} as const;
-
-export type IconName = keyof typeof iconPaths;
-
-export function GalleryIcon(props: { name: IconName; class?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class={props.class}>
-      <path d={iconPaths[props.name]} />
-    </svg>
   );
 }
 
@@ -266,7 +243,7 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
           const position = () => layout().items[index()];
           return (
             <a
-              class="masonry-item group absolute no-underline"
+              class="masonry-item group absolute overflow-hidden no-underline"
               href={`/preview/${encodeURIComponent(photo.id)}`}
               style={{
                 top: `${position()?.top ?? 0}px`,
@@ -304,7 +281,14 @@ function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
           {photoProcessingLabel(props.photo.processing_status)}
         </span>
       </Show>
-      <BlurhashImage class="size-full" src={source()} originalSrc={props.photo.url} blurhash={props.photo.blurhash} loading={props.priority ? "eager" : "lazy"} />
+      <BlurhashImage
+        class="size-full"
+        hoverZoom
+        src={source()}
+        originalSrc={props.photo.url}
+        blurhash={props.photo.blurhash}
+        loading={props.priority ? "eager" : "lazy"}
+      />
       <div class="pointer-events-none absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-3 text-white opacity-0 transition-opacity duration-300 group-focus-visible:opacity-100 group-hover:opacity-100">
         <strong class="truncate text-sm font-medium">{title()}</strong>
         <Show when={exif().length > 0}>
@@ -321,7 +305,7 @@ function MasonryPhoto(props: { photo: PublicImage; priority: boolean }) {
       </div>
       <Show when={props.photo.type === 2}>
         <span class="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs leading-4 text-white backdrop-blur-sm">
-          <GalleryIcon name="live" class="size-3.5" /> Live
+          <Target class="size-3.5" aria-hidden="true" /> Live
         </span>
       </Show>
     </div>

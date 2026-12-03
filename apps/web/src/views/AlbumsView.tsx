@@ -1,3 +1,4 @@
+import { Search, X } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import {
   AlertDialog,
@@ -7,6 +8,7 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from "@ui-sdk/solid/alert-dialog";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog";
 import { Field, FieldLabel } from "@ui-sdk/solid/field";
 import { Input, InputGroup } from "@ui-sdk/solid/input";
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input";
@@ -16,7 +18,8 @@ import {
   SegmentedControlItem,
 } from "@ui-sdk/solid/segmented-control";
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
-import { toast } from "@ui-sdk/solid/toast";
+import { Textarea } from "@ui-sdk/solid/textarea";
+import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
 import {
@@ -28,7 +31,9 @@ import {
   btnOutline,
   btnPrimary,
   cardCls,
+  dialogBackdropCls,
   fieldCls,
+  focusRing,
   inputCls,
   labelCls,
   badgeSecondary,
@@ -89,10 +94,7 @@ export function AlbumsView(props: {
     () => {
       props.registerAction?.({
         open: () => {
-          if (editor()) {
-            inspector.querySelector<HTMLInputElement>("input")?.focus();
-            return;
-          }
+          if (editor()?.album) inspector.querySelector<HTMLInputElement>("input")?.focus();
           if (!busy()) openEditor(null, document.activeElement);
         },
       });
@@ -106,6 +108,13 @@ export function AlbumsView(props: {
   function openEditor(album: Album | null, trigger: Element | null) {
     editTrigger = trigger instanceof HTMLElement ? trigger : null;
     setEditor({ album });
+  }
+
+  function closeEditor() {
+    setEditor(null);
+    queueMicrotask(() => {
+      (editTrigger?.isConnected ? editTrigger : inspector.querySelector<HTMLElement>(".album-edit") ?? inspector).focus();
+    });
   }
 
   function selectAlbum(album: Album) {
@@ -202,17 +211,7 @@ export function AlbumsView(props: {
             </SegmentedControl>
             <InputGroup class="flex min-w-0 flex-[0_1_220px] items-center gap-0 border border-input bg-card p-0 text-muted-foreground">
               <span class="grid h-full w-(--glass-control-height) flex-none place-items-center border-r border-border" aria-hidden="true">
-                <svg
-                  class="size-4 flex-none"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                >
-                  <circle cx="11" cy="11" r="6" />
-                  <path d="m16 16 4 4" />
-                </svg>
+                <Search class="size-4 flex-none" />
               </span>
               <Input
                 type="search"
@@ -315,7 +314,7 @@ export function AlbumsView(props: {
           ref={inspector}
         >
           <Show
-            when={editor()}
+            when={editor()?.album}
             keyed
             fallback={
               <Show
@@ -337,22 +336,25 @@ export function AlbumsView(props: {
               </Show>
             }
           >
-            {(current) => (
+            {(album) => (
               <AlbumEditor
-                album={current.album}
+                album={album}
                 albums={props.albums}
-                onClose={() => {
-                  setEditor(null);
-                  queueMicrotask(() => {
-                    (editTrigger?.isConnected ? editTrigger : inspector.querySelector<HTMLElement>(".album-edit") ?? inspector).focus();
-                  });
-                }}
-                onSaved={(path) => onSaved(path, current.album)}
+                onClose={closeEditor}
+                onSaved={(path) => onSaved(path, album)}
               />
             )}
           </Show>
         </aside>
       </div>
+      <Show when={editor()?.album === null}>
+        <AlbumEditor
+          album={null}
+          albums={props.albums}
+          onClose={closeEditor}
+          onSaved={(path) => onSaved(path, null)}
+        />
+      </Show>
       <Show when={deleting()} keyed>
         {(album) => (
           <DeleteAlbumDialog
@@ -455,7 +457,7 @@ function AlbumDetails(props: {
       <Show when={preview()}>
         {(photo) => (
           <BlurhashImage
-            class="mx-4 mt-3 block h-[108px] w-[calc(100%-32px)] rounded-xl bg-secondary"
+            class="mx-4 mt-3 block h-[108px] w-[calc(100%-32px)] rounded-md bg-secondary"
             src={photoPreviewSource(photo())}
             originalSrc={photo().url}
             blurhash={photo().blurhash}
@@ -595,6 +597,7 @@ function AlbumEditor(props: {
   onClose: () => void;
   onSaved: (path: string) => Promise<void>;
 }) {
+  const creating = props.album === null;
   const [name, setName] = createSignal(props.album?.name ?? "");
   const [albumValue, setAlbumValue] = createSignal(
     props.album ? albumHref(props.album.album_value) : "/",
@@ -611,10 +614,12 @@ function AlbumEditor(props: {
   const [pending, setPending] = createSignal(false);
   let nameInput!: HTMLInputElement;
 
-  createEffect(
-    () => true,
-    () => nameInput.focus(),
-  );
+  if (!creating) {
+    createEffect(
+      () => true,
+      () => nameInput.focus(),
+    );
+  }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -665,90 +670,122 @@ function AlbumEditor(props: {
     }
   }
 
-  return (
+  const form = () => (
     <form class="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
-      <header class="border-b border-border px-4 py-3.5">
-        <h2 class="m-0 text-xl leading-tight font-semibold text-foreground">
-          {props.album ? "编辑相册" : "新建相册"}
-        </h2>
-      </header>
-      <fieldset
-        class="m-0 grid grid-cols-2 gap-3 border-0 border-b border-border p-3.5 @max-[350px]:grid-cols-1"
-        disabled={pending()}
-      >
-        <Field class={fieldCls}>
-          <FieldLabel class={labelCls}>名称</FieldLabel>
-          <Input
-            ref={nameInput}
-            class={inputCls}
-            type="text"
-            value={name()}
-            placeholder="请输入相册名称"
-            onValueChange={setName}
-          />
-        </Field>
-        <Field class={fieldCls}>
-          <FieldLabel class={labelCls}>前台路径</FieldLabel>
-          <Input
-            class={`${inputCls} font-mono`}
-            type="text"
-            value={albumValue()}
-            placeholder="/travel，必须以 / 开头"
-            onValueChange={setAlbumValue}
-          />
-        </Field>
-        <Field class={`${fieldCls} col-span-full`}>
-          <FieldLabel class={labelCls}>简介</FieldLabel>
-          <Input
-            class={inputCls}
-            type="text"
-            value={detail()}
-            placeholder="请输入相册详情"
-            onValueChange={setDetail}
-          />
-        </Field>
-        <Field class={fieldCls}>
-          <FieldLabel class={labelCls}>相册顺序</FieldLabel>
-          <NumberInput value={sort()} onValueChange={setSort} format={{ useGrouping: false }}>
-            <NumberInputGroup class="w-full">
-              <NumberInputControl class="w-full px-2.5 font-mono text-left" />
-            </NumberInputGroup>
-          </NumberInput>
-        </Field>
-        <Field class={fieldCls}>
-          <FieldLabel class={labelCls}>许可协议</FieldLabel>
-          <Input
-            class={inputCls}
-            type="text"
-            value={license()}
-            placeholder="如 CC-BY-NC-ND，可选"
-            onValueChange={setLicense}
-          />
-        </Field>
-        <AlbumSelect label="相册主题" placeholder="默认样式" value={theme()} options={THEME_OPTIONS} onChange={setTheme} disabled={pending()} />
-        <AlbumSelect label="图片排序规则" placeholder="默认排序" value={imageSorting()} options={IMAGE_SORTING_OPTIONS} onChange={setImageSorting} disabled={pending()} />
-        <div class="col-span-full">
-          <SwitchRow label="在前台公开" checked={show()} disabled={pending()} onChange={setShow} />
+      <Show when={creating} fallback={
+        <header class="border-b border-border px-4 py-3.5">
+          <h2 class="m-0 text-xl leading-tight font-semibold text-foreground">编辑相册</h2>
+        </header>
+      }>
+        <header class="shrink-0 border-b border-border pt-[env(safe-area-inset-top)]">
+          <div class="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <DialogTitle class="m-0 text-xl leading-tight font-semibold text-foreground">新建相册</DialogTitle>
+            <DialogClose
+              class={`grid size-10 shrink-0 cursor-pointer place-items-center rounded-icon text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${focusRing}`}
+              aria-label="关闭新建相册"
+              title="关闭新建相册"
+              disabled={pending()}
+            >
+              <X class="size-5" aria-hidden="true" />
+            </DialogClose>
+          </div>
+        </header>
+      </Show>
+      <div class={creating ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : "contents"}>
+        <fieldset
+          class={`grid grid-cols-2 gap-3 border-0 ${creating ? "mx-auto w-full max-w-3xl px-4 py-5 max-[480px]:grid-cols-1 sm:px-6 sm:py-6" : "m-0 border-b border-border p-3.5 @max-[350px]:grid-cols-1"}`}
+          disabled={pending()}
+        >
+          <Field class={fieldCls}>
+            <FieldLabel class={labelCls}>名称</FieldLabel>
+            <Input
+              ref={nameInput}
+              class={inputCls}
+              type="text"
+              value={name()}
+              placeholder="请输入相册名称"
+              onValueChange={setName}
+            />
+          </Field>
+          <Field class={fieldCls}>
+            <FieldLabel class={labelCls}>前台路径</FieldLabel>
+            <Input
+              class={`${inputCls} font-mono`}
+              type="text"
+              value={albumValue()}
+              placeholder="/travel，必须以 / 开头"
+              onValueChange={setAlbumValue}
+            />
+          </Field>
+          <Field class={`${fieldCls} col-span-full`}>
+            <FieldLabel class={labelCls}>简介</FieldLabel>
+            <Textarea
+              class={`${inputCls} h-auto resize-y py-2 leading-5`}
+              rows={3}
+              value={detail()}
+              placeholder="请输入相册详情"
+              onValueChange={setDetail}
+            />
+          </Field>
+          <Field class={fieldCls}>
+            <FieldLabel class={labelCls}>相册顺序</FieldLabel>
+            <NumberInput value={sort()} onValueChange={setSort} format={{ useGrouping: false }}>
+              <NumberInputGroup class="w-full">
+                <NumberInputControl class="w-full px-2.5 font-mono text-left" />
+              </NumberInputGroup>
+            </NumberInput>
+          </Field>
+          <Field class={fieldCls}>
+            <FieldLabel class={labelCls}>许可协议</FieldLabel>
+            <Input
+              class={inputCls}
+              type="text"
+              value={license()}
+              placeholder="如 CC-BY-NC-ND，可选"
+              onValueChange={setLicense}
+            />
+          </Field>
+          <AlbumSelect label="相册主题" placeholder="默认样式" value={theme()} options={THEME_OPTIONS} onChange={setTheme} disabled={pending()} />
+          <AlbumSelect label="图片排序规则" placeholder="默认排序" value={imageSorting()} options={IMAGE_SORTING_OPTIONS} onChange={setImageSorting} disabled={pending()} />
+          <div class="col-span-full">
+            <SwitchRow label="在前台公开" checked={show()} disabled={pending()} onChange={setShow} />
+          </div>
+          <div class="col-span-full">
+            <SwitchRow
+              label="随机排序"
+              detail="开启后相册内图片将随机展示"
+              checked={randomShow()}
+              disabled={pending()}
+              onChange={setRandomShow}
+            />
+          </div>
+        </fieldset>
+      </div>
+      <footer class={creating ? "shrink-0 border-t border-border pb-[env(safe-area-inset-bottom)]" : "mt-auto"}>
+        <div class={`flex flex-wrap items-center justify-end gap-2 px-4 py-3 ${creating ? "mx-auto w-full max-w-3xl sm:px-6" : ""}`}>
+          <Button class={btnOutline} type="button" disabled={pending()} onClick={props.onClose}>
+            取消
+          </Button>
+          <Button class={btnPrimary} type="submit" disabled={pending()}>
+            {pending() ? "保存中…" : "保存相册"}
+          </Button>
         </div>
-        <div class="col-span-full">
-          <SwitchRow
-            label="随机排序"
-            detail="开启后相册内图片将随机展示"
-            checked={randomShow()}
-            disabled={pending()}
-            onChange={setRandomShow}
-          />
-        </div>
-      </fieldset>
-      <footer class="mt-auto flex flex-wrap items-center justify-end gap-2 px-4 py-3">
-        <Button class={btnOutline} type="button" disabled={pending()} onClick={props.onClose}>
-          取消
-        </Button>
-        <Button class={btnPrimary} type="submit" disabled={pending()}>
-          {pending() ? "保存中…" : "保存相册"}
-        </Button>
       </footer>
     </form>
+  );
+
+  if (!creating) return form();
+
+  return (
+    <Dialog defaultOpen closeOnOutsidePress={false} dismissible={!pending()} onOpenChange={(open) => { if (!open) props.onClose(); }}>
+      <DialogBackdrop class={dialogBackdropCls} />
+      <DialogContent
+        class="album-create-dialog gap-0 overflow-hidden p-0"
+        initialFocus={() => nameInput}
+      >
+        {form()}
+      </DialogContent>
+    </Dialog>
   );
 }
 

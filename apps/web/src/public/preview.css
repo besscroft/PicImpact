@@ -79,7 +79,6 @@
   inset: 6% 0;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-md);
   background: var(--gallery-accent);
   color: var(--gallery-muted);
 }
@@ -301,7 +300,6 @@
   height: 48px;
   flex: none;
   overflow: hidden;
-  border-radius: var(--radius-md);
   background: var(--gallery-accent);
   opacity: 0.65;
 }
@@ -384,7 +382,6 @@
 .preview-zoom-controls button { position: static; min-width: 40px; min-height: 40px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
 .preview-zoom-controls button:hover { background: #ffffff20; }
 .preview-zoom-controls button:focus-visible { outline-color: white; }
-.preview-zoom-close { font-size: 1.375rem; }
 .preview-zoom-stage { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; touch-action: none; user-select: none; cursor: grab; }
 .preview-zoom-stage:active { cursor: grabbing; }
 .preview-zoom-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

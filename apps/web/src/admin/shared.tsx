@@ -1,10 +1,12 @@
+import { Check, ChevronDown, Database, Folder, House, Image, LayoutDashboard, PanelLeft, Settings, Upload, UserRound, X } from "@lucide/solid";
+import { Dynamic, type JSX } from "@solidjs/web";
 import { Button } from "@ui-sdk/solid/button";
 import { Field, FieldLabel } from "@ui-sdk/solid/field";
 import { Input } from "@ui-sdk/solid/input";
-import { Select, SelectContent, SelectTrigger, SelectValue } from "@ui-sdk/solid/select";
+import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/solid/select";
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
-import type { JSX } from "@solidjs/web";
 import { For, Show, createSignal } from "solid-js";
+import type { View } from "../types";
 
 // 图片管理无限滚动每批拉取的数量
 export const PHOTO_PAGE_SIZE = 24;
@@ -126,73 +128,23 @@ export function albumHref(albumValue: string) {
 
 export const navIconCls = "size-[18px] flex-none";
 
-export function NavIcon(props: { view: string }) {
-  return (
-    <svg
-      class={navIconCls}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <Show when={props.view === "dashboard"}>
-        <rect width="7" height="9" x="3" y="3" rx="1" />
-        <rect width="7" height="5" x="14" y="3" rx="1" />
-        <rect width="7" height="9" x="14" y="12" rx="1" />
-        <rect width="7" height="5" x="3" y="16" rx="1" />
-      </Show>
-      <Show when={props.view === "upload"}>
-        <path d="M12 13V3" />
-        <path d="m7 8 5-5 5 5" />
-        <path d="M4.5 15a4.5 4.5 0 0 0 4 4.5h7a4.5 4.5 0 0 0 4-4.5" />
-      </Show>
-      <Show when={props.view === "photos"}>
-        <rect width="18" height="18" x="3" y="3" rx="2" />
-        <circle cx="9" cy="9" r="2" />
-        <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-      </Show>
-      <Show when={props.view === "albums"}>
-        <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-      </Show>
-      <Show when={props.view === "storage"}>
-        <ellipse cx="12" cy="5" rx="8" ry="3" />
-        <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" />
-      </Show>
-      <Show when={props.view === "config"}>
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-      </Show>
-      <Show when={props.view === "account"}>
-        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-        <circle cx="12" cy="7" r="4" />
-      </Show>
-      <Show when={props.view === "home"}>
-        <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        <polyline points="9 22 9 12 15 12 15 22" />
-      </Show>
-    </svg>
-  );
+const navIcons = {
+  dashboard: LayoutDashboard,
+  upload: Upload,
+  photos: Image,
+  albums: Folder,
+  storage: Database,
+  config: Settings,
+  account: UserRound,
+  home: House,
+};
+
+export function NavIcon(props: { view: View | "home" }) {
+  return <Dynamic component={navIcons[props.view]} class={navIconCls} aria-hidden="true" />;
 }
 
 export function ToolbarIcon() {
-  return (
-    <svg
-      class={navIconCls}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <rect width="18" height="18" x="3" y="3" rx="2" />
-      <path d="M9 3v18" />
-    </svg>
-  );
+  return <PanelLeft class={navIconCls} aria-hidden="true" />;
 }
 
 export function LoadingState() {
@@ -233,10 +185,20 @@ export function ChoiceSelect(props: {
         placeholder={props.placeholder}
         onValueChange={(value) => props.onChange(value ?? "")}
       >
-        <SelectTrigger class="w-full min-w-0 text-sm">
+        <SelectTrigger class="group w-full min-w-0 text-sm">
           <SelectValue />
+          <ChevronDown class="size-4 shrink-0 text-muted-foreground group-data-open:rotate-180" aria-hidden="true" />
         </SelectTrigger>
-        <SelectContent sideOffset={4} />
+        <SelectContent sideOffset={4}>
+          <For each={props.options}>
+            {(option) => (
+              <SelectItem value={option.value}>
+                {option.label}
+                <SelectItemIndicator aria-hidden="true"><Check class="size-4" /></SelectItemIndicator>
+              </SelectItem>
+            )}
+          </For>
+        </SelectContent>
       </Select>
     </Field>
   );
@@ -248,7 +210,7 @@ export function FilterSelect(props: {
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
 }) {
-  return <ChoiceSelect {...props} options={[{ value: "", label: props.placeholder }, ...props.options]} />;
+  return <ChoiceSelect {...props} options={[{ value: "", label: `全部${props.placeholder}` }, ...props.options]} />;
 }
 
 export function TagInput(props: {
@@ -277,7 +239,7 @@ export function TagInput(props: {
               aria-label={`移除标签 ${tag}`}
               onClick={() => props.onChange(props.tags.filter((item) => item !== tag))}
             >
-              ×
+              <X class="size-3" aria-hidden="true" />
             </Button>
           </span>
         )}

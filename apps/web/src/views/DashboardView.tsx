@@ -42,7 +42,8 @@ export function DashboardView(props: { dashboard: Dashboard | null; onOpenPhoto:
                       >
                         <div class="relative aspect-video w-full">
                           <BlurhashImage
-                            class="block size-full rounded-lg bg-secondary"
+                            class="block size-full rounded-md bg-secondary"
+                            hoverZoom
                             src={photoPreviewSource(photo)}
                             originalSrc={photo.url}
                             blurhash={photo.blurhash}

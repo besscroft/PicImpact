@@ -1,7 +1,7 @@
 import { render } from "@solidjs/web";
-import { toast } from "@ui-sdk/solid/toast";
 
 import App from "./App";
+import { toast } from "./notifications";
 import { applySiteConfig, fetchSiteConfig } from "./site";
 import "./styles.css";
 import "./glass.css";
