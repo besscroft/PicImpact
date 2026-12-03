@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Database, Folder, House, Image, LayoutDashboard, PanelLeft, Settings, Upload, UserRound, X } from "@lucide/solid";
+import { Check, ChevronDown, Database, Folder, House, Image, LayoutDashboard, LoaderCircle, PanelLeft, Settings, Upload, UserRound, X } from "@lucide/solid";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { Button } from "@ui-sdk/solid/button";
 import { Field, FieldLabel } from "@ui-sdk/solid/field";
@@ -6,6 +6,7 @@ import { Input } from "@ui-sdk/solid/input";
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/solid/select";
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
 import { For, Show, createSignal } from "solid-js";
+import { IconButton } from "../components/IconTooltip";
 import type { View } from "../types";
 
 // 图片管理无限滚动每批拉取的数量
@@ -20,6 +21,25 @@ export const btnPrimary = `${btnBase} action-primary`;
 export const btnOutline = `${btnBase} action-outline`;
 export const btnGhost = `${btnBase} h-(--glass-control-height) border border-transparent text-foreground hover:bg-muted`;
 export const btnDanger = `${btnBase} action-danger border-0 bg-destructive/10 text-destructive hover:bg-destructive/20`;
+
+export function SaveButton(props: { form: string; pending: boolean; class?: string }) {
+  return (
+    <Button
+      class={`${btnPrimary} ${props.class ?? ""}`}
+      type="submit"
+      form={props.form}
+      disabled={props.pending}
+      aria-busy={props.pending ? "true" : undefined}
+    >
+      <span class="grid place-items-center">
+        <span class={`col-start-1 row-start-1 ${props.pending ? "opacity-0" : ""}`}>保存</span>
+        <Show when={props.pending}>
+          <LoaderCircle class="col-start-1 row-start-1 size-4 motion-safe:animate-spin" aria-hidden="true" />
+        </Show>
+      </span>
+    </Button>
+  );
+}
 
 export const cardCls = "admin-panel";
 const inputBase = `cursor-text rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors placeholder:text-muted-foreground disabled:bg-input/50 disabled:opacity-60 ${focusRing}`;
@@ -233,14 +253,14 @@ export function TagInput(props: {
         {(tag) => (
           <span class={`${badgeSecondary} gap-1 pr-1`}>
             {tag}
-            <Button
+            <IconButton
               type="button"
               class="h-auto cursor-pointer border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-transparent hover:text-destructive"
               aria-label={`移除标签 ${tag}`}
               onClick={() => props.onChange(props.tags.filter((item) => item !== tag))}
             >
               <X class="size-3" aria-hidden="true" />
-            </Button>
+            </IconButton>
           </span>
         )}
       </For>
@@ -270,7 +290,7 @@ export function SwitchRow(props: {
   onChange?: (checked: boolean) => void;
 }) {
   return (
-    <div class="flex items-center justify-between gap-3 rounded-lg border border-input bg-transparent px-3 py-2">
+    <label class="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-input bg-transparent px-3 py-2 has-disabled:cursor-default">
       <span class="grid gap-0.5">
         <span class="text-sm font-medium text-foreground">{props.label}</span>
         {props.detail ? <span class="text-xs text-muted-foreground">{props.detail}</span> : null}
@@ -284,15 +304,13 @@ export function SwitchRow(props: {
       >
         <SwitchThumb class={switchThumbCls} />
       </Switch>
-    </div>
+    </label>
   );
 }
 
-/* 设置行：图标 + 标题/徽标/描述 在左，操作在右；移动端操作按钮换行到文字下方 */
 export function SettingRow(props: {
   icon: JSX.Element;
   title: string;
-  description: string;
   badge?: { label: string; tone?: "primary" | "neutral" };
   action?: JSX.Element;
 }) {
@@ -305,24 +323,21 @@ export function SettingRow(props: {
         >
           {props.icon}
         </span>
-        <span class="grid min-w-0 gap-0.5">
-          <span class="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
-            {props.title}
-            <Show when={props.badge}>
-              {(badge) => (
-                <span
-                  class={
-                    badge().tone === "primary"
-                      ? `${badgeCls} bg-primary/10 text-primary`
-                      : badgeSecondary
-                  }
-                >
-                  {badge().label}
-                </span>
-              )}
-            </Show>
-          </span>
-          <span class={`m-0 ${metaCls}`}>{props.description}</span>
+        <span class="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+          {props.title}
+          <Show when={props.badge}>
+            {(badge) => (
+              <span
+                class={
+                  badge().tone === "primary"
+                    ? `${badgeCls} bg-primary/10 text-primary`
+                    : badgeSecondary
+                }
+              >
+                {badge().label}
+              </span>
+            )}
+          </Show>
         </span>
       </div>
       <Show when={props.action}>

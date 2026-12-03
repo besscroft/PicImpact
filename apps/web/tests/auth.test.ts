@@ -3,8 +3,9 @@ import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Pool } from "pg";
 import { hashPassword } from "better-auth/crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { changePassword, passkey, sessions } from "../src/auth-client";
 import { createApp } from "../src/server/app";
 import { createAuth } from "../src/server/auth";
 import { createPostgresDb } from "../src/server/db";
@@ -71,6 +72,8 @@ describe.skipIf(!databaseUrl)("first administrator registration", () => {
     await pool.query('TRUNCATE "user" CASCADE');
   });
 
+  afterEach(() => vi.unstubAllGlobals());
+
   afterAll(async () => {
     await pool?.end();
     if (adminPool) {
@@ -113,6 +116,109 @@ describe.skipIf(!databaseUrl)("first administrator registration", () => {
       headers: { Cookie: cookie },
     });
     expect(await signedIn.json()).toMatchObject({ authenticated: true, registrationOpen: false });
+  });
+
+  async function createSecurityTestAccount() {
+    const app = createTestApp();
+    const cookieFrom = (response: Response) => response.headers.get("set-cookie")!.split(";")[0];
+    const signedUp = await signUp(app);
+    expect(signedUp.status).toBe(200);
+    const signIn = async () => {
+      const response = await app.request("http://localhost/api/auth/sign-in/username", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+        body: JSON.stringify({ username: "administrator", password: "test-password-1234" }),
+      });
+      expect(response.status).toBe(200);
+      return cookieFrom(response);
+    };
+    const useSession = (initialCookie: string) => {
+      let cookie = initialCookie;
+      vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        headers.set("Cookie", cookie);
+        headers.set("Origin", "http://localhost");
+        const response = await app.request(`http://localhost${path}`, { ...init, headers });
+        if (response.headers.has("set-cookie")) cookie = cookieFrom(response);
+        return response;
+      });
+      return () => cookie;
+    };
+    const readSession = async (cookie: string) => {
+      const response = await app.request("http://localhost/api/auth/get-session", {
+        headers: { Cookie: cookie },
+      });
+      expect(response.status).toBe(200);
+      return response.json() as Promise<{
+        user: { id: string };
+        session: { id: string; token: string };
+      } | null>;
+    };
+    return { firstCookie: cookieFrom(signedUp), signIn, useSession, readSession };
+  }
+
+  it("identifies the current login and can revoke a different session individually", async () => {
+    const { firstCookie, signIn, useSession, readSession } = await createSecurityTestAccount();
+    const currentCookie = await signIn();
+    const current = (await readSession(currentCookie))!.session;
+    const other = (await readSession(firstCookie))!.session;
+    useSession(currentCookie);
+
+    const result = await sessions.list();
+    expect(result.error).toBeNull();
+    expect(result.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: current.id, isCurrent: true }),
+        expect.objectContaining({ id: other.id, isCurrent: false }),
+      ]),
+    );
+    expect(await sessions.revoke(other.token)).toMatchObject({ data: { status: true } });
+    expect(await readSession(firstCookie)).toBeNull();
+    expect(await readSession(currentCookie)).toMatchObject({ session: { id: current.id } });
+  });
+
+  it("revokes all other logins without revoking the current login", async () => {
+    const { firstCookie, signIn, useSession, readSession } = await createSecurityTestAccount();
+    const currentCookie = await signIn();
+    const thirdCookie = await signIn();
+    useSession(currentCookie);
+
+    expect(await sessions.revokeOthers()).toMatchObject({ data: { status: true } });
+    expect(await readSession(firstCookie)).toBeNull();
+    expect(await readSession(thirdCookie)).toBeNull();
+    expect(await readSession(currentCookie)).not.toBeNull();
+  });
+
+  it("changes the password, returns a valid current session and revokes other sessions", async () => {
+    const { firstCookie, signIn, useSession, readSession } = await createSecurityTestAccount();
+    const otherCookie = await signIn();
+    const readCookie = useSession(firstCookie);
+
+    const result = await changePassword({
+      currentPassword: "test-password-1234",
+      newPassword: "updated-test-password-5678",
+    });
+
+    expect(result).toMatchObject({ data: { token: expect.any(String) }, error: null });
+    expect(await readSession(otherCookie)).toBeNull();
+    expect(await readSession(readCookie())).toMatchObject({ session: { token: result.data?.token } });
+  });
+
+  it("lists, renames and removes an already registered passkey", async () => {
+    const { firstCookie, useSession, readSession } = await createSecurityTestAccount();
+    const { user } = (await readSession(firstCookie))!;
+    await pool.query(
+      `INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp")
+       VALUES ('saved-passkey', 'Original name', 'fixture-key', $1, 'fixture-credential', 0, 'multiDevice', true)`,
+      [user.id],
+    );
+    useSession(firstCookie);
+
+    expect(await passkey.list()).toMatchObject({ data: [{ id: "saved-passkey", name: "Original name" }] });
+    expect(await passkey.rename("saved-passkey", "New name")).toMatchObject({ error: null });
+    expect(await passkey.list()).toMatchObject({ data: [{ id: "saved-passkey", name: "New name" }] });
+    expect(await passkey.remove("saved-passkey")).toMatchObject({ data: { status: true } });
+    expect(await passkey.list()).toMatchObject({ data: [] });
   });
 
   it("allows only one registration across concurrent application instances", async () => {

@@ -29,7 +29,8 @@ import {
   ChoiceSelect,
   TagInput,
 } from "../admin/shared";
-import { isStorageProvider, STORAGE_PROVIDERS, type StorageProvider } from "../storage-provider";
+import { getJson } from "../api";
+import type { UploadStorage } from "../storage-provider";
 import type { Album } from "../types";
 
 type UploadStatus = "pending" | "processing" | "ready" | "uploading" | "done" | "saving" | "error";
@@ -54,10 +55,10 @@ type UploadItem = {
   gpsLat?: string;
   gpsLon?: string;
   blurhash?: string;
-  uploaded?: { photoId: string; key: string; url: string; previewUrl: string };
+  uploaded?: { photoId: string; key: string; url: string; previewUrl: string; storageId: string };
   managedUpload?: { id: string };
   /** livephoto 视频部分的上传结果 */
-  videoUploaded?: { key: string; url: string };
+  videoUploaded?: { key: string; url: string; storageId: string };
 };
 
 /** 文件主名（去扩展名，小写），LivePhoto 图/视频按同名配对 */
@@ -171,7 +172,10 @@ export function UploadView(props: {
   } | null) => void;
 }) {
   const [album, setAlbum] = createSignal("");
-  const [storage, setStorage] = createSignal<StorageProvider>("r2");
+  const [storage, setStorage] = createSignal("");
+  const [storages, setStorages] = createSignal<UploadStorage[]>([]);
+  const [loadingStorages, setLoadingStorages] = createSignal(true);
+  const [storageLoadFailed, setStorageLoadFailed] = createSignal(false);
   const [title, setTitle] = createSignal("");
   const [detail, setDetail] = createSignal("");
   const [labels, setLabels] = createSignal<string[]>([]);
@@ -310,7 +314,7 @@ export function UploadView(props: {
             file,
             thumbnailUrl: undefined,
             videoUploaded: target.uploaded
-              ? { key: target.uploaded.key, url: target.uploaded.url }
+              ? { key: target.uploaded.key, url: target.uploaded.url, storageId: target.uploaded.storageId }
               : target.videoUploaded,
             uploaded: undefined,
             managedUpload: undefined,
@@ -346,21 +350,27 @@ export function UploadView(props: {
     queueMicrotask(runQueue);
   }
 
-  function loadUploadCapabilities() {
-    return fetch("/api/photos/uploads/capabilities")
-      .then(async (response) => {
-        if (response.status === 404) return null;
-        if (!response.ok) throw new Error("无法检查上传配置，请重试");
-        return (await response.json()) as { data?: Partial<Record<StorageProvider, boolean>> };
-      })
-      .catch(() => ({ error: "无法检查上传配置，请重试" }) as const);
+  async function loadStorages() {
+    setLoadingStorages(true);
+    setStorageLoadFailed(false);
+    try {
+      const response = await getJson<{ data: UploadStorage[]; defaultId: string }>("/api/photos/upload-storages");
+      setStorages(response.data);
+      setStorage(response.defaultId);
+    } catch {
+      setStorageLoadFailed(true);
+      toast.error("无法加载可用存储");
+    } finally {
+      setLoadingStorages(false);
+    }
   }
 
+  createEffect(() => true, () => { void loadStorages(); });
+
   let uploadRun: {
-    provider: StorageProvider;
+    target?: UploadStorage;
     albumValue: string;
     active: Set<string>;
-    capabilities?: ReturnType<typeof loadUploadCapabilities>;
     saving: boolean;
     savedCount: number;
   } | undefined;
@@ -369,16 +379,17 @@ export function UploadView(props: {
     const pending = items().filter((item) => item.status === "pending");
     const needsSave = batch() && !!album() && doneCount() > 0;
     if (!uploadRun) {
-      if (pending.length === 0 && !needsSave) return;
-      uploadRun = { provider: storage(), albumValue: album(), active: new Set(), saving: false, savedCount: 0 };
+      const target = storages().find(({ id }) => id === storage());
+      if ((!target || pending.length === 0) && !needsSave) return;
+      uploadRun = { target, albumValue: album(), active: new Set(), saving: false, savedCount: 0 };
       setRunning(true);
     }
     const run = uploadRun;
     const available = MAX_CONCURRENT_UPLOADS - run.active.size;
-    for (const item of pending.filter((entry) => !run.active.has(entry.id)).slice(0, available)) {
+    for (const item of run.target ? pending.filter((entry) => !run.active.has(entry.id)).slice(0, available) : []) {
       run.active.add(item.id);
       patchItem(item.id, { status: "ready" });
-      void runUpload(item.id, run.provider, (run.capabilities ??= loadUploadCapabilities())).finally(() => {
+      void runUpload(item.id, run.target!).finally(() => {
         run.active.delete(item.id);
         scheduleQueue();
       });
@@ -398,11 +409,9 @@ export function UploadView(props: {
     if (run.savedCount > 0) void reportSaved(run.savedCount, run.albumValue);
   }
 
-  async function runUpload(id: string, provider: StorageProvider, capabilities: ReturnType<typeof loadUploadCapabilities>) {
+  async function runUpload(id: string, target: UploadStorage) {
     try {
-      const result = await capabilities;
-      if (result && "error" in result) throw new Error(result.error);
-      await uploadItem(id, provider, result?.data?.[provider] === true);
+      await uploadItem(id, target.id, target.managed);
     } catch (error) {
       console.error("上传处理异常", error);
       const fileName = items().find((entry) => entry.id === id)?.file.name;
@@ -417,7 +426,7 @@ export function UploadView(props: {
   }
 
   // 上传仅写入对象存储（persist=0），不入库；入库由批量自动保存或手动「保存」进行
-  async function uploadItem(id: string, provider: StorageProvider, managed: boolean) {
+  async function uploadItem(id: string, provider: string, managed: boolean) {
     const item = items().find((entry) => entry.id === id);
     if (!item) return;
     if (managed) {
@@ -429,7 +438,8 @@ export function UploadView(props: {
     if (isLivePhoto && !item.videoFile) throw new Error("LivePhoto 缺少视频部分");
     const baseProgress = isLivePhoto ? 50 : 0;
     const progressScale = isLivePhoto ? 0.5 : 1;
-    const initialProgress = item.videoUploaded ? baseProgress : 0;
+    const videoAlreadyUploaded = item.videoUploaded?.storageId === provider;
+    const initialProgress = videoAlreadyUploaded ? baseProgress : 0;
     const formData = new FormData();
     formData.set("file", item.file);
     formData.set("storage", provider);
@@ -458,7 +468,7 @@ export function UploadView(props: {
       }
     }
     patchItem(id, { status: "ready", progress: initialProgress });
-    if (isLivePhoto && item.videoFile && !item.videoUploaded) {
+    if (isLivePhoto && item.videoFile && !videoAlreadyUploaded) {
       const videoForm = new FormData();
       videoForm.set("file", item.videoFile);
       videoForm.set("storage", provider);
@@ -469,7 +479,7 @@ export function UploadView(props: {
       if (!videoResult.ok) throw new Error(videoResult.body?.message ?? "LivePhoto 视频上传失败");
       const videoObject = videoResult.body?.object;
       if (!videoObject) throw new Error("上传响应缺少对象信息");
-      patchItem(id, { videoUploaded: { key: videoObject.key, url: videoObject.url }, progress: baseProgress });
+      patchItem(id, { videoUploaded: { key: videoObject.key, url: videoObject.url, storageId: provider }, progress: baseProgress });
     }
     try {
       const result = await uploadWithProgress(formData, (percent) =>
@@ -485,7 +495,7 @@ export function UploadView(props: {
       patchItem(id, {
         status: "done",
         progress: 100,
-        uploaded: { photoId: crypto.randomUUID(), key: object.key, url: object.url, previewUrl: object.previewUrl },
+        uploaded: { photoId: crypto.randomUUID(), key: object.key, url: object.url, previewUrl: object.previewUrl, storageId: provider },
       });
       if (item.kind !== "video" && object.previewUrl === object.url) {
         toast.warning(`${item.file.name} 未生成预览图`, { description: "原图已上传" });
@@ -500,7 +510,7 @@ export function UploadView(props: {
     }
   }
 
-  async function uploadManagedItem(item: UploadItem, provider: StorageProvider) {
+  async function uploadManagedItem(item: UploadItem, provider: string) {
     const file = item.file;
     const video = item.kind === "livephoto" ? item.videoFile : undefined;
     if (item.kind === "livephoto" && !video) throw new Error("LivePhoto 缺少视频部分");
@@ -643,6 +653,7 @@ export function UploadView(props: {
                     ? (item.videoUploaded?.url ?? null)
                     : null,
               image_key: uploaded.key,
+              storage_id: uploaded.storageId,
               type: item.kind === "image" ? 1 : 2,
               title: meta.title,
               detail: meta.detail,
@@ -744,7 +755,7 @@ export function UploadView(props: {
             class="max-w-none"
             multiple
             accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.tif,.tiff,.gif,.raf,.cr2,.cr3,.nef,.arw,.dng,.rw2,.orf,.pef,.srw,.mp4,.mov,.webm,.m4v"
-            disabled={!album()}
+            disabled={!album() || !storage()}
             value={[]}
             onValueChange={(_files, details) => {
               if (details.added.length) addFiles([...details.added]);
@@ -754,7 +765,7 @@ export function UploadView(props: {
           <FileInputDropzone class={`${cardCls} grid min-h-[180px] place-items-center gap-2 p-6 text-center text-sm data-dragging:ring-2 data-dragging:ring-ring data-disabled:opacity-60`}>
           <Upload class="size-[34px] text-muted-foreground" aria-hidden="true" />
           <p class="m-0 text-[0.88rem] text-foreground">
-            {album() ? "拖拽文件到这里（可多选）" : "请先选择相册，再上传文件"}
+            {!storage() ? "请先选择可用的存储位置" : !album() ? "请先选择相册，再上传文件" : "拖拽文件到这里（可多选）"}
           </p>
           <FileInputTrigger class={btnOutline} disabled={running()}>选择文件</FileInputTrigger>
           <small class="text-xs text-muted-foreground">支持图片与视频；批量上传时每个文件传完即自动入库，单张需点击「保存」入库。</small>
@@ -867,12 +878,12 @@ export function UploadView(props: {
           <div class="grid grid-cols-2 gap-3 max-[767px]:grid-cols-1">
               <ChoiceSelect
                 label="存储位置"
-                placeholder="选择存储位置"
-                options={[...STORAGE_PROVIDERS]}
+                placeholder={loadingStorages() ? "正在加载存储…" : "选择存储位置"}
+                options={storages().map((item) => ({ value: item.id, label: item.name }))}
                 value={storage()}
-                disabled={running()}
+                disabled={running() || !storages().length}
                 onChange={(value) => {
-                  if (isStorageProvider(value)) setStorage(value);
+                  if (storages().some((item) => item.id === value)) setStorage(value);
                 }}
               />
               <ChoiceSelect
@@ -884,6 +895,14 @@ export function UploadView(props: {
                 onChange={setAlbum}
               />
           </div>
+          <Show when={!loadingStorages() && !storages().length}>
+            <p class="m-0 text-xs text-muted-foreground">
+              {storageLoadFailed() ? "无法加载存储列表。" : "暂无可用存储，"}
+              <Show when={storageLoadFailed()} fallback={<a class="underline underline-offset-2" href="/admin/storage">前往存储管理添加或启用存储</a>}>
+                <Button class={rowAction} onClick={loadStorages}>重试</Button>
+              </Show>
+            </p>
+          </Show>
           <Show
             when={!batch() || items().length === 0}
             fallback={

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isStorageId } from "../../storage-provider";
 
 import {
   BACKUP_FORMAT,
@@ -84,6 +85,8 @@ const backupImageRecordSchema = z
   .object({
     id: z.string().min(1),
     image_name: z.string().nullable(),
+    image_key: z.string().nullable().optional(),
+    storage_id: z.string().refine(isStorageId).nullable().optional(),
     url: z.string().nullable(),
     preview_url: z.string().nullable(),
     video_url: z.string().nullable(),

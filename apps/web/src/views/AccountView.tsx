@@ -1,33 +1,48 @@
-import { Lock, Monitor, Smartphone } from "@lucide/solid";
+import { KeyRound, Lock, Monitor } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@ui-sdk/solid/dialog";
 import { Input } from "@ui-sdk/solid/input";
 import { toast } from "../notifications";
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import {
+  SaveButton,
   SettingRow,
-  badgeSecondary,
   btnOutline,
   btnPrimary,
   cardCls,
+  dialogBackdropCls,
+  dialogContentNarrowCls,
+  dialogFooterCls,
+  dialogHeadingCls,
+  dialogTitleCls,
   fieldCls,
   inputCls,
   labelCls,
   metaCls,
-  rowAction,
 } from "../admin/shared";
 import {
-  type AuthSessionInfo,
   type AuthUser,
+  type PasskeyInfo,
   changePassword,
   getSession,
-  sessions,
+  passkey,
   updateUser,
 } from "../auth-client";
 import { PasskeyCard } from "./account/PasskeyCard";
+import { SessionsCard } from "./account/SessionsCard";
 import { TwoFactorCard } from "./account/TwoFactorCard";
 
-/** 账户设置：身份与基本信息、安全（密码/双因素/Passkey）、登录会话。 */
+type SecurityPanel = "passkeys" | "sessions";
+
 export function AccountView(props: {
   user: AuthUser | null;
   onUserNameChange: (name: string) => void;
@@ -37,10 +52,35 @@ export function AccountView(props: {
   const [twoFactorEnabled, setTwoFactorEnabled] = createSignal(
     Boolean(props.user?.twoFactorEnabled),
   );
+  const [panel, setPanel] = createSignal<SecurityPanel>();
+  const [passkeys, setPasskeys] = createSignal<PasskeyInfo[]>();
+  const [passkeysError, setPasskeysError] = createSignal<string>();
+  const [sessionVersion, setSessionVersion] = createSignal(0);
+  let panelHeading: HTMLHeadingElement | undefined;
+  const passkeyStatus = createMemo(() => {
+    if (passkeysError()) return "读取失败";
+    const count = passkeys()?.length;
+    if (count === undefined) return "读取中…";
+    return count ? `已注册 ${count} 个` : "未注册";
+  });
+
+  async function loadPasskeys() {
+    setPasskeysError(undefined);
+    const result = await passkey.list();
+    if (result.error) setPasskeysError(result.error.message);
+    else setPasskeys(result.data);
+  }
+
+  createEffect(() => true, () => void loadPasskeys());
+
+  function openPanel(next: SecurityPanel) {
+    setPanel(next);
+    queueMicrotask(() => panelHeading?.focus());
+  }
 
   async function reloadProfile() {
     const result = await getSession();
-    if (result.error) return;
+    if (result.error || !result.data.user) return;
     setProfile(result.data.user);
     setName(result.data.user.name);
     setTwoFactorEnabled(Boolean(result.data.user.twoFactorEnabled));
@@ -48,7 +88,7 @@ export function AccountView(props: {
 
   return (
     <section class="@container">
-      <div class="grid items-start gap-5 @min-[960px]:grid-cols-[minmax(0,2fr)_minmax(360px,1fr)]">
+      <div class="grid items-start gap-5 @min-[860px]:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]">
         <div class="grid min-w-0 gap-5">
           <ProfileCard
             profile={profile()}
@@ -60,18 +100,69 @@ export function AccountView(props: {
             }}
           />
           <section class={`${cardCls} p-5`}>
-            <div class="mb-3 grid gap-1">
-              <h2 class="m-0 text-lg font-semibold tracking-tight text-foreground">安全</h2>
-              <p class={`m-0 ${metaCls}`}>管理登录密码、双因素验证与 Passkey。</p>
+            <div class="mb-3 flex items-baseline justify-between gap-3">
+              <h2 class="m-0 shrink-0 text-lg font-semibold tracking-tight text-foreground">安全</h2>
+              <p class={`m-0 text-right ${metaCls}`}>管理登录方式和已登录的设备。</p>
             </div>
             <div class="grid">
-              <PasswordRow />
+              <PasswordRow onChanged={() => setSessionVersion((version) => version + 1)} />
               <TwoFactorCard enabled={twoFactorEnabled()} onEnabledChange={setTwoFactorEnabled} />
-              <PasskeyCard />
+              <div class="border-b border-border py-3.5">
+                <SettingRow
+                  icon={<KeyRound class="size-4" aria-hidden="true" />}
+                  title="Passkey"
+                  badge={{ label: passkeyStatus() }}
+                  action={
+                    <Button
+                      class={panel() === "passkeys" ? btnPrimary : btnOutline}
+                      aria-expanded={panel() === "passkeys" ? "true" : "false"}
+                      aria-controls="account-passkeys"
+                      onClick={() => openPanel("passkeys")}
+                    >
+                      管理 Passkey
+                    </Button>
+                  }
+                />
+              </div>
+              <div class="pt-3.5">
+                <SettingRow
+                  icon={<Monitor class="size-4" aria-hidden="true" />}
+                  title="登录会话"
+                  action={
+                    <Button
+                      class={panel() === "sessions" ? btnPrimary : btnOutline}
+                      aria-expanded={panel() === "sessions" ? "true" : "false"}
+                      aria-controls="account-sessions"
+                      onClick={() => openPanel("sessions")}
+                    >
+                      管理会话
+                    </Button>
+                  }
+                />
+              </div>
             </div>
           </section>
         </div>
-        <SessionsCard />
+        <div class="min-w-0" hidden={panel() === undefined}>
+          <div id="account-passkeys" hidden={panel() !== "passkeys"}>
+            <Show when={panel() === "passkeys"}>
+              <PasskeyCard
+                items={passkeys()}
+                error={passkeysError()}
+                onRefresh={loadPasskeys}
+                headingRef={(element) => (panelHeading = element)}
+              />
+            </Show>
+          </div>
+          <div id="account-sessions" hidden={panel() !== "sessions"}>
+            <Show when={panel() === "sessions"}>
+              <SessionsCard
+                version={sessionVersion()}
+                headingRef={(element) => (panelHeading = element)}
+              />
+            </Show>
+          </div>
+        </div>
       </div>
     </section>
   );
@@ -105,12 +196,6 @@ function ProfileCard(props: {
 
   const displayName = () => props.profile?.name || props.profile?.username || "未命名用户";
   const initial = () => displayName().trim().charAt(0).toUpperCase() || "?";
-  const identityMeta = () => {
-    const parts: string[] = [];
-    if (props.profile?.username) parts.push(`@${props.profile.username}`);
-    if (props.profile?.email) parts.push(props.profile.email);
-    return parts.join(" · ");
-  };
 
   return (
     <section class={`${cardCls} p-5`}>
@@ -121,15 +206,14 @@ function ProfileCard(props: {
         >
           {initial()}
         </span>
-        <span class="grid min-w-0 gap-0.5">
-          <span class="truncate text-base font-semibold tracking-tight text-foreground">
-            {displayName()}
-          </span>
-          <span class={`truncate ${metaCls}`}>{identityMeta()}</span>
+        <span class="min-w-0 truncate text-base font-semibold tracking-tight text-foreground">
+          {displayName()}
         </span>
+        <SaveButton class="ml-auto self-start" form="account-profile-form" pending={saving()} />
       </div>
       <form
-        class="mt-4 grid gap-3.5 border-t border-border pt-4 min-[560px]:max-w-[620px]"
+        id="account-profile-form"
+        class="mt-4 border-t border-border pt-4 min-[560px]:max-w-[620px]"
         onSubmit={submit}
       >
         <div class="grid gap-3.5 min-[560px]:grid-cols-2">
@@ -148,26 +232,28 @@ function ProfileCard(props: {
             />
           </label>
         </div>
-        <div>
-          <Button class={btnPrimary} type="submit" disabled={saving()}>
-            {saving() ? "保存中…" : "保存"}
-          </Button>
-        </div>
       </form>
     </section>
   );
 }
 
-/* 密码设置行：默认收起，点「修改密码」内联展开表单 */
-function PasswordRow() {
+function PasswordRow(props: { onChanged: () => void }) {
   const [open, setOpen] = createSignal(false);
   const [currentPassword, setCurrentPassword] = createSignal("");
   const [newPassword, setNewPassword] = createSignal("");
   const [confirmPassword, setConfirmPassword] = createSignal("");
   const [saving, setSaving] = createSignal(false);
 
+  function close() {
+    setOpen(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (saving()) return;
     if (newPassword().length < 8) {
       toast.error("新密码不能少于 8 位");
       return;
@@ -186,43 +272,49 @@ function PasswordRow() {
       toast.error(result.error.message || "修改失败");
       return;
     }
-    // revokeOtherSessions: true 后当前会话已换成新 token
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
+    close();
+    props.onChanged();
     toast.success("密码已修改，其他设备的登录会话已撤销");
   }
 
   return (
-    <div class="grid gap-3.5 border-b border-border pb-3.5">
-      <SettingRow
-        icon={<Lock class="size-4" aria-hidden="true" />}
-        title="密码"
-        description="用于登录账号，修改后会自动撤销其他设备的登录会话。"
-        action={
-          <Button
-            class={btnOutline}
-            type="button"
-            onClick={() => setOpen(!open())}
-          >
-            {open() ? "收起" : "修改密码"}
-          </Button>
-        }
-      />
-      <Show when={open()}>
-        <form class="grid gap-3.5 rounded-lg border border-input bg-muted/30 p-4" onSubmit={submit}>
-          <label class={`${fieldCls} ${labelCls}`}>
-            当前密码
-            <Input
-              class={inputCls}
-              type="password"
-              autocomplete="current-password"
-              required
-              value={currentPassword()}
-              onValueChange={setCurrentPassword}
-            />
-          </label>
-          <div class="grid gap-3.5 min-[560px]:grid-cols-2">
+    <Dialog
+      open={open()}
+      dismissible={!saving()}
+      onOpenChange={(next) => {
+        if (next) setOpen(true);
+        else close();
+      }}
+    >
+      <div class="border-b border-border pb-3.5">
+        <SettingRow
+          icon={<Lock class="size-4" aria-hidden="true" />}
+          title="密码"
+          action={<DialogTrigger class={btnOutline}>修改密码</DialogTrigger>}
+        />
+      </div>
+      <DialogBackdrop class={dialogBackdropCls} />
+      <DialogContent class={dialogContentNarrowCls} initialFocus="#account-current-password">
+        <form class="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+          <header class={dialogHeadingCls}>
+            <DialogTitle class={dialogTitleCls}>修改密码</DialogTitle>
+          </header>
+          <div class="grid min-h-0 gap-3.5 overflow-y-auto px-5 py-5">
+            <DialogDescription class={`m-0 ${metaCls}`}>
+              修改后，其他设备需要重新登录，当前浏览器不会退出。
+            </DialogDescription>
+            <label class={`${fieldCls} ${labelCls}`}>
+              当前密码
+              <Input
+                id="account-current-password"
+                class={inputCls}
+                type="password"
+                autocomplete="current-password"
+                required
+                value={currentPassword()}
+                onValueChange={setCurrentPassword}
+              />
+            </label>
             <label class={`${fieldCls} ${labelCls}`}>
               新密码
               <Input
@@ -248,147 +340,14 @@ function PasswordRow() {
               />
             </label>
           </div>
-          <div class="flex gap-2.5">
-            <Button
-              class={btnOutline}
-              type="button"
-              disabled={saving()}
-              onClick={() => setOpen(false)}
-            >
-              取消
-            </Button>
+          <footer class={dialogFooterCls}>
+            <DialogClose class={btnOutline} disabled={saving()}>取消</DialogClose>
             <Button class={btnPrimary} type="submit" disabled={saving()}>
               {saving() ? "提交中…" : "保存新密码"}
             </Button>
-          </div>
+          </footer>
         </form>
-      </Show>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
-}
-
-function SessionsCard() {
-  const [items, setItems] = createSignal<AuthSessionInfo[]>([]);
-  const [loaded, setLoaded] = createSignal(false);
-
-  async function refresh() {
-    const result = await sessions.list();
-    setLoaded(true);
-    if (result.error) {
-      toast.error(result.error.message);
-      return;
-    }
-    setItems(result.data ?? []);
-  }
-
-  async function revoke(id: string) {
-    const result = await sessions.revoke(id);
-    if (result.error) {
-      toast.error(result.error.message);
-      return;
-    }
-    toast.success("登录会话已撤销");
-    await refresh();
-  }
-
-  async function revokeOthers() {
-    const result = await sessions.revokeOthers();
-    if (result.error) {
-      toast.error(result.error.message);
-      return;
-    }
-    toast.success("其他登录会话已撤销");
-    await refresh();
-  }
-
-  createEffect(
-    () => true,
-    () => void refresh(),
-  );
-
-  return (
-    <section class={`${cardCls} p-5`}>
-      <div class="mb-3 grid gap-1">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 class="m-0 text-lg font-semibold tracking-tight text-foreground">登录会话</h2>
-          <Button class={btnOutline} type="button" onClick={() => void revokeOthers()}>
-            撤销其他会话
-          </Button>
-        </div>
-        <p class={`m-0 ${metaCls}`}>当前浏览器会话用「本会话」标记。</p>
-      </div>
-      <Show
-        when={loaded() && items().length === 0}
-        fallback={
-          <Show when={items().length > 0}>
-            <div class="grid">
-              <For each={items()}>
-                {(item) => (
-                  <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-3 last:border-b-0 max-[560px]:gap-2.5">
-                    <DeviceIcon userAgent={item.userAgent} />
-                    <div class="grid min-w-0 gap-0.5">
-                      <span class="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
-                        <span class="truncate">{describeDevice(item.userAgent)}</span>
-                        {isCurrentSession(item, items()) ? (
-                          <span class={badgeSecondary}>本会话</span>
-                        ) : null}
-                      </span>
-                      <span class={`wrap-anywhere ${metaCls}`}>
-                        {item.ipAddress || "IP 未知"}
-                        {item.createdAt ? ` · 登录于 ${formatDate(item.createdAt)}` : ""}
-                        {` · 过期于 ${formatDate(item.expiresAt)}`}
-                      </span>
-                    </div>
-                    <Show when={!isCurrentSession(item, items())}>
-                      <Button class={rowAction} type="button" onClick={() => void revoke(item.id)}>
-                        撤销
-                      </Button>
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </div>
-          </Show>
-        }
-      >
-        <div class="rounded-xl border border-dashed border-input px-5 py-8 text-center">
-          <p class="m-0 text-sm text-muted-foreground">没有可显示的会话。</p>
-        </div>
-      </Show>
-    </section>
-  );
-}
-
-function DeviceIcon(props: { userAgent?: string | null }) {
-  return (
-    <span
-      class="grid size-8 flex-none place-items-center rounded-lg bg-muted text-foreground"
-      aria-hidden="true"
-    >
-      <Show when={/iPhone|iPad|iOS|Android/i.test(props.userAgent ?? "")} fallback={<Monitor class="size-4" />}>
-        <Smartphone class="size-4" />
-      </Show>
-    </span>
-  );
-}
-
-function isCurrentSession(item: AuthSessionInfo, items: AuthSessionInfo[]) {
-  // better-auth list-sessions 把当前会话放在第一位，且未提供 isCurrent 标记；
-  // 这里用浏览器下无法精确判断的现实约定：第一项即当前会话。
-  return items[0]?.id === item.id;
-}
-
-function describeDevice(userAgent?: string | null) {
-  if (!userAgent) return "未知设备";
-  if (/iPhone|iPad|iOS/i.test(userAgent)) return "iOS 设备";
-  if (/Android/i.test(userAgent)) return "Android 设备";
-  if (/Macintosh|Mac OS/i.test(userAgent)) return "macOS 设备";
-  if (/Windows/i.test(userAgent)) return "Windows 设备";
-  if (/Linux/i.test(userAgent)) return "Linux 设备";
-  return "其他设备";
-}
-
-function formatDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }

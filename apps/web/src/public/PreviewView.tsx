@@ -4,6 +4,7 @@ import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { albumHref, exifField, formatExifDateTime, labelsOf } from "../admin/shared";
 import { BlurhashImage } from "../components/BlurhashImage";
+import { IconButton } from "../components/IconTooltip";
 import { mergeProcessing, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import { closePreview, navigate } from "../router";
 import { readBlobWithProgress } from "../transfer-progress";
@@ -43,11 +44,12 @@ async function downloadPhoto(photo: PublicImage, onProgress: (progress: number |
     if (!photo.media_managed) {
       const configResponse = await fetch("/api/public/download/config");
       const { data } = configResponse.ok ? await configResponse.json() as {
-        data?: { s3DirectDownload?: boolean; r2DirectDownload?: boolean; driver?: string };
+        data?: { s3DirectDownload?: boolean; r2DirectDownload?: boolean; driver?: string; directDownloadIds?: string[] };
       } : {};
-      const storage = new URL(photo.url ?? photo.video_url!, location.origin).searchParams.get("storage") || data?.driver || "r2";
+      const photoUrl = new URL(photo.url ?? photo.video_url ?? "", location.origin);
+      const storage = photo.storage_id || (photoUrl.pathname.startsWith("/api/storage/") && photoUrl.searchParams.get("storage")) || data?.driver || "r2";
       query = `?storage=${encodeURIComponent(storage)}`;
-      if (storage === "s3" ? data?.s3DirectDownload : data?.r2DirectDownload) {
+      if (storage === "s3" ? data?.s3DirectDownload : storage === "r2" ? data?.r2DirectDownload : data?.directDownloadIds?.includes(storage)) {
         try {
           const flags = await fetch(`${endpoint}/presigned${query}`);
           if (!flags.ok) throw new Error();
@@ -265,7 +267,7 @@ export function PublicPreview(props: {
 
   return (
     <main class={`photo-preview${props.album === undefined ? "" : " preview-overlay"}`} aria-label="照片预览">
-      <button class="preview-icon preview-mobile-close" type="button" ref={setMobileClose} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></button>
+      <IconButton class="preview-icon preview-mobile-close" type="button" ref={setMobileClose} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></IconButton>
       <div class="preview-layout">
         <section class="preview-viewer" aria-label="相册照片" aria-busy={!current() && !error() ? "true" : "false"}>
           <div class="preview-stage" style={{ "--preview-media-aspect": visibleAspect() ?? photoAspect(current()) }}
@@ -329,7 +331,7 @@ export function PublicPreview(props: {
         <aside class="preview-inspector" aria-label="照片信息">
           <div class="preview-inspector-heading">
             <h1>{current() ? photoTitle(current()!) : error() ? "照片不可用" : "照片信息"}</h1>
-            <button class="preview-icon preview-desktop-close" type="button" ref={setCloseButton} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></button>
+            <IconButton class="preview-icon preview-desktop-close" type="button" ref={setCloseButton} aria-label="关闭预览" onClick={close}><X strokeWidth={1.7} aria-hidden="true" /></IconButton>
           </div>
           <Show when={current()} fallback={<Show when={!error()}>
             <div class="preview-inspector-placeholder" aria-hidden="true"><span /><span /><span /><span /></div>
@@ -337,17 +339,17 @@ export function PublicPreview(props: {
             <>
               <div class="preview-actions" aria-label="照片操作">
                 <Show when={item().url || item().video_url}>{(source) => (
-                  <Button class="preview-icon" type="button" aria-label="复制文件链接" title="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><Copy strokeWidth={1.7} aria-hidden="true" /></Button>
+                  <IconButton class="preview-icon" type="button" aria-label="复制文件链接" onClick={() => copy(new URL(source(), location.origin).href, "文件链接")}><Copy strokeWidth={1.7} aria-hidden="true" /></IconButton>
                 )}</Show>
-                <Button class="preview-icon" type="button" aria-label="复制分享链接" title="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><Link strokeWidth={1.7} aria-hidden="true" /></Button>
+                <IconButton class="preview-icon" type="button" aria-label="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><Link strokeWidth={1.7} aria-hidden="true" /></IconButton>
                 <Show when={item().url || item().video_url}>
-                  <Button class="preview-icon" type="button" aria-label="下载原文件" title="下载原文件"
+                  <IconButton class="preview-icon" type="button" aria-label="下载原文件"
                     disabled={downloadProgress() !== undefined} pendingAnnouncement="" onClick={() => startDownload(item())}>
                     <Download strokeWidth={1.7} aria-hidden="true" />
-                  </Button>
+                  </IconButton>
                 </Show>
                 <Show when={still() || original()}>
-                  <button class="preview-icon" type="button" aria-label="全屏缩放" title="全屏缩放" onClick={() => setZoom(true)}><Maximize strokeWidth={1.7} aria-hidden="true" /></button>
+                  <IconButton class="preview-icon" type="button" aria-label="全屏缩放" onClick={() => setZoom(true)}><Maximize strokeWidth={1.7} aria-hidden="true" /></IconButton>
                 </Show>
                 <Show when={downloadProgress() !== undefined}>
                   <PreviewProgress class="preview-download-progress" value={downloadProgress() ?? null} label="正在下载原文件…" />

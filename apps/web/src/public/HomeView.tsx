@@ -6,6 +6,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "so
 import { exifField } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
+import { IconButton, IconTooltip } from "../components/IconTooltip";
 import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import { previewRoute } from "../router";
 import { siteConfig, siteConfigReady } from "../site";
@@ -124,27 +125,33 @@ export function PublicNav() {
           />
         </a>
         <div class="flex flex-none items-center gap-1">
-          <a
-            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
-            href="/map"
-            aria-label="地图"
-          >
-            <MapPin class="size-[18px]" aria-hidden="true" />
-          </a>
-          <Button
+          <IconTooltip label="地图" side="bottom" render={(trigger) => (
+            <a
+              {...trigger}
+              class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
+              href="/map"
+              aria-label="地图"
+            >
+              <MapPin class="size-[18px]" aria-hidden="true" />
+            </a>
+          )} />
+          <IconButton
             class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted shadow-none transition-colors hover:bg-gallery-accent hover:text-gallery-primary"
             type="button"
             aria-label="搜索"
           >
             <Search class="size-[18px]" aria-hidden="true" />
-          </Button>
-          <a
-            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary max-[760px]:hidden"
-            href="/admin"
-            aria-label="管理"
-          >
-            <Grid2X2 class="size-[18px]" aria-hidden="true" />
-          </a>
+          </IconButton>
+          <IconTooltip label="管理" side="bottom" render={(trigger) => (
+            <a
+              {...trigger}
+              class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary max-[760px]:hidden"
+              href="/admin"
+              aria-label="管理"
+            >
+              <Grid2X2 class="size-[18px]" aria-hidden="true" />
+            </a>
+          )} />
         </div>
       </div>
     </header>

@@ -1,15 +1,7 @@
-import { KeyRound, Smartphone, Usb } from "@lucide/solid";
+import { KeyRound } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import { Input } from "@ui-sdk/solid/input";
 import { toast } from "../../notifications";
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@ui-sdk/solid/alert-dialog";
 import {
   Dialog,
   DialogBackdrop,
@@ -20,10 +12,9 @@ import {
 import { For, Show, createSignal } from "solid-js";
 
 import {
-  SettingRow,
-  btnDanger,
   btnOutline,
   btnPrimary,
+  cardCls,
   dialogBackdropCls,
   dialogContentNarrowCls,
   dialogFooterCls,
@@ -36,134 +27,166 @@ import {
   rowAction,
 } from "../../admin/shared";
 import { type PasskeyInfo, passkey } from "../../auth-client";
+import { SecurityConfirm } from "./SecurityConfirm";
 
-/** Passkey 设置行：状态与注册入口，下方为已注册列表；删除走确认弹窗。 */
-export function PasskeyCard() {
-  const [items, setItems] = createSignal<PasskeyInfo[]>([]);
-  const [loaded, setLoaded] = createSignal(false);
+export function PasskeyCard(props: {
+  items: PasskeyInfo[] | undefined;
+  error: string | undefined;
+  onRefresh: () => Promise<void>;
+  headingRef: (element: HTMLHeadingElement) => void;
+}) {
   const [registerOpen, setRegisterOpen] = createSignal(false);
-  const [pendingDelete, setPendingDelete] = createSignal<PasskeyInfo | null>(null);
+  const [pendingDelete, setPendingDelete] = createSignal<PasskeyInfo>();
+  const [pendingRename, setPendingRename] = createSignal<PasskeyInfo>();
+  const [deleting, setDeleting] = createSignal(false);
 
-  async function refresh() {
-    const result = await passkey.list();
-    if (!result.error) setItems(result.data ?? []);
-    else toast.error(result.error.message);
-    setLoaded(true);
-  }
-
-  async function removeTarget() {
-    const target = pendingDelete();
-    if (!target) return;
+  async function removeTarget(target: PasskeyInfo) {
+    setDeleting(true);
     const result = await passkey.remove(target.id);
-    setPendingDelete(null);
-    if (result.error) {
-      toast.error(result.error.message);
-      return;
+    if (result.error || !result.data.status) {
+      toast.error(result.error?.message || "删除 Passkey 失败，请重试");
+    } else {
+      toast.success("Passkey 已删除");
+      await props.onRefresh();
     }
-    toast.success("Passkey 已删除");
-    await refresh();
+    setDeleting(false);
   }
-
-  const description = () =>
-    loaded() && items().length > 0
-      ? `已注册 ${items().length} 个 · 使用指纹、面部识别或设备锁屏密码登录。`
-      : "使用指纹、面部识别或设备锁屏密码登录，无需输入密码。";
 
   return (
-    <>
-      <div class="grid gap-3.5 pt-3.5">
-        <SettingRow
-          icon={<KeyRound class="size-4" aria-hidden="true" />}
-          title="Passkey"
-          description={description()}
-          action={
-            <Button class={btnPrimary} type="button" onClick={() => setRegisterOpen(true)}>
-              注册新 Passkey
-            </Button>
-          }
-        />
-        <Show when={loaded() && items().length === 0}>
-          <p class="m-0 text-sm text-muted-foreground">
-            还没有注册 Passkey，注册后即可在登录页使用 Passkey 快速登录。
-          </p>
-        </Show>
-        <Show when={items().length > 0}>
-          <div class="grid">
-            <For each={items()}>
-              {(item) => (
-                <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-3 last:border-b-0 max-[560px]:gap-2.5">
-                  <span class="grid size-8 flex-none place-items-center rounded-lg bg-muted text-foreground" aria-hidden="true">
-                    <Show when={item.deviceType === "platform"} fallback={<Usb class="size-4" />}>
-                      <Smartphone class="size-4" />
-                    </Show>
-                  </span>
-                  <div class="grid min-w-0 gap-0.5">
-                    <span class="truncate text-sm font-medium text-foreground">
-                      {item.name || "未命名 Passkey"}
-                    </span>
-                    <span class={`truncate ${metaCls}`}>
-                      {item.deviceType === "platform" ? "本机认证器" : "外接认证器"}
-                      <Show when={item.createdAt}>
-                        {" · "}注册于 {formatDate(item.createdAt!)}
-                      </Show>
-                      {item.backedUp ? " · 已同步备份" : " · 未同步备份"}
-                    </span>
-                  </div>
-                  <Button
-                    class={rowAction}
-                    type="button"
-                    onClick={() => setPendingDelete(item)}
-                  >
-                    删除
-                  </Button>
-                </div>
-              )}
-            </For>
-          </div>
-        </Show>
+    <section class={`${cardCls} p-5`} aria-labelledby="account-passkeys-title">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="account-passkeys-title" ref={props.headingRef} tabindex={-1} class="m-0 text-lg font-semibold tracking-tight text-foreground">
+          Passkey 管理
+        </h2>
+        <Button class={btnPrimary} disabled={deleting()} onClick={() => setRegisterOpen(true)}>
+          注册新 Passkey
+        </Button>
       </div>
+      <Show when={props.error}>
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <p class={`m-0 ${metaCls}`} role="status">无法读取 Passkey：{props.error}</p>
+          <Button class={btnOutline} disabled={deleting()} onClick={props.onRefresh}>重试</Button>
+        </div>
+      </Show>
+      <Show when={!props.error}>
+        <Show when={props.items} fallback={<p class={`m-0 border-t border-border pt-3 ${metaCls}`} role="status">正在读取 Passkey…</p>}>
+          {(items) => (
+            <Show when={items().length} fallback={<p class={`m-0 border-t border-border pt-3 ${metaCls}`}>还没有注册 Passkey。注册后即可用它登录，无需输入密码。</p>}>
+              <ul class="m-0 list-none p-0">
+                <For each={items()}>
+                  {(item) => (
+                    <li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-border py-3 last:pb-0">
+                      <span class="grid size-8 place-items-center rounded-lg bg-muted text-foreground" aria-hidden="true">
+                        <KeyRound class="size-4" />
+                      </span>
+                      <div class="grid min-w-0 gap-0.5">
+                        <span class="wrap-anywhere text-sm font-medium text-foreground">{displayName(item)}</span>
+                        <span class={metaCls}>
+                          {item.deviceType === "multiDevice" ? "可跨设备同步" : "仅限注册设备"}
+                        </span>
+                        <Show when={item.createdAt}>
+                          {(value) => <span class={`tabular-nums ${metaCls}`}>注册于 {formatDate(value())}</span>}
+                        </Show>
+                      </div>
+                      <div class="flex flex-wrap justify-end">
+                        <Button class={rowAction} disabled={deleting()} aria-label={`重命名 ${displayName(item)}`} onClick={() => setPendingRename(item)}>
+                          重命名
+                        </Button>
+                        <Button class={rowAction} disabled={deleting()} aria-label={`删除 ${displayName(item)}`} onClick={() => setPendingDelete(item)}>
+                          删除
+                        </Button>
+                      </div>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          )}
+        </Show>
+      </Show>
       <Show when={registerOpen()}>
         <RegisterPasskeyDialog
           onClose={() => setRegisterOpen(false)}
           onRegistered={() => {
             setRegisterOpen(false);
-            void refresh();
+            void props.onRefresh();
           }}
         />
       </Show>
-      <Show when={pendingDelete()}>
+      <Show when={pendingRename()} keyed>
         {(target) => (
-          <AlertDialog defaultOpen onOpenChange={(open) => !open && setPendingDelete(null)}>
-            <AlertDialogBackdrop class={dialogBackdropCls} />
-            <AlertDialogContent
-              class="fixed left-1/2 top-1/2 z-50 flex max-h-[88dvh] w-[min(420px,calc(100%-24px))] -translate-x-1/2 -translate-y-1/2 flex-col p-0"
-              aria-labelledby="passkey-delete-title"
-              aria-describedby="passkey-delete-description"
-            >
-              <header class="border-b border-border px-4 py-3.5">
-                <AlertDialogTitle id="passkey-delete-title" class="m-0 text-lg font-semibold tracking-tight text-foreground">
-                  删除 Passkey
-                </AlertDialogTitle>
-              </header>
-              <div class="grid gap-2 px-4 py-4 text-[0.88rem] leading-relaxed text-foreground">
-                <AlertDialogDescription id="passkey-delete-description" class="m-0">
-                  「{target().name || "未命名 Passkey"}」删除后将无法再用它登录。
-                </AlertDialogDescription>
-              </div>
-              <footer class="flex flex-none justify-end gap-2.5 border-t border-border bg-muted/50 px-4 py-3">
-                <AlertDialogClose class={btnOutline}>取消</AlertDialogClose>
-                <AlertDialogClose
-                  class={btnDanger}
-                  onClick={() => void removeTarget()}
-                >
-                  删除
-                </AlertDialogClose>
-              </footer>
-            </AlertDialogContent>
-          </AlertDialog>
+          <RenamePasskeyDialog
+            item={target}
+            onClose={() => setPendingRename(undefined)}
+            onRenamed={props.onRefresh}
+          />
         )}
       </Show>
-    </>
+      <Show when={pendingDelete()} keyed>
+        {(target) => (
+          <SecurityConfirm
+            title="删除 Passkey？"
+            description={`「${displayName(target)}」删除后将无法再用它登录。`}
+            action="删除"
+            onConfirm={() => void removeTarget(target)}
+            onClose={() => setPendingDelete(undefined)}
+          />
+        )}
+      </Show>
+    </section>
+  );
+}
+
+function RenamePasskeyDialog(props: {
+  item: PasskeyInfo;
+  onClose: () => void;
+  onRenamed: () => Promise<void>;
+}) {
+  const [name, setName] = createSignal(props.item.name ?? "");
+  const [saving, setSaving] = createSignal(false);
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (saving() || !name().trim()) return;
+    setSaving(true);
+    const result = await passkey.rename(props.item.id, name().trim());
+    if (result.error) {
+      toast.error(result.error.message);
+      setSaving(false);
+      return;
+    }
+    toast.success("Passkey 已重命名");
+    await props.onRenamed();
+    props.onClose();
+  }
+
+  return (
+    <Dialog defaultOpen onOpenChange={(open, details) => {
+      if (open) return;
+      if (saving()) details.cancel();
+      else props.onClose();
+    }}>
+      <DialogBackdrop class={dialogBackdropCls} />
+      <DialogContent class={dialogContentNarrowCls} initialFocus="#passkey-name">
+        <form class="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+          <header class={dialogHeadingCls}>
+            <DialogTitle class={dialogTitleCls}>重命名 Passkey</DialogTitle>
+          </header>
+          <div class="px-5 py-5">
+            <label class={`${fieldCls} ${labelCls}`}>
+              Passkey 名称
+              <Input id="passkey-name" class={inputCls} value={name()} onValueChange={setName} required />
+            </label>
+          </div>
+          <footer class={dialogFooterCls}>
+            <DialogClose class={btnOutline} disabled={saving()}>取消</DialogClose>
+            <Button class={btnPrimary} type="submit" disabled={saving() || !name().trim()}>
+              {saving() ? "保存中…" : "保存名称"}
+            </Button>
+          </footer>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -229,4 +252,8 @@ function RegisterPasskeyDialog(props: { onClose: () => void; onRegistered: () =>
 function formatDate(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function displayName(item: PasskeyInfo) {
+  return item.name || "未命名 Passkey";
 }

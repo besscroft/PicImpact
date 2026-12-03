@@ -1,5 +1,4 @@
 import { Camera, ExternalLink, Image, Info, LocateFixed, LocateOff, Maximize, Minimize, Minus, Navigation, Plus, X } from "@lucide/solid";
-import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, getOwner, onCleanup, runWithOwner } from "solid-js";
 import { render, type JSX } from "@solidjs/web";
@@ -10,6 +9,7 @@ import Supercluster from "supercluster";
 import { exifField } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage, blurhashDataUrl } from "../components/BlurhashImage";
+import { IconButton } from "../components/IconTooltip";
 import { mergeProcessing, originalImageFallback, photoPreviewSource, useProcessingPolling } from "../media-client";
 import type { PublicImage } from "../types";
 import "./map.css";
@@ -292,6 +292,16 @@ function MapCanvas(props: { photos: PublicImage[] }) {
         center: [121, 31],
         zoom: 1.5,
         attributionControl: false,
+        locale: {
+          "AttributionControl.ToggleAttribution": "地图署名",
+          "FullscreenControl.Enter": "进入全屏",
+          "FullscreenControl.Exit": "退出全屏",
+          "GeolocateControl.FindMyLocation": "定位到我的位置",
+          "GeolocateControl.LocationNotAvailable": "无法定位",
+          "NavigationControl.ResetBearing": "点击恢复正北，拖动旋转地图",
+          "NavigationControl.ZoomIn": "放大地图",
+          "NavigationControl.ZoomOut": "缩小地图",
+        },
       });
       addIconControl(map, new maplibregl.AttributionControl(), "bottom-right", {
         ".maplibregl-ctrl-attrib-button": () => <Info class="size-4" aria-hidden="true" />,
@@ -377,14 +387,14 @@ function PopupCard(props: { photo: PublicImage; onClose: () => void }) {
           )}
         </Show>
         <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-        <Button
+        <IconButton
           type="button"
           aria-label="关闭"
           class="absolute right-2 top-2 z-10 grid size-(--glass-control-height) cursor-pointer place-items-center rounded-full border-0 bg-black/50 p-0 text-white shadow-none backdrop-blur-sm transition-colors hover:bg-black/70"
           onClick={props.onClose}
         >
           <X class="size-3.5" aria-hidden="true" />
-        </Button>
+        </IconButton>
         <div class="absolute bottom-0 left-0 right-0 p-3">
           <h3 class="truncate text-sm font-semibold text-white drop-shadow-md">{title()}</h3>
         </div>

@@ -9,6 +9,7 @@ import {
   AlertDialogTrigger,
 } from "@ui-sdk/solid/alert-dialog";
 import { Button } from "@ui-sdk/solid/button";
+import { IconButton } from "../components/IconTooltip";
 import { Input } from "@ui-sdk/solid/input";
 import { toast } from "../notifications";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox";
@@ -434,11 +435,10 @@ export function PhotosView(props: {
           <Show when={total() > 0}>
             <span class={`${metaCls} mr-auto`} aria-live="polite">共 {total()} 张</span>
           </Show>
-          <Button
+          <IconButton
             class={`${iconActionCls} data-[selecting]:border-foreground/30 data-[selecting]:bg-muted data-[selecting]:text-foreground`}
             type="button"
             aria-label={batchActionLabel()}
-            title={batchActionLabel()}
             data-selecting={batchSelecting() ? "" : undefined}
             disabled={batchBusy() || (!batchSelecting() && (listLoading() || total() === 0))}
             onClick={() => {
@@ -453,20 +453,19 @@ export function PhotosView(props: {
             <Show when={batchSelecting()} fallback={<ListChecks class="size-4" aria-hidden="true" />}>
               <X class="size-4" aria-hidden="true" />
             </Show>
-          </Button>
-          <Button
+          </IconButton>
+          <IconButton
             class={iconActionCls}
             type="button"
-            aria-label="刷新"
+            aria-label={listLoading() ? "正在刷新" : "刷新"}
             aria-busy={listLoading() ? "true" : undefined}
-            title={listLoading() ? "正在刷新" : "刷新"}
             disabled={listLoading() || batchBusy()}
             onClick={reload}
           >
             <Show when={listLoading()} fallback={<RefreshCw class="size-4" aria-hidden="true" />}>
               <LoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true" />
             </Show>
-          </Button>
+          </IconButton>
         </div>
       </div>
 
@@ -493,7 +492,7 @@ export function PhotosView(props: {
                 <For each={photos()}>
                   {(photo) => (
                     <article
-                      class={`${cardCls} ${photoThumbnailSizeCls} group relative overflow-hidden data-current:ring-2 data-current:ring-ring/50`}
+                      class={`${cardCls} ${photoThumbnailSizeCls} group relative overflow-hidden`}
                       data-current={viewing()?.id === photo.id ? "" : undefined}
                     >
                       <Button
@@ -516,7 +515,7 @@ export function PhotosView(props: {
                         </Show>
                       </Button>
                       <Show when={photoPreviewSource(photo)}>
-                        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/70 via-black/30 to-transparent px-3 pb-2.5 pt-10 text-left opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100">
+                        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/70 via-black/30 to-transparent px-3 pb-2.5 pt-10 text-left opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100 group-data-current:opacity-100">
                           <span class="truncate text-sm font-semibold text-white">
                             {photo.title || photo.image_name || photo.id}
                           </span>
@@ -890,25 +889,25 @@ function PhotoInspector(props: InspectorBodyProps & {
               重试处理
             </Button>
           </Show>
-          <Button
+          <IconButton
             class={iconActionCls}
             type="button"
             aria-label="绑定相册"
             onClick={() => props.onBind()}
           >
             <Replace class="size-4" aria-hidden="true" />
-          </Button>
-          <Button
+          </IconButton>
+          <IconButton
             class={iconActionCls}
             type="button"
             aria-label="编辑图片"
             onClick={() => props.onEdit()}
           >
             <SquarePen class="size-4" aria-hidden="true" />
-          </Button>
-          <Button class={iconActionCls} type="button" aria-label="关闭详情" onClick={props.onClose}>
+          </IconButton>
+          <IconButton class={iconActionCls} type="button" aria-label="关闭详情" onClick={props.onClose}>
             <X class="size-4" aria-hidden="true" />
-          </Button>
+          </IconButton>
         </div>
       </header>
       <div class="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3.5">

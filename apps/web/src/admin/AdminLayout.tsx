@@ -4,6 +4,7 @@ import { For, Show, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import type { AuthUser } from "../auth-client";
+import { IconButton, IconTooltip } from "../components/IconTooltip";
 import { siteConfig } from "../site";
 import type { View } from "../types";
 import { NavIcon, ToolbarIcon, btnPrimary, rowAction } from "./shared";
@@ -14,7 +15,7 @@ export const moduleLabels: Record<View, string> = {
   upload: "上传图片",
   photos: "图片管理",
   albums: "相册",
-  storage: "存储配置",
+  storage: "存储管理",
   config: "配置",
   account: "账户设置",
 };
@@ -40,9 +41,9 @@ export function adminPathForView(view: View): string {
 }
 
 function moduleLinkCls(active: boolean, rail: boolean) {
-  return `flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-    active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : ""
-  }${rail ? " justify-center px-0" : ""}`;
+  return `flex h-auto w-full cursor-pointer items-center gap-2.5 rounded-md border-0 px-2.5 py-2 text-left text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+    active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "bg-transparent font-normal"
+  }${rail ? " justify-center px-0" : " justify-start"}`;
 }
 
 /* 红框 1：侧边栏（Logo、菜单、回到首页、用户信息） */
@@ -62,32 +63,36 @@ function AdminSidebar(props: {
       }`}
       aria-label="管理侧栏"
     >
-      <a
-        href="/"
-        aria-label={siteConfig().title}
-        class={`flex w-full cursor-pointer items-center gap-2.5 px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-          props.rail() ? "justify-center rounded-icon px-0" : "rounded-lg"
-        }`}
-      >
-        <span
-          class="grid size-8 flex-none place-items-center rounded-full border border-sidebar-border text-sm font-semibold text-foreground"
-          aria-hidden="true"
-        >
-          P
-        </span>
-        <span
-          class={`admin-brand overflow-hidden text-ellipsis whitespace-nowrap text-[0.93rem] font-bold tracking-wide text-foreground ${
-            props.rail() ? "hidden" : ""
+      <IconTooltip label={siteConfig().title} side="right" disabled={!props.rail()} render={(trigger) => (
+        <a
+          {...trigger}
+          href="/"
+          aria-label={siteConfig().title}
+          class={`flex h-auto w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+            props.rail() ? "justify-center rounded-icon px-0" : "justify-start rounded-lg"
           }`}
         >
-          {siteConfig().title}
-        </span>
-      </a>
+          <span
+            class="grid size-8 flex-none place-items-center rounded-full border border-sidebar-border text-sm font-semibold text-foreground"
+            aria-hidden="true"
+          >
+            P
+          </span>
+          <span
+            class={`admin-brand overflow-hidden text-ellipsis whitespace-nowrap text-[0.93rem] font-bold tracking-wide text-foreground ${
+              props.rail() ? "hidden" : ""
+            }`}
+          >
+            {siteConfig().title}
+          </span>
+        </a>
+      )} />
 
       <nav class="mt-4 grid gap-0.5" aria-label="业务模块">
         <For each={Object.keys(moduleLabels) as View[]}>
-          {(item) => (
+          {(item) => <IconTooltip label={moduleLabels[item]} side="right" disabled={!props.rail()} render={(trigger) => (
             <a
+              {...trigger}
               href={adminPathForView(item)}
               aria-current={props.view() === item ? "page" : undefined}
               aria-label={props.rail() ? moduleLabels[item] : undefined}
@@ -105,23 +110,26 @@ function AdminSidebar(props: {
                 {moduleLabels[item]}
               </span>
             </a>
-          )}
+          )} />}
         </For>
       </nav>
 
       <div class="mt-auto grid gap-0.5">
-        <a
-          href="/"
-          aria-label={props.rail() ? "回到首页" : undefined}
-          class={moduleLinkCls(false, props.rail())}
-        >
-          <NavIcon view="home" />
-          <span
-            class={`overflow-hidden text-ellipsis whitespace-nowrap ${props.rail() ? "hidden" : ""}`}
+        <IconTooltip label="回到首页" side="right" disabled={!props.rail()} render={(trigger) => (
+          <a
+            {...trigger}
+            href="/"
+            aria-label={props.rail() ? "回到首页" : undefined}
+            class={moduleLinkCls(false, props.rail())}
           >
-            回到首页
-          </span>
-        </a>
+            <NavIcon view="home" />
+            <span
+              class={`overflow-hidden text-ellipsis whitespace-nowrap ${props.rail() ? "hidden" : ""}`}
+            >
+              回到首页
+            </span>
+          </a>
+        )} />
       </div>
 
       <div
@@ -160,7 +168,6 @@ function AdminHeader(props: {
   view: () => View;
   sidebarToggle: JSX.Element;
   uploadSaveApi: () => UploadSaveApi | null;
-  albumFormApi: () => { open: () => void } | null;
 }) {
   return (
     <header class="admin-toolbar flex flex-wrap items-center gap-2 px-4 sm:gap-3.5">
@@ -169,11 +176,6 @@ function AdminHeader(props: {
         {props.view() === "albums" ? "相册管理" : moduleLabels[props.view()]}
       </h1>
       <div class="flex-1" />
-      <Show when={props.view() === "albums" && props.albumFormApi()}>
-        <Button class={btnPrimary} type="button" onClick={() => props.albumFormApi()!.open()}>
-          新建相册
-        </Button>
-      </Show>
       <Show when={props.view() === "upload" && props.uploadSaveApi()?.visible()}>
         <Button
           class={btnPrimary}
@@ -200,7 +202,6 @@ export function AdminLayout(props: {
   onNavigate: (view: View) => void;
   onSignOut: () => void;
   uploadSaveApi: () => UploadSaveApi | null;
-  albumFormApi: () => { open: () => void } | null;
   children: JSX.Element;
 }) {
   const viewport = window.matchMedia("(max-width: 760px)");
@@ -224,12 +225,14 @@ export function AdminLayout(props: {
           view={props.view}
           sidebarToggle={
             <Show when={mobile()} fallback={
-              <Button class={toggleClass} aria-label="切换侧栏" aria-expanded={props.sidebarOpen() ? "true" : "false"} onClick={props.onToggleSidebar}>
+              <IconButton class={toggleClass} aria-label={props.sidebarOpen() ? "收起侧栏" : "展开侧栏"} aria-expanded={props.sidebarOpen() ? "true" : "false"} onClick={props.onToggleSidebar}>
                 <ToolbarIcon />
-              </Button>
+              </IconButton>
             }>
               <Drawer side="left" open={drawerOpen()} onOpenChange={setDrawerOpen}>
-                <DrawerTrigger class={toggleClass} aria-label="打开导航"><ToolbarIcon /></DrawerTrigger>
+                <IconTooltip label="打开导航" side="bottom" render={(trigger) => (
+                  <DrawerTrigger {...trigger} class={toggleClass} aria-label="打开导航"><ToolbarIcon /></DrawerTrigger>
+                )} />
                 <DrawerBackdrop />
                 <DrawerContent class="mobile-sidebar">
                   <div class="admin-drawer-heading flex items-center justify-between px-4 py-2">
@@ -242,12 +245,12 @@ export function AdminLayout(props: {
             </Show>
           }
           uploadSaveApi={props.uploadSaveApi}
-          albumFormApi={props.albumFormApi}
         />
         {/* 红框 3：内容区 */}
         <div
           class={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pb-4 pt-1 ${
-            props.view() === "upload" ? "md:flex md:flex-col" : ""
+            props.view() === "upload" ? "md:flex md:flex-col" :
+              props.view() === "albums" ? "[scrollbar-gutter:stable]" : ""
           }`}
         >
           {props.children}

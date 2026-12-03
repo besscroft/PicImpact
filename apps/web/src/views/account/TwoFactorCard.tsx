@@ -61,7 +61,6 @@ export function TwoFactorCard(props: {
           badge={
             props.enabled ? { label: "已开启", tone: "primary" } : { label: "未开启", tone: "neutral" }
           }
-          description="使用验证器 App（如 Google Authenticator、1Password）生成一次性验证码，登录时需要额外输入。"
           action={
             <Button
               class={props.enabled ? btnDangerOutline : btnPrimary}

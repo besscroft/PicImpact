@@ -135,6 +135,12 @@
     border-radius: 0;
   }
 
+  @media (max-width: 760px) {
+    &:has(.app-shell) :is([data-slot="dialog-content"]:not(.album-create-dialog), [data-slot="alert-dialog-content"]) {
+      max-width: calc(100% - 2rem);
+    }
+  }
+
   [data-slot="dialog-content"].album-create-dialog {
     background: var(--background);
     backdrop-filter: none;
@@ -300,6 +306,15 @@
   :where(button, a, input, [tabindex]):focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+
+  [data-slot="input-group"]:has([data-slot="input"]:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 0;
+  }
+
+  [data-slot="input-group"] [data-slot="input"]:focus-visible {
+    outline: none;
   }
 
   .album-row-action:focus-visible {

@@ -90,9 +90,9 @@ export class ProcessingWorker {
       const derived = await generateDerivatives(await readBoundedBody(input, MAX_SOURCE_BYTES), row.source.filename, resources);
       const rows = [];
       const remaining: ResourceKind[] = [...derived.failures];
-      const derivativeTarget = (await this.service.resolve("r2")).managed;
-      if (!derivativeTarget) throw new Error("R2 API storage is not configured for derivatives");
       if (derived.thumbnail) {
+        const derivativeTarget = (await this.service.resolve(row.source.provider)).managed;
+        if (!derivativeTarget || derivativeTarget.location !== row.source.location) throw new Error("Source storage is not available for derivatives");
         const version = resourceVersion(row.source.revision, "thumbnail");
         const key = derivativeKey(derivativeTarget.storageFolder, row.source.imageId, row.source.revision, "thumbnail", AVIF_PREVIEW.extension);
         await put(derivativeTarget.storage, key, derived.thumbnail.data, AVIF_PREVIEW.mime);

@@ -23,6 +23,7 @@ export const images = pgTable(
     video_url: text("video_url"),
     blurhash: text("blurhash"),
     image_key: text("image_key"),
+    storage_id: text("storage_id"),
     variants_ready: boolean("variants_ready").notNull().default(false),
     ready_max_width: integer("ready_max_width").notNull().default(0),
     exif: jsonb("exif"),
@@ -63,7 +64,7 @@ export const configs = pgTable(
 
 export const photoSources = pgTable("photo_sources", {
   imageId: varchar("image_id", { length: 50 }).primaryKey().references(() => images.id),
-  provider: text("provider").$type<"s3" | "r2">().notNull(),
+  provider: text("provider").notNull(),
   location: text("location").notNull(),
   key: text("object_key").notNull(),
   size: bigint("size", { mode: "number" }).notNull(),
@@ -103,7 +104,7 @@ export const photoJobs = pgTable("photo_jobs", {
 
 export const photoUploads = pgTable("photo_uploads", {
   id: varchar("id", { length: 50 }).primaryKey(),
-  provider: text("provider").$type<"s3" | "r2">().notNull(),
+  provider: text("provider").notNull(),
   location: text("location").notNull(),
   key: text("object_key").notNull(),
   filename: text("filename").notNull(),

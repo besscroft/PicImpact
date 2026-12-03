@@ -1,24 +1,31 @@
+import { ChevronRight, Database, Plus } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import { FileInput, FileInputTrigger } from "@ui-sdk/solid/file-input";
 import { Input } from "@ui-sdk/solid/input";
+import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
 import { toast } from "../notifications";
 import {
   Dialog,
   DialogBackdrop,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogTitle,
 } from "@ui-sdk/solid/dialog";
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import {
+  isNamedStorage,
+  isStorageProvider,
   STORAGE_PROVIDERS,
+  type StorageProfile,
   type StorageProvider,
 } from "../storage-provider";
 import { getJson } from "../api";
 import { applySiteConfig } from "../site";
 import {
-  LoadingState,
+  SaveButton,
+  ChoiceSelect,
   btnOutline,
   btnPrimary,
   cardCls,
@@ -34,96 +41,254 @@ import {
   labelCls,
   metaCls,
   rowAction,
+  switchCls,
+  switchThumbCls,
   SwitchRow,
 } from "../admin/shared";
-import type { Config } from "../types";
 
-/* 各存储驱动的必填字段全集：全部填写 = 已配置，部分填写 = 未完成 */
-type ProviderStatus = "ready" | "partial" | "empty";
+const storageLabel = (provider: StorageProvider) => STORAGE_PROVIDERS.find((item) => item.value === provider)!.label;
+const storageBucket = (profile: StorageProfile) => profile.values.bucket || profile.values["storage.r2.bucket"];
 
-export function StorageConfigView(props: {
-  configs: Config[];
-  onSaveStorage: (values: Record<string, string>) => Promise<boolean>;
-}) {
-  const [provider, setProvider] = createSignal<StorageProvider>("s3");
-  const activeFields = () => (provider() === "s3" ? S3_STORAGE_FIELDS : R2_STORAGE_FIELDS);
-  const activeTitle = () => (provider() === "s3" ? "S3 存储配置" : "R2 存储配置");
+const skeletonFill = "bg-secondary";
+const storageRowGrid = "grid grid-cols-[minmax(0,1fr)_auto] items-stretch";
+const storageRowBody = "grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-3 pl-4 pr-2 sm:gap-3 sm:pl-5";
+const storageRowToggle = "mr-3 grid min-h-11 w-11 place-items-center self-center sm:mr-4";
 
+function StorageListSkeleton() {
   return (
-    <section class="grid max-w-[900px] gap-5">
-      <div class="grid grid-cols-1 gap-2.5 min-[560px]:grid-cols-2" aria-label="存储类型">
-        <For each={STORAGE_PROVIDERS}>
-          {(item) => (
-            <ProviderCard
-              name={item.label}
-              description={PROVIDER_META[item.value].description}
-              status={providerStatus(props.configs, item.value)}
-              active={provider() === item.value}
-              onSelect={() => setProvider(item.value)}
-            />
+    <>
+      <span class="sr-only" role="status">正在加载存储列表…</span>
+      <div class="divide-y divide-border motion-safe:animate-pulse" aria-hidden="true">
+        <For each={[1, 2, 3]}>
+          {() => (
+            <div class={storageRowGrid}>
+              <div class={storageRowBody}>
+                <span class={`size-4 rounded-sm ${skeletonFill}`} />
+                <div class="grid min-w-0 gap-0.5">
+                  <span class="flex h-5 items-center"><span class={`h-2.5 w-24 max-w-full rounded-full ${skeletonFill}`} /></span>
+                  <span class="flex h-4 items-center"><span class={`h-2 w-32 max-w-full rounded-full ${skeletonFill}`} /></span>
+                </div>
+                <span class={`size-4 rounded-sm ${skeletonFill}`} />
+              </div>
+              <div class={storageRowToggle}>
+                <span class={`h-5 w-9 rounded-full ${skeletonFill}`} />
+              </div>
+            </div>
           )}
         </For>
       </div>
-      <StorageConfigPanel
-        title={activeTitle()}
-        fields={activeFields()}
-        configs={props.configs}
-        onSave={props.onSaveStorage}
-      />
-    </section>
+    </>
   );
 }
 
-const PROVIDER_META: Record<StorageProvider, { description: string }> = {
-  s3: { description: "阿里 OSS、AWS S3 及各类兼容 S3 协议的对象存储" },
-  r2: { description: "Cloudflare R2 存储，经 S3 兼容端点接入" },
-};
+export function StorageConfigView() {
+  const [profiles, setProfiles] = createSignal<StorageProfile[]>([]);
+  const [selectedId, setSelectedId] = createSignal<string>();
+  const [loading, setLoading] = createSignal(true);
+  const [failed, setFailed] = createSignal(false);
+  const [editor, setEditor] = createSignal<{ profile?: StorageProfile }>();
+  const [toggling, setToggling] = createSignal<string>();
+  const selected = createMemo(() => {
+    if (loading() || failed()) return undefined;
+    const items = profiles();
+    const id = selectedId();
+    return (id ? items.find((profile) => profile.id === id) : undefined) ?? items[0];
+  });
+  let detailsPanel: HTMLElement | undefined;
 
-const STATUS_META: Record<ProviderStatus, { label: string; dotCls: string }> = {
-  ready: { label: "已配置", dotCls: "bg-primary" },
-  partial: { label: "未完成", dotCls: "bg-foreground/30" },
-  empty: { label: "未配置", dotCls: "bg-border" },
-};
+  function selectProfile(id: string) {
+    setSelectedId(id);
+    if (detailsPanel && detailsPanel.getBoundingClientRect().top >= window.innerHeight) {
+      detailsPanel.scrollIntoView({ block: "start" });
+    }
+  }
 
-function providerStatus(configs: Config[], provider: StorageProvider): ProviderStatus {
-  const fields = provider === "s3" ? S3_STORAGE_FIELDS : R2_STORAGE_FIELDS;
-  const required = fields.filter((field) => field.required);
-  const missing = required.filter((field) => !storageValue(configs, field.key));
-  if (missing.length === 0) return "ready";
-  return missing.length === required.length ? "empty" : "partial";
-}
+  async function load() {
+    setLoading(true);
+    setFailed(false);
+    try {
+      setProfiles((await getJson<{ data: StorageProfile[] }>("/api/storage-profiles")).data);
+    } catch {
+      setFailed(true);
+      toast.error("无法加载存储列表");
+    } finally {
+      setLoading(false);
+    }
+  }
 
-function storageValue(configs: Config[], key: string) {
-  return configs.find((config) => config.config_key === key)?.config_value ?? "";
-}
+  createEffect(() => true, () => { void load(); });
 
-/* 存储驱动选择卡片：状态点 + 描述，选中态以实色描边区分 */
-function ProviderCard(props: {
-  name: string;
-  description: string;
-  status: ProviderStatus;
-  active: boolean;
-  onSelect: () => void;
-}) {
-  const status = () => STATUS_META[props.status];
+  async function save(id: string | undefined, input: Record<string, unknown>) {
+    try {
+      const response = await fetch(id ? `/api/storage-profiles/${id}` : "/api/storage-profiles", {
+        method: id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const body = await response.json().catch(() => null) as { data?: StorageProfile; message?: string } | null;
+      if (!response.ok || !body?.data) throw new Error(body?.message || "无法保存存储配置");
+      const profile = body.data;
+      setProfiles((current) => id ? current.map((item) => item.id === id ? profile : item) : [...current, profile]);
+      if (!id) setSelectedId(profile.id);
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "无法保存存储配置");
+      return false;
+    }
+  }
+
+  async function toggle(profile: StorageProfile, enabled: boolean) {
+    if (toggling() || enabled === profile.enabled) return;
+    setToggling(profile.id);
+    try {
+      if (await save(profile.id, { enabled })) {
+        toast.success(enabled ? "存储已启用" : "已停用，已有照片不受影响");
+      }
+    } finally {
+      setToggling(undefined);
+    }
+  }
+
   return (
-    <Button
-      type="button"
-      aria-pressed={props.active ? "true" : "false"}
-      onClick={props.onSelect}
-      class={`${cardCls} grid h-auto min-w-0 cursor-pointer content-start items-start justify-stretch gap-1.5 p-4 text-left whitespace-normal transition-shadow ${focusRing} ${
-        props.active ? "ring-1 ring-foreground" : "hover:ring-1 hover:ring-foreground/30"
-      }`}
-    >
-      <span class="flex min-w-0 items-center justify-between gap-2">
-        <span class="truncate text-sm font-semibold text-foreground">{props.name}</span>
-        <span class="inline-flex flex-none items-center gap-1.5 text-[0.7rem] text-muted-foreground">
-          <span class={`size-1.5 rounded-full ${status().dotCls}`} aria-hidden="true" />
-          {status().label}
-        </span>
-      </span>
-      <span class="text-xs leading-relaxed text-muted-foreground">{props.description}</span>
-    </Button>
+    <div class="@container">
+      <div class="grid items-start gap-4 @min-[680px]:grid-cols-[minmax(0,1fr)_minmax(0,1.16fr)]">
+        <section class={`${cardCls} min-w-0`} aria-labelledby="storage-list-title">
+          <header class="flex items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
+            <div class="grid min-w-0 gap-1">
+              <h2 class="m-0 text-base font-semibold text-foreground" id="storage-list-title">对象存储</h2>
+              <p class={`m-0 ${metaCls}`}>可添加多个 S3 或 R2 存储，上传时按名称选择。</p>
+            </div>
+            <Button class={`${btnPrimary} gap-1.5 max-sm:min-h-11`} disabled={loading() || failed()} onClick={() => setEditor({})}>
+              <Plus class="size-4" aria-hidden="true" /> 新增存储
+            </Button>
+          </header>
+          <Show when={!loading()} fallback={<StorageListSkeleton />}>
+            <Show when={!failed()} fallback={
+              <div class="flex items-center justify-between gap-3 p-5 text-sm">
+                <span>无法加载存储列表</span><Button class={btnOutline} onClick={load}>重试</Button>
+              </div>
+            }>
+              <Show when={profiles().length > 0} fallback={
+                <div class="grid justify-items-center gap-2 px-5 py-12 text-center">
+                  <Database class="mb-1 size-6 text-muted-foreground" aria-hidden="true" />
+                  <span class="text-sm font-medium text-foreground">尚未添加存储</span>
+                  <span class={metaCls}>点击「新增存储」，选择类型并填写存储桶连接信息。</span>
+                </div>
+              }>
+                <ul class="m-0 list-none divide-y divide-border p-0">
+                  <For each={profiles()} keyed={(profile) => profile.id}>
+                    {(profile) => (
+                      <li class={`${storageRowGrid} transition-colors last:rounded-b-md ${selected()?.id === profile().id ? "bg-accent" : "hover:bg-muted"}`}>
+                        <Button
+                          class={`${storageRowBody} h-auto w-full cursor-pointer rounded-none border-0 bg-transparent text-left whitespace-normal shadow-none ${focusRing} focus-visible:-outline-offset-2`}
+                          aria-current={selected()?.id === profile().id ? "true" : undefined}
+                          aria-controls="storage-details"
+                          onClick={() => selectProfile(profile().id)}
+                        >
+                          <Database class="size-4 text-muted-foreground" aria-hidden="true" />
+                          <span class="grid min-w-0 gap-0.5">
+                            <span class="wrap-anywhere text-sm font-medium text-foreground">{profile().name}</span>
+                            <span class={`wrap-anywhere ${metaCls}`}>
+                              {storageLabel(profile().provider)}
+                              {profile().binding ? " · Worker 绑定" : storageBucket(profile()) && ` · ${storageBucket(profile())}`}
+                              {profile().enabled && !profile().ready && " · 未配置"}
+                            </span>
+                          </span>
+                          <ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />
+                        </Button>
+                        <label class={`${storageRowToggle} cursor-pointer`}>
+                          <Switch
+                            class={`${switchCls} ${focusRing} data-readonly:cursor-wait`}
+                            aria-label={`启用 ${profile().name}`}
+                            aria-busy={toggling() === profile().id ? "true" : undefined}
+                            checked={profile().enabled}
+                            readOnly={Boolean(toggling())}
+                            onCheckedChange={(checked) => { void toggle(profile(), checked); }}
+                          >
+                            <SwitchThumb class={switchThumbCls} />
+                          </Switch>
+                        </label>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
+            </Show>
+          </Show>
+        </section>
+        <section class={`${cardCls} min-w-0`} id="storage-details" aria-labelledby="storage-details-title" ref={(element) => { detailsPanel = element; }}>
+          <header class="flex items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
+            <div class="flex min-w-0 flex-col items-start gap-x-3 gap-y-1 sm:flex-row sm:flex-wrap sm:items-center sm:self-center">
+              <h2 class="m-0 min-w-0 wrap-anywhere text-base font-semibold text-foreground" id="storage-details-title">{selected()?.name ?? "存储详情"}</h2>
+              <Show when={selected()}>{(profile) => <StorageStatus profile={profile()} />}</Show>
+            </div>
+            <Show when={selected()}>
+              {(profile) => (
+                <Button
+                  class={`${btnOutline} max-sm:min-h-11 max-sm:min-w-11`}
+                  aria-label={`编辑 ${profile().name}`}
+                  disabled={Boolean(toggling())}
+                  onClick={() => setEditor({ profile: profile() })}
+                >
+                  编辑
+                </Button>
+              )}
+            </Show>
+          </header>
+          <Show when={selected()} fallback={
+            <p class={`m-0 px-4 py-6 sm:px-5 ${metaCls}`}>
+              {loading() ? "正在加载存储…" : failed() ? "无法加载存储详情。" : "添加存储后，可在这里查看详情。"}
+            </p>
+          }>
+            {(profile) => <StorageDetails profile={profile()} />}
+          </Show>
+        </section>
+      </div>
+      <Show when={editor()} keyed>
+        {(item) => <StorageEditor profile={item.profile} onClose={() => setEditor(undefined)} onSave={save} />}
+      </Show>
+    </div>
+  );
+}
+
+function StorageStatus(props: { profile: StorageProfile }) {
+  const active = () => props.profile.ready && props.profile.enabled;
+  return (
+    <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+      <span class={`size-1.5 rounded-full ${active() ? "bg-primary" : "bg-muted-foreground/40"}`} aria-hidden="true" />
+      {!props.profile.enabled ? "已停用" : active() ? "已启用" : "未配置"}
+    </span>
+  );
+}
+
+function StorageDetails(props: { profile: StorageProfile }) {
+  const fields = () => props.profile.provider === "s3" ? S3_STORAGE_FIELDS : R2_STORAGE_FIELDS;
+
+  function displayValue(field: StorageField) {
+    const value = props.profile.values[field.key];
+    if (field.toggle) return value === "true" ? "开启" : "关闭";
+    if (!value) return "未设置";
+    if (field.secret || field.key === "accesskey_id" || field.key === "storage.r2.access_key_id") return "已设置（隐藏）";
+    return value;
+  }
+
+  return (
+    <dl class="m-0 divide-y divide-border px-4 sm:px-5">
+      <StorageDetailRow label="存储类型" value={storageLabel(props.profile.provider)} />
+      <Show when={props.profile.binding}>
+        <StorageDetailRow label="接入方式" value="Worker 绑定" />
+      </Show>
+      <For each={fields()}>{(field) => <StorageDetailRow label={field.label} value={displayValue(field)} />}</For>
+    </dl>
+  );
+}
+
+function StorageDetailRow(props: { label: string; value: string }) {
+  return (
+    <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-3 py-2.5 text-sm">
+      <dt class="min-w-0 wrap-anywhere text-muted-foreground">{props.label}</dt>
+      <dd class="m-0 min-w-0 wrap-anywhere text-right text-foreground">{props.value}</dd>
+    </div>
   );
 }
 
@@ -150,7 +315,6 @@ const SITE_CONFIG_GROUPS: Array<{
   fields: Array<{
     key: keyof SiteConfigDraft;
     label: string;
-    hint: string;
     placeholder: string;
     wide?: boolean;
   }>;
@@ -158,19 +322,50 @@ const SITE_CONFIG_GROUPS: Array<{
   {
     label: "基本",
     fields: [
-      { key: "title", label: "网站标题", hint: "浏览器标签页与公开端展示的标题", placeholder: "PicImpact" },
-      { key: "author", label: "网站归属者", hint: "展示在页面元信息中，可选", placeholder: "" },
-      { key: "faviconUrl", label: "Favicon 地址", hint: "图片 URL，留空使用内置图标", placeholder: "https://example.com/favicon.ico", wide: true },
+      { key: "title", label: "网站标题", placeholder: "PicImpact" },
+      { key: "author", label: "网站归属者", placeholder: "" },
+      { key: "faviconUrl", label: "Favicon 地址", placeholder: "https://example.com/favicon.ico", wide: true },
     ],
   },
   {
     label: "统计",
     fields: [
-      { key: "umamiHost", label: "Umami 脚本地址", hint: "script.js 的完整 URL，留空不启用统计", placeholder: "https://cloud.umami.is/script.js", wide: true },
-      { key: "umamiAnalytics", label: "Umami Website ID", hint: "Umami 站点 ID，与脚本地址配合使用", placeholder: "" },
+      { key: "umamiHost", label: "Umami 脚本地址", placeholder: "https://cloud.umami.is/script.js", wide: true },
+      { key: "umamiAnalytics", label: "Umami Website ID", placeholder: "" },
     ],
   },
 ];
+
+const siteGroupGrid = "grid gap-2.5";
+const siteFieldGrid = "grid gap-3.5 min-[560px]:grid-cols-2";
+const siteFieldClass = (wide?: boolean) => `${fieldCls} ${wide ? "min-[560px]:col-span-2" : ""}`;
+
+function SiteConfigSkeleton() {
+  return (
+    <>
+      <span class="sr-only" role="status">正在加载站点信息…</span>
+      <div class="grid gap-4" aria-hidden="true">
+        <For each={SITE_CONFIG_GROUPS}>
+          {(group) => (
+            <div class={siteGroupGrid}>
+              <span class="text-xs font-medium text-muted-foreground">{group.label}</span>
+              <div class={`${siteFieldGrid} motion-safe:animate-pulse`}>
+                <For each={group.fields}>
+                  {(field) => (
+                    <div class={siteFieldClass(field.wide)}>
+                      <span class="flex h-5 items-center"><span class={`h-2.5 w-24 max-w-full rounded-full ${skeletonFill}`} /></span>
+                      <span class={`h-(--glass-control-height) rounded-(--glass-field-radius) ${skeletonFill}`} />
+                    </div>
+                  )}
+                </For>
+              </div>
+            </div>
+          )}
+        </For>
+      </div>
+    </>
+  );
+}
 
 function SiteConfigPanel() {
   const [draft, setDraft] = createSignal<SiteConfigDraft>({
@@ -231,25 +426,25 @@ function SiteConfigPanel() {
 
   return (
     <section class={`${cardCls} p-5`}>
-      <div class="mb-3 grid gap-1">
+      <header class="mb-3 flex items-center justify-between gap-3">
         <h2 class="m-0 text-lg font-semibold tracking-tight text-foreground">站点信息</h2>
-        <p class={`m-0 ${metaCls}`}>
-          网站标题与 favicon 会应用到公开端和管理端，Umami 配置完成后自动注入统计脚本。
-        </p>
-      </div>
-      <Show when={!loading()} fallback={<LoadingState />}>
-        <form class="grid gap-4" onSubmit={submit}>
+        <Show when={!loading()} fallback={
+          <span class={`h-(--glass-control-height) w-14 rounded-(--glass-action-radius) ${skeletonFill} motion-safe:animate-pulse`} aria-hidden="true" />
+        }>
+          <SaveButton form="site-config-form" pending={pending()} />
+        </Show>
+      </header>
+      <Show when={!loading()} fallback={<SiteConfigSkeleton />}>
+        <form id="site-config-form" class="grid gap-4" onSubmit={submit}>
           <For each={SITE_CONFIG_GROUPS}>
             {(group) => (
-              <div class="grid gap-2.5">
+              <div class={siteGroupGrid}>
                 <span class="text-xs font-medium text-muted-foreground">{group.label}</span>
-                <div class="grid gap-3.5 min-[560px]:grid-cols-2">
+                <div class={siteFieldGrid}>
                   <For each={group.fields}>
                     {(field) => (
                       <label
-                        class={`${fieldCls} ${labelCls} ${
-                          field.wide ? "min-[560px]:col-span-2" : ""
-                        }`}
+                        class={`${siteFieldClass(field.wide)} ${labelCls}`}
                       >
                         {field.label}
                         <Input
@@ -259,7 +454,6 @@ function SiteConfigPanel() {
                           placeholder={field.placeholder}
                           onValueChange={(value) => setDraft({ ...draft(), [field.key]: value })}
                         />
-                        <span class={metaCls}>{field.hint}</span>
                       </label>
                     )}
                   </For>
@@ -267,11 +461,6 @@ function SiteConfigPanel() {
               </div>
             )}
           </For>
-          <div>
-            <Button class={btnPrimary} type="submit" disabled={pending()}>
-              {pending() ? "保存中…" : "保存"}
-            </Button>
-          </div>
         </form>
       </Show>
     </section>
@@ -470,134 +659,97 @@ const R2_STORAGE_FIELDS: StorageField[] = [
   { key: "storage.r2.direct_download", label: "直链下载", hint: "开启后下载原图走 R2 预签名直链，关闭则由服务端代理", toggle: true },
 ];
 
-function StorageConfigPanel(props: {
-  title: string;
-  fields: StorageField[];
-  configs: Config[];
-  onSave: (values: Record<string, string>) => Promise<boolean>;
+function StorageEditor(props: {
+  profile?: StorageProfile;
+  onClose: () => void;
+  onSave: (id: string | undefined, input: Record<string, unknown>) => Promise<boolean>;
 }) {
-  const [open, setOpen] = createSignal(false);
-  const [draft, setDraft] = createSignal<Record<string, string>>({});
+  const profile = props.profile;
+  const [provider, setProvider] = createSignal<StorageProvider>(profile?.provider ?? "s3");
+  const [name, setName] = createSignal(profile?.name ?? "");
+  const [draft, setDraft] = createSignal<Record<string, string>>(profile?.values ?? {});
   const [pending, setPending] = createSignal(false);
-
-  const configValue = (key: string) => storageValue(props.configs, key);
-  const configuredCount = () => props.fields.filter((field) => configValue(field.key)).length;
-
-  /* 未填写的字段在概览里显示为「未设置」，开关显示当前语义值 */
-  const displayValue = (field: StorageField) => {
-    const value = configValue(field.key);
-    if (field.toggle) return value === "true" ? "开启" : "关闭";
-    if (!value) return null;
-    if (field.secret) {
-      return value.length > 4 ? `${"•".repeat(10)}${value.slice(-4)}` : "••••••";
-    }
-    return value;
-  };
-
-  function openDialog() {
-    setDraft(Object.fromEntries(props.fields.map((field) => [field.key, configValue(field.key)])));
-    setOpen(true);
-  }
+  const title = profile ? `编辑 ${profile.name}` : "新增存储";
+  const fields = () => provider() === "s3" ? S3_STORAGE_FIELDS : R2_STORAGE_FIELDS;
+  const locked = (key: string) => Boolean(profile && isNamedStorage(profile.id) &&
+    ["bucket", "endpoint", "region", "force_path_style", "storage.r2.account_id", "storage.r2.bucket"].includes(key));
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (pending()) return;
+    if (!name().trim()) {
+      toast.error("请输入存储名称");
+      return;
+    }
+    const values = draft();
+    const changed = !profile || fields().some(({ key }) => (values[key] ?? "") !== (profile.values[key] ?? ""));
+    if (changed && fields().some((field) => field.required && !values[field.key]?.trim())) {
+      toast.error("请填写必填的存储桶连接信息");
+      return;
+    }
     setPending(true);
     try {
-      const saved = await props.onSave(draft());
-      if (saved) setOpen(false);
+      if (await props.onSave(profile?.id, { provider: provider(), name: name().trim(), ...(changed ? { values } : {}) })) {
+        toast.success(profile ? "存储已更新" : "存储已添加");
+        props.onClose();
+      }
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <>
-      <div class={cardCls}>
-        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4.5 py-3.5">
-          <div class="grid gap-0.5">
-            <h2 class="m-0 text-sm font-semibold tracking-tight text-foreground">{props.title}</h2>
-            <p class={`m-0 ${metaCls}`}>
-              已填写 {configuredCount()} / {props.fields.length} 项
-            </p>
-          </div>
-          <Button class={btnOutline} type="button" onClick={openDialog}>
-            编辑
-          </Button>
-        </header>
-        <Show
-          when={configuredCount() > 0}
-          fallback={
-            <div class="grid place-items-center gap-1.5 px-4.5 py-12 text-center">
-              <span class="text-sm font-medium text-foreground">尚未配置</span>
-              <span class={metaCls}>点击右上角「编辑」，填写连接信息后即可上传图片。</span>
-            </div>
-          }
-        >
-          <div class="grid">
-            <For each={props.fields}>
-              {(field) => {
-                const value = displayValue(field);
-                return (
-                  <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 gap-y-1 border-b border-border px-4.5 py-3 last:border-b-0 max-[760px]:grid-cols-1">
-                    <div class="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                      <span class="text-sm font-medium text-foreground">{field.label}</span>
-                      <code class="text-[0.7rem] leading-none text-muted-foreground/80">
-                        {field.key}
-                      </code>
-                    </div>
-                    <Show
-                      when={value !== null}
-                      fallback={<span class={`text-right text-sm text-muted-foreground/70 max-[760px]:text-left`}>未设置</span>}
-                    >
-                      <span class="min-w-0 break-all text-right font-mono text-[0.8rem] leading-relaxed text-foreground max-[760px]:text-left">
-                        {value}
-                      </span>
-                    </Show>
-                  </div>
-                );
-              }}
-            </For>
-          </div>
-        </Show>
-      </div>
-      <Show when={open()}>
-        <Dialog
-          defaultOpen
-          onOpenChange={(next) => {
-            if (!next) setOpen(false);
-          }}
-        >
+        <Dialog defaultOpen onOpenChange={(open, details) => {
+          if (open) return;
+          if (pending()) details.cancel();
+          else props.onClose();
+        }}>
           <DialogBackdrop class={dialogBackdropCls} />
-          {/* @container：让 dialogBodyCls 的 @max-[760px] 断点按弹层自身宽度折叠为单列 */}
-          <DialogContent class={`${dialogContentCls} @container`} aria-label={`编辑 ${props.title}`}>
+          <DialogContent class={`${dialogContentCls} @container`}>
             <form class="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
               <header class={dialogHeadingCls}>
-                <DialogTitle class={dialogTitleCls}>编辑 {props.title}</DialogTitle>
-                <DialogClose class={rowAction} aria-label="关闭">
+                <DialogTitle class={dialogTitleCls}>{title}</DialogTitle>
+                <DialogClose class={rowAction} disabled={pending()} aria-label="关闭">
                   关闭
                 </DialogClose>
               </header>
               <div class={dialogBodyCls}>
-                <For each={props.fields}>
+                <DialogDescription class={`col-span-full m-0 ${metaCls}`}>
+                  {profile && isNamedStorage(profile.id)
+                    ? "已有照片仍使用此存储。要换桶或连接位置，请新增一条存储。"
+                    : "名称会显示在上传页的存储位置列表中。"}
+                </DialogDescription>
+                <label class={`${fieldCls} ${labelCls}`}>
+                  存储名称 <Input class={inputCls} value={name()} maxlength={80} disabled={pending()} placeholder="例如：日常图库" onValueChange={setName} />
+                </label>
+                <Show when={!profile} fallback={<div class={`${fieldCls} ${labelCls}`}><span>存储类型</span><span class="text-sm font-normal">{storageLabel(provider())}</span></div>}>
+                  <ChoiceSelect label="存储类型" placeholder="选择存储类型" options={[...STORAGE_PROVIDERS]} value={provider()} disabled={pending()} onChange={(value) => {
+                    if (isStorageProvider(value)) setProvider(value);
+                  }} />
+                </Show>
+                <For each={fields()}>
                   {(field) =>
                     field.toggle ? (
                       <SwitchRow
                         label={field.label}
                         detail={field.hint}
                         checked={draft()[field.key] === "true"}
+                        disabled={locked(field.key) || pending()}
                         onChange={(checked) =>
                           setDraft({ ...draft(), [field.key]: checked ? "true" : "false" })
                         }
                       />
                     ) : (
                       <label class={`${fieldCls} ${labelCls}`}>
-                        {field.label}
+                        <span>{field.label}{field.required ? <span aria-hidden="true"> *</span> : ""}</span>
                         <Input
                           class={inputCls}
                           type={field.secret ? "password" : "text"}
                           value={draft()[field.key] ?? ""}
                           placeholder={field.placeholder}
                           title={field.hint}
+                          readonly={locked(field.key)}
+                          disabled={pending()}
                           onValueChange={(value) => setDraft({ ...draft(), [field.key]: value })}
                         />
                       </label>
@@ -610,13 +762,11 @@ function StorageConfigPanel(props: {
                   取消
                 </DialogClose>
                 <Button class={btnPrimary} type="submit" disabled={pending()}>
-                  保存
+                  {pending() ? "保存中…" : profile ? "保存" : "添加存储"}
                 </Button>
               </footer>
             </form>
           </DialogContent>
         </Dialog>
-      </Show>
-    </>
   );
 }

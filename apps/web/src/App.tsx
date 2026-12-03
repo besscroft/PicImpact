@@ -16,7 +16,7 @@ import { PublicMap } from "./public/MapView";
 import { PublicPreview } from "./public/PreviewView";
 import { type AuthUser, type AuthSessionInfo } from "./auth-client";
 import { adminRoute, galleryRoute, installRouter, mapRoute, previewRoute } from "./router";
-import type { Album, Config, Dashboard, View } from "./types";
+import type { Album, Dashboard, View } from "./types";
 import { AccountView } from "./views/AccountView";
 import { AlbumsView } from "./views/AlbumsView";
 import { ConfigView, StorageConfigView } from "./views/ConfigView";
@@ -30,8 +30,8 @@ function AdminApp() {
     adminViewFromPath(window.location.pathname) ?? "dashboard",
   );
   const [albums, setAlbums] = createSignal<Album[]>([]);
-  const [configs, setConfigs] = createSignal<Config[]>([]);
   const [dashboard, setDashboard] = createSignal<Dashboard | null>(null);
+  const [dashboardFailed, setDashboardFailed] = createSignal(false);
   const [loading, setLoading] = createSignal(true);
   const [authReady, setAuthReady] = createSignal(false);
   const [authConfigured, setAuthConfigured] = createSignal(false);
@@ -40,35 +40,32 @@ function AdminApp() {
   const [user, setUser] = createSignal<AuthUser | null>(null);
   const [sidebarOpen, setSidebarOpen] = createSignal(true);
   const [uploadSaveApi, setUploadSaveApi] = createSignal<UploadSaveApi | null>(null);
-  const [albumFormApi, setAlbumFormApi] = createSignal<{ open: () => void } | null>(null);
   // 概览「最近上传」点击后要定位的图片：进入图片管理时打开对应详情
   const [photoFocus, setPhotoFocus] = createSignal<string | null>(null);
 
   async function refresh(options: { silent?: boolean } = {}) {
     // silent：数据静默更新，不触发全页骨架屏（用于开关切换等局部变更后的同步）
     if (!options.silent) setLoading(true);
-    try {
-      const [albumResponse, configResponse, dashboardResponse] = await Promise.all([
-        getJson<{ data: Album[] }>("/api/albums"),
-        getJson<{ data: Config[] }>("/api/config"),
-        getJson<{ data: Dashboard }>("/api/admin/dashboard"),
-      ]);
-      setAlbums(albumResponse.data);
-      setConfigs(configResponse.data);
-      setDashboard(dashboardResponse.data);
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "加载失败");
-    } finally {
-      setLoading(false);
-    }
+    await Promise.all([
+      getJson<{ data: Album[] }>("/api/albums")
+        .then((response) => { setAlbums(response.data); })
+        .catch((cause) => toast.error(cause instanceof Error ? cause.message : "相册加载失败"))
+        .finally(() => setLoading(false)),
+      refreshDashboard(),
+    ]);
   }
 
+  let dashboardRequest = 0;
   async function refreshDashboard() {
+    const request = ++dashboardRequest;
+    setDashboardFailed(false);
     try {
       const response = await getJson<{ data: Dashboard }>("/api/admin/dashboard");
-      setDashboard(response.data);
+      if (request === dashboardRequest) setDashboard(response.data);
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "概览刷新失败");
+      if (request !== dashboardRequest) return;
+      setDashboardFailed(true);
+      if (dashboard()) toast.error(cause instanceof Error ? cause.message : "概览刷新失败");
     }
   }
 
@@ -96,7 +93,7 @@ function AdminApp() {
       )?.user;
       setUser(sessionUser ?? null);
       if (!response.configured || response.authenticated) {
-        await refresh();
+        void refresh();
       }
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "无法检查登录状态");
@@ -113,28 +110,6 @@ function AdminApp() {
       toast.success("已退出登录");
     } catch {
       toast.error("退出登录失败，请重试");
-    }
-  }
-
-  async function saveStorageConfig(values: Record<string, string>) {
-    try {
-      const response = await fetch("/api/storage-config", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
-      });
-      if (!response.ok) throw new Error();
-      const { data } = (await response.json()) as { data: Config[] };
-      setConfigs((previous) => {
-        const updated = new Map(previous.map((config) => [config.config_key, config]));
-        for (const config of data) updated.set(config.config_key, config);
-        return [...updated.values()];
-      });
-      toast.success("存储配置已保存");
-      return true;
-    } catch {
-      toast.error("存储配置保存失败");
-      return false;
     }
   }
 
@@ -201,18 +176,19 @@ function AdminApp() {
           onNavigate={navigate}
           onSignOut={signOut}
           uploadSaveApi={uploadSaveApi}
-          albumFormApi={albumFormApi}
         >
-          <Show when={!loading()} fallback={<LoadingState />}>
-            <Show when={view() === "dashboard"}>
-              <DashboardView
-                dashboard={dashboard()}
-                onOpenPhoto={(id) => {
-                  setPhotoFocus(id);
-                  navigate("photos");
-                }}
-              />
-            </Show>
+          <Show when={view() === "dashboard"}>
+            <DashboardView
+              dashboard={dashboard()}
+              failed={dashboardFailed()}
+              onRetry={refreshDashboard}
+              onOpenPhoto={(id) => {
+                setPhotoFocus(id);
+                navigate("photos");
+              }}
+            />
+          </Show>
+          <Show when={view() !== "dashboard" && !loading()} fallback={view() !== "dashboard" && <LoadingState />}>
             <Show when={view() === "upload"}>
               <UploadView
                 albums={albums()}
@@ -232,11 +208,10 @@ function AdminApp() {
               <AlbumsView
                 albums={albums()}
                 onChanged={refreshAlbums}
-                registerAction={setAlbumFormApi}
               />
             </Show>
             <Show when={view() === "storage"}>
-              <StorageConfigView configs={configs()} onSaveStorage={saveStorageConfig} />
+              <StorageConfigView />
             </Show>
             <Show when={view() === "config"}>
               <ConfigView />

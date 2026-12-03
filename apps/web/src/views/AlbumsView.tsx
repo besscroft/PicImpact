@@ -22,9 +22,9 @@ import { Textarea } from "@ui-sdk/solid/textarea";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
+import { isReservedAlbumRoute } from "../album-route";
 import {
   ChoiceSelect,
-  EmptyState,
   SwitchRow,
   albumHref,
   btnDanger,
@@ -43,6 +43,7 @@ import {
   switchThumbCls,
 } from "../admin/shared";
 import { BlurhashImage } from "../components/BlurhashImage";
+import { IconTooltip } from "../components/IconTooltip";
 import { mergeProcessing, photoPreviewSource, useProcessingPolling } from "../media-client";
 import type { AdminPhotoPage, Album, Photo } from "../types";
 import { getAlbumWorkspace, type AlbumFilter } from "./album-workspace";
@@ -67,11 +68,11 @@ const FILTERS: { value: AlbumFilter; label: string }[] = [
 ];
 
 const textActionCls = "inline-flex h-(--glass-control-height) cursor-pointer items-center border-0 bg-transparent px-0 text-sm shadow-none hover:bg-transparent hover:underline hover:underline-offset-4 disabled:opacity-50";
+const albumRefreshWarning = "更改已保存，但相册列表刷新失败。请重新加载页面。";
 
 export function AlbumsView(props: {
   albums: Album[];
   onChanged: () => Promise<Album[]>;
-  registerAction?: (api: { open: () => void } | null) => void;
 }) {
   const [query, setQuery] = createSignal("");
   const [filter, setFilter] = createSignal<AlbumFilter>("all");
@@ -83,27 +84,12 @@ export function AlbumsView(props: {
   const workspace = createMemo(() =>
     getAlbumWorkspace(props.albums, query(), filter(), selectedId()),
   );
-  const busy = () => Boolean(editor() || togglingId() || deleting());
+  const editing = () => Boolean(editor() || deleting());
+  const busy = () => editing() || togglingId() !== null;
   let inspector!: HTMLElement;
   let list!: HTMLElement;
   let editTrigger: HTMLElement | null = null;
   let deleteTrigger: HTMLElement | null = null;
-
-  createEffect(
-    () => true,
-    () => {
-      props.registerAction?.({
-        open: () => {
-          if (editor()?.album) inspector.querySelector<HTMLInputElement>("input")?.focus();
-          if (!busy()) openEditor(null, document.activeElement);
-        },
-      });
-    },
-  );
-
-  onCleanup(() => {
-    props.registerAction?.(null);
-  });
 
   function openEditor(album: Album | null, trigger: Element | null) {
     editTrigger = trigger instanceof HTMLElement ? trigger : null;
@@ -128,7 +114,7 @@ export function AlbumsView(props: {
     try {
       return await props.onChanged();
     } catch {
-      toast.warning("更改已保存，但相册列表刷新失败。请重新加载页面。");
+      toast.warning(albumRefreshWarning);
     }
   }
 
@@ -149,22 +135,32 @@ export function AlbumsView(props: {
     queueMicrotask(() => inspector.focus());
   }
 
-  async function toggleShow(album: Album) {
+  function toggleShow(album: Album) {
     if (busy()) return;
+    const show = album.show === 0 ? 1 : 0;
     setTogglingId(album.id);
-    try {
-      const response = await fetch(`/api/albums/${encodeURIComponent(album.id)}/show`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ show: album.show === 0 ? 1 : 0 }),
-      });
-      if (!response.ok) throw new Error("更新失败");
-      if (await reloadAfterChange()) toast.success(album.show === 0 ? "相册已隐藏" : "相册已公开");
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "更新失败");
-    } finally {
-      setTogglingId(null);
-    }
+    toast.promise(
+      async () => {
+        try {
+          const response = await fetch(`/api/albums/${encodeURIComponent(album.id)}/show`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ show }),
+          });
+          if (!response.ok) throw new Error("更新失败");
+          await props.onChanged().catch(() => {
+            throw new Error(albumRefreshWarning);
+          });
+        } finally {
+          setTogglingId(null);
+        }
+      },
+      {
+        loading: "正在更新相册公开状态…",
+        success: show === 0 ? "相册已公开" : "相册已隐藏",
+        error: (cause) => (cause instanceof Error ? cause.message : "更新失败"),
+      },
+    );
   }
 
   async function confirmDelete() {
@@ -195,7 +191,7 @@ export function AlbumsView(props: {
               class={segmentedTrackCls}
               aria-label="前台展示筛选"
               value={filter()}
-              disabled={busy()}
+              disabled={editing()}
               onValueChange={(next) => {
                 if (next) setFilter(next as AlbumFilter);
               }}
@@ -209,96 +205,118 @@ export function AlbumsView(props: {
                 )}
               </For>
             </SegmentedControl>
-            <InputGroup class="flex min-w-0 flex-[0_1_220px] items-center gap-0 border border-input bg-card p-0 text-muted-foreground">
-              <span class="grid h-full w-(--glass-control-height) flex-none place-items-center border-r border-border" aria-hidden="true">
-                <Search class="size-4 flex-none" />
-              </span>
-              <Input
-                type="search"
-                class="w-full min-w-0 border-0 bg-transparent px-2 text-sm text-foreground shadow-none"
-                aria-label="搜索名称或路径"
-                placeholder="搜索名称或路径"
-                value={query()}
-                disabled={busy()}
-                onValueChange={setQuery}
-              />
-            </InputGroup>
-          </div>
-          <Show
-            when={workspace().rows.length}
-            fallback={
-              <EmptyState
-                title={props.albums.length ? "没有匹配的相册" : "还没有相册"}
-                detail={
-                  props.albums.length
-                    ? "试试其他关键词或切换筛选条件。"
-                    : "点击「新建相册」创建第一个相册。"
-                }
-              />
-            }
-          >
-            <div class="max-h-[min(52vh,520px)] overflow-auto @max-[680px]:max-h-[min(42vh,440px)]">
-              <table class="w-full table-fixed border-separate border-spacing-0 text-left">
-                <thead>
-                  <tr>
-                    <th scope="col" class="sticky top-0 z-[1] border-b border-border bg-muted px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                      相册名
-                    </th>
-                    <th scope="col" class="sticky top-0 z-[1] w-[28%] border-b border-border bg-muted px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                      路径
-                    </th>
-                    <th scope="col" class="sticky top-0 z-[1] w-[22%] border-b border-border bg-muted px-3 py-2 text-left text-xs font-medium text-muted-foreground @max-[410px]:hidden">
-                      主题
-                    </th>
-                    <th scope="col" class="sticky top-0 z-[1] w-[104px] border-b border-border bg-muted px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                      公开状态
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <For each={workspace().rows}>
-                    {(album) => (
-                      <tr
-                        class="transition-colors hover:bg-muted data-current:bg-accent"
-                        data-current={workspace().selected?.id === album.id ? "" : undefined}
-                      >
-                        <td class="border-b border-border">
-                          <Button
-                            class="album-row-action grid h-auto min-h-14 w-full cursor-pointer content-center justify-start border-0 bg-transparent px-3 py-2 text-left text-sm font-medium text-foreground shadow-none hover:bg-transparent aria-[current=true]:font-bold aria-[current=true]:underline aria-[current=true]:underline-offset-4"
-                            type="button"
-                            aria-current={
-                              workspace().selected?.id === album.id ? "true" : undefined
-                            }
-                            disabled={busy()}
-                            onClick={() => selectAlbum(album)}
-                          >
-                            <span class="[overflow-wrap:anywhere]">{album.name}</span>
-                          </Button>
-                        </td>
-                        <td class="border-b border-border px-3 py-2 text-[0.82rem] text-muted-foreground">
-                          <span class="font-mono text-xs [overflow-wrap:anywhere]">{albumHref(album.album_value)}</span>
-                        </td>
-                        <td class="border-b border-border px-3 py-2 text-[0.82rem] text-muted-foreground @max-[410px]:hidden">
-                          <span class={`${badgeSecondary} max-w-full truncate`}>
-                            {THEME_OPTIONS.find((item) => item.value === album.theme)?.label ??
-                              "默认样式"}
-                          </span>
-                        </td>
-                        <td class="border-b border-border px-3">
-                          <AlbumStatusToggle
-                            album={album}
-                            busy={busy()}
-                            onToggle={() => void toggleShow(album)}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </For>
-                </tbody>
-              </table>
+            <div class="ml-auto flex w-[312px] max-w-full items-center gap-2 @max-[410px]:w-full">
+              <InputGroup class="flex min-w-0 flex-1 items-center gap-0 border border-input bg-card p-0 text-muted-foreground">
+                <span class="grid h-full w-(--glass-control-height) flex-none place-items-center border-r border-border" aria-hidden="true">
+                  <Search class="size-4 flex-none" />
+                </span>
+                <Input
+                  type="search"
+                  class="w-full min-w-0 border-0 bg-transparent px-2 text-sm text-foreground shadow-none"
+                  aria-label="搜索名称或路径"
+                  placeholder="搜索名称或路径"
+                  value={query()}
+                  disabled={editing()}
+                  onValueChange={setQuery}
+                />
+              </InputGroup>
+              <Button
+                class={`${btnPrimary} whitespace-nowrap`}
+                type="button"
+                onClick={(event) => {
+                  if (editor()?.album) inspector.querySelector<HTMLInputElement>("input")?.focus();
+                  if (!busy()) openEditor(null, event.currentTarget);
+                }}
+              >
+                新建相册
+              </Button>
             </div>
-          </Show>
-          <footer class="mt-auto flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-muted-foreground">
+          </div>
+          <div
+            class="h-[calc(var(--album-header-height)+var(--album-row-height)*var(--album-row-count))] max-h-[min(52vh,520px)] overflow-auto [scrollbar-gutter:stable] [--album-header-height:2rem] [--album-row-height:calc(3.5rem+1px)] @max-[680px]:max-h-[min(42vh,440px)]"
+            style={{ "--album-row-count": Math.max(2, props.albums.length) }}
+          >
+            <table class="w-full table-fixed border-separate border-spacing-0 text-left">
+              <thead>
+                <tr>
+                  <th scope="col" class="sticky top-0 z-[1] h-(--album-header-height) border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground">
+                    相册名
+                  </th>
+                  <th scope="col" class="sticky top-0 z-[1] w-[28%] border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground">
+                    路径
+                  </th>
+                  <th scope="col" class="sticky top-0 z-[1] w-[22%] border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground @max-[410px]:hidden">
+                    主题
+                  </th>
+                  <th scope="col" class="sticky top-0 z-[1] w-[104px] border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground">
+                    公开状态
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={workspace().rows} keyed={(album) => album.id}>
+                  {(album) => (
+                    <tr
+                      class={["h-(--album-row-height) transition-colors hover:bg-muted data-current:bg-accent motion-reduce:transition-none", { "cursor-pointer": !editing() }]}
+                      data-current={workspace().selected?.id === album().id ? "" : undefined}
+                      onClick={(event) => {
+                        if (editing()) return;
+                        if (event.target instanceof Element && event.target.closest("button, label")) return;
+                        selectAlbum(album());
+                      }}
+                    >
+                      <td class="border-b border-border">
+                        <Button
+                          class="album-row-action block h-14 w-full cursor-pointer truncate border-0 bg-transparent px-3 py-2 text-left text-sm font-medium text-foreground shadow-none hover:bg-transparent aria-[current=true]:underline aria-[current=true]:underline-offset-4"
+                          type="button"
+                          aria-current={
+                            workspace().selected?.id === album().id ? "true" : undefined
+                          }
+                          title={album().name}
+                          disabled={editing()}
+                          onClick={() => selectAlbum(album())}
+                        >
+                          {album().name}
+                        </Button>
+                      </td>
+                      <td class="border-b border-border px-3 py-2 text-xs text-muted-foreground">
+                        <span class="block truncate font-mono" title={albumHref(album().album_value)}>
+                          {albumHref(album().album_value)}
+                        </span>
+                      </td>
+                      <td class="border-b border-border px-3 py-2 text-[0.82rem] text-muted-foreground @max-[410px]:hidden">
+                        <span class={`${badgeSecondary} max-w-full truncate`}>
+                          {THEME_OPTIONS.find((item) => item.value === album().theme)?.label ??
+                            "默认样式"}
+                        </span>
+                      </td>
+                      <td class="border-b border-border px-3">
+                        <AlbumStatusToggle
+                          album={album()}
+                          disabled={editing()}
+                          syncing={togglingId() !== null}
+                          onToggle={() => toggleShow(album())}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </For>
+              </tbody>
+            </table>
+            <Show when={!workspace().rows.length}>
+              <div class="grid min-h-[calc(var(--album-row-height)*2)] content-center gap-1.5 px-5 py-4 text-center">
+                <p class="text-sm font-medium text-foreground">
+                  {props.albums.length ? "没有匹配的相册" : "还没有相册"}
+                </p>
+                <p class="text-sm leading-relaxed text-muted-foreground">
+                  {props.albums.length
+                    ? "试试其他关键词或切换筛选条件。"
+                    : "点击「新建相册」创建第一个相册。"}
+                </p>
+              </div>
+            </Show>
+          </div>
+          <footer class="mt-auto flex items-center justify-between gap-2 border-t border-border px-3.5 py-2.5 text-xs text-muted-foreground">
             <span class="tabular-nums">
               {workspace().rows.length === props.albums.length
                 ? `共 ${props.albums.length} 个相册`
@@ -326,7 +344,7 @@ export function AlbumsView(props: {
                     album={album()}
                     busy={busy()}
                     onEdit={(trigger) => openEditor(album(), trigger)}
-                    onToggle={() => void toggleShow(album())}
+                    onToggle={() => toggleShow(album())}
                     onDelete={(trigger) => {
                       deleteTrigger = trigger;
                       setDeleting(album());
@@ -387,20 +405,21 @@ function AlbumStatus(props: { album: Album }) {
   );
 }
 
-function AlbumStatusToggle(props: { album: Album; busy: boolean; onToggle: () => void }) {
+function AlbumStatusToggle(props: { album: Album; disabled: boolean; syncing: boolean; onToggle: () => void }) {
   const isPublic = () => props.album.show === 0;
   return (
-    <label class="inline-flex min-h-11 items-center gap-2 text-xs">
+    <label class="inline-flex min-h-11 items-center gap-2 text-xs whitespace-nowrap">
       <Switch
-        class={switchCls}
+        class={`${switchCls} data-readonly:cursor-default motion-reduce:transition-none`}
         aria-label={`${props.album.name}：在前台公开`}
         checked={isPublic()}
-        disabled={props.busy}
+        disabled={props.disabled}
+        readOnly={props.syncing}
         onCheckedChange={() => props.onToggle()}
       >
-        <SwitchThumb class={switchThumbCls} />
+        <SwitchThumb class={`${switchThumbCls} motion-reduce:transition-none`} />
       </Switch>
-      <span class={isPublic() ? "text-foreground" : "text-muted-foreground"}>
+      <span class={["transition-colors motion-reduce:transition-none", isPublic() ? "text-foreground" : "text-muted-foreground"]}>
         {isPublic() ? "公开" : "隐藏"}
       </span>
     </label>
@@ -633,6 +652,10 @@ function AlbumEditor(props: {
       toast.error("路由必须以 / 开头");
       return;
     }
+    if (isReservedAlbumRoute(path)) {
+      toast.error("该路径为系统预留，请换一个相册路径");
+      return;
+    }
     if (
       props.albums.some(
         (album) => album.id !== props.album?.id && albumHref(album.album_value) === albumHref(path),
@@ -680,14 +703,16 @@ function AlbumEditor(props: {
         <header class="shrink-0 border-b border-border pt-[env(safe-area-inset-top)]">
           <div class="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <DialogTitle class="m-0 text-xl leading-tight font-semibold text-foreground">新建相册</DialogTitle>
-            <DialogClose
-              class={`grid size-10 shrink-0 cursor-pointer place-items-center rounded-icon text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${focusRing}`}
-              aria-label="关闭新建相册"
-              title="关闭新建相册"
-              disabled={pending()}
-            >
-              <X class="size-5" aria-hidden="true" />
-            </DialogClose>
+            <IconTooltip label="关闭新建相册" render={(trigger) => (
+              <DialogClose
+                {...trigger}
+                class={`grid size-10 shrink-0 cursor-pointer place-items-center rounded-icon text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${focusRing}`}
+                aria-label="关闭新建相册"
+                disabled={pending()}
+              >
+                <X class="size-5" aria-hidden="true" />
+              </DialogClose>
+            )} />
           </div>
         </header>
       </Show>

@@ -13,6 +13,7 @@ export type Photo = {
   url: string | null;
   preview_url: string | null;
   video_url?: string | null;
+  storage_id?: string | null;
   width: number;
   height: number;
   title: string | null;

@@ -1,12 +1,12 @@
 import { z } from "zod";
-import type { StorageProvider } from "../../storage-provider";
+import { isStorageId } from "../../storage-provider";
 import type { StorageResolver } from "../storage-config";
 import type { BackupImageRecord } from "../backup/types";
 import { classifyUpload, MANAGED_FOLDER, mediaUrl, RESOURCE_KINDS, type ResourceKind } from "./model";
 import { ProcessingRepository, type Source, type Upload } from "./repository";
 
 const file = z.object({ name: z.string().min(1).max(255), mime: z.string().max(120), size: z.number().int().positive().safe() });
-export const uploadRequest = z.object({ provider: z.enum(["r2", "s3"]), file, video: file.optional() });
+export const uploadRequest = z.object({ provider: z.string().refine(isStorageId), file, video: file.optional() });
 export const uploadConfirmation = z.object({ album: z.string().min(1), title: z.string().max(200).optional(), detail: z.string().optional(), labels: z.array(z.string()).max(100).optional() });
 export const jobRequest = z.object({ action: z.enum(["retry", "rebuild", "pause", "resume"]), resources: z.array(z.enum(RESOURCE_KINDS)).min(1).optional(), priority: z.number().int().min(-100).max(100).default(0) });
 
@@ -22,14 +22,15 @@ export class ProcessingService {
   constructor(readonly repo: ProcessingRepository, readonly resolve: StorageResolver) {}
 
   async available() {
-    return Boolean((await this.resolve("r2")).managed);
+    const target = await this.resolve("r2");
+    return target.enabled !== false && Boolean(target.managed);
   }
 
   async authorize(input: z.infer<typeof uploadRequest>) {
-    if (input.provider !== "r2") throw new ProcessingError("受管上传仅支持 R2，请使用兼容上传入口。", 503);
     const resolution = await this.resolve(input.provider);
+    if ((resolution.provider ?? input.provider) !== "r2") throw new ProcessingError("受管上传仅支持 R2，请使用兼容上传入口。", 503);
     const target = resolution.managed;
-    if (!target?.storage.presignedPutUrl || !(await this.available())) throw new ProcessingError("需要配置 R2 API 凭据及所选存储。", 503);
+    if (!target?.storage.presignedPutUrl || resolution.enabled === false) throw new ProcessingError("所选 R2 存储未配置或已停用。", 503);
     const mime = input.file.mime || "application/octet-stream";
     const videoMime = input.video ? input.video.mime || "application/octet-stream" : null;
     const kind = classifyUpload(input.file.name, mime);
@@ -82,7 +83,7 @@ export class ProcessingService {
     return { id, processing_status: videoOnly ? null : "pending" };
   }
 
-  async locate(provider: StorageProvider, location: string) {
+  async locate(provider: string, location: string) {
     const target = (await this.resolve(provider)).managed;
     if (!target || target.location !== location) throw new ProcessingError("照片所在的对象存储不可用。", 503);
     return target.storage;

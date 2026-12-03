@@ -24,6 +24,8 @@ export type AuthUser = {
 
 export type AuthSessionInfo = {
   id: string;
+  token: string;
+  isCurrent: boolean;
   expiresAt: string;
   createdAt?: string;
   ipAddress?: string | null;
@@ -72,7 +74,7 @@ async function authFetch<T>(
   return { data: (payload ?? ({} as T)), error: null };
 }
 
-export async function getSession(): Promise<AuthResult<{ user: AuthUser }>> {
+export async function getSession(): Promise<AuthResult<{ user: AuthUser; session: { id: string } }>> {
   return authFetch("/api/auth/get-session");
 }
 
@@ -110,13 +112,26 @@ export const twoFactor = {
 
 export const sessions = {
   async list() {
-    return authFetch<AuthSessionInfo[]>("/api/auth/list-sessions");
+    const [result, current] = await Promise.all([
+      authFetch<Omit<AuthSessionInfo, "isCurrent">[]>("/api/auth/list-sessions"),
+      getSession(),
+    ]);
+    if (result.error) return result;
+    if (current.error) return current;
+    const currentId = current.data.session?.id;
+    if (!currentId || !result.data.some((item) => item.id === currentId)) {
+      return { data: null, error: { message: "无法识别当前会话，请刷新后重试", status: 409 } };
+    }
+    return {
+      data: result.data.map((item) => ({ ...item, isCurrent: item.id === currentId })),
+      error: null,
+    };
   },
-  async revoke(id: string) {
-    return authFetch<{ status: boolean }>("/api/auth/revoke-session", { body: { id } });
+  async revoke(token: string) {
+    return authFetch<{ status: boolean }>("/api/auth/revoke-session", { body: { token } });
   },
   async revokeOthers() {
-    return authFetch<{ status: boolean }>("/api/auth/revoke-sessions");
+    return authFetch<{ status: boolean }>("/api/auth/revoke-other-sessions", { method: "POST" });
   },
 };
 
@@ -153,6 +168,11 @@ export const passkey = {
   },
   async remove(id: string) {
     return authFetch<{ status: boolean }>("/api/auth/passkey/delete-passkey", { body: { id } });
+  },
+  async rename(id: string, name: string) {
+    return authFetch<{ passkey: PasskeyInfo }>("/api/auth/passkey/update-passkey", {
+      body: { id, name },
+    });
   },
   /** 浏览器 WebAuthn 弹窗 → 服务端校验并建立会话 */
   async signIn() {

@@ -44,6 +44,8 @@ export type BackupAlbumRecord = {
 export type BackupImageRecord = {
   id: string;
   image_name: string | null;
+  image_key?: string | null;
+  storage_id?: string | null;
   url: string | null;
   preview_url: string | null;
   video_url: string | null;

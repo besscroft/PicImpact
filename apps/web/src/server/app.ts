@@ -3,12 +3,13 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import { type Context, type Next } from "hono";
 
+import { isReservedAlbumRoute } from "../album-route";
 import { AVIF_PREVIEW, hasAvifBrand } from "../avif-preview";
-import { isStorageProvider, type StorageProvider } from "../storage-provider";
+import { isNamedStorage, isStorageId, isStorageProvider, type StorageProfile, type UploadStorage } from "../storage-provider";
 import { BackupValidationError, parseBackupEnvelope } from "./backup/format";
 import type { BackupImageRecord, BackupJsonValue } from "./backup/types";
 import { encodePath, StorageWriteDeniedError, type ObjectStorage } from "./storage";
-import { withS3LegacyFallbacks, type StorageResolver } from "./storage-config";
+import { listStorageProfiles, STORAGE_KEYS, STORAGE_LOCATION_KEYS, STORAGE_REQUIRED, storageProfileKey, storageValues, withS3LegacyFallbacks, type StorageResolver } from "./storage-config";
 import type { PicImpactStore } from "./store";
 import { exportBackup, importBackup } from "./store";
 import { classifyUpload, isManagedKey } from "./processing/model";
@@ -29,6 +30,7 @@ const photoInputSchema = z.object({
   preview_url: z.string().nullable().optional(),
   video_url: z.string().nullable().optional(),
   image_key: z.string().nullable().optional(),
+  storage_id: z.string().refine(isStorageId).nullable().optional(),
   blurhash: z.string().nullable().optional(),
   exif: z.any().nullable().optional(),
   labels: z.any().nullable().optional(),
@@ -78,27 +80,7 @@ const albumInputSchema = z.object({
   del: z.number().int().optional(),
 });
 
-const STORAGE_CONFIG_KEYS = [
-  // S3 —— 与 v3 键名一致，v3 备份导入后无需重填即可生效
-  "accesskey_id",
-  "accesskey_secret",
-  "region",
-  "endpoint",
-  "bucket",
-  "storage_folder",
-  "force_path_style",
-  "s3_cdn",
-  "s3_cdn_url",
-  "s3_direct_download",
-  // R2 —— v4 命名空间
-  "storage.r2.account_id",
-  "storage.r2.access_key_id",
-  "storage.r2.secret_access_key",
-  "storage.r2.bucket",
-  "storage.r2.storage_folder",
-  "storage.r2.public_url",
-  "storage.r2.direct_download",
-] as const;
+const STORAGE_CONFIG_KEYS = [...STORAGE_KEYS.s3, ...STORAGE_KEYS.r2];
 
 // 站点展示配置（对齐 v3 的 configs key：custom_title / custom_favicon_url / custom_author / umami_*）
 const SITE_CONFIG_KEYS = {
@@ -124,6 +106,10 @@ const siteConfigSchema = z
 const STORAGE_CONFIG_KEY_SET = new Set<string>(STORAGE_CONFIG_KEYS);
 
 const storageConfigSchema = z.record(z.string(), z.string());
+const newStorageSchema = z.object({
+  provider: z.enum(["s3", "r2"]), name: z.string().trim().min(1).max(80), values: storageConfigSchema,
+});
+const storageUpdateSchema = newStorageSchema.omit({ provider: true }).extend({ enabled: z.boolean() }).partial();
 
 function jsonError(message: string, status = 400, details?: unknown) {
   return {
@@ -144,11 +130,18 @@ function parseBody<T>(schema: z.ZodType<T>, value: unknown) {
 class HTTPInputError extends Error {
   constructor(
     message: string,
-    readonly details: unknown,
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = "HTTPInputError";
   }
+}
+
+function parseAlbumInput(value: unknown) {
+  const input = parseBody(albumInputSchema, value);
+  if (!input.album_value.startsWith("/")) throw new HTTPInputError("The route must start with /");
+  if (isReservedAlbumRoute(input.album_value)) throw new HTTPInputError("This route is reserved by the system");
+  return input;
 }
 
 export function createApp(options: {
@@ -160,12 +153,23 @@ export function createApp(options: {
   processing?: ProcessingService;
 }) {
   const app = new Hono();
-  const resolveStorage: StorageResolver = async (provider) =>
-    options.storageResolver?.(provider) ?? {
-      storage: options.storage ?? null,
+  const resolveStorage: StorageResolver = async (id, snapshot) =>
+    options.storageResolver?.(id, snapshot) ?? {
+      storage: isNamedStorage(id) ? null : options.storage ?? null,
       maxUploadBytes: options.maxUploadBytes ?? 200 * 1024 * 1024,
       storageFolder: "",
     };
+  const configuredValues = async () => withS3LegacyFallbacks(new Map(
+    (await options.store.listConfigs()).map((row) => [row.config_key, row.config_value ?? ""]),
+  ));
+  async function profiles() {
+    const values = await configuredValues();
+    const data = listStorageProfiles(values);
+    if (!data.some(({ id }) => id === "r2") && (await resolveStorage("r2", values)).storage) {
+      data.push({ id: "r2", provider: "r2", name: "Cloudflare R2", enabled: true, ready: false, binding: true, values: {} });
+    }
+    return { values, data };
+  }
   app.use(
     "/api/*",
     cors({
@@ -203,6 +207,10 @@ export function createApp(options: {
   app.use("/api/config/*", requireAuth);
   app.use("/api/storage-config", requireAuth);
   app.use("/api/storage-config/*", requireAuth);
+  app.use("/api/storage-profiles", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
+  app.use("/api/storage-profiles/*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
+  app.use("/api/storage-profiles", requireAuth);
+  app.use("/api/storage-profiles/*", requireAuth);
   app.use("/api/site", requireAuth);
   app.use("/api/site/*", requireAuth);
   app.use("/api/backup", requireAuth);
@@ -260,7 +268,7 @@ export function createApp(options: {
       const key = isThumbnail ? thumbnail?.key : kind === "video" ? source.videoKey ?? (videoOnly ? source.key : null)
         : kind === "original" && !videoOnly ? source.key : null;
       if (!key) return notFound();
-      const storage = await processing.locate(isThumbnail ? "r2" : source.provider, isThumbnail ? thumbnail!.location! : source.location);
+      const storage = await processing.locate(source.provider, isThumbnail ? thumbnail!.location! : source.location);
       const etag = isThumbnail ? `"${version}"` : undefined;
       const headers = new Headers({
         "Cache-Control": publicPhoto && isThumbnail ? "private, no-cache" : "private, no-store",
@@ -384,14 +392,16 @@ export function createApp(options: {
    * 前端自动回落到代理下载）。driver 作为前端缺省 storage 参数。
    */
   app.get("/api/public/download/config", async (c) => {
-    const configs = await options.store.listConfigs();
-    const values = withS3LegacyFallbacks(
-      new Map(configs.map((row) => [row.config_key, row.config_value ?? ""])),
-    );
-    const presignSupported = async (provider: StorageProvider) => {
-      const { storage } = await resolveStorage(provider);
+    const values = await configuredValues();
+    const presignSupported = async (provider: string) => {
+      const { storage } = await resolveStorage(provider, values);
       return typeof storage?.presignedGetUrl === "function";
     };
+    const directDownloadIds = (await Promise.all(listStorageProfiles(values).map(async (profile) => {
+      if (!isNamedStorage(profile.id)) return null;
+      const key = profile.provider === "s3" ? "s3_direct_download" : "storage.r2.direct_download";
+      return profile.values[key] === "true" && await presignSupported(profile.id) ? profile.id : null;
+    }))).filter(Boolean);
     c.header("Cache-Control", "private, max-age=60");
     return c.json({
       data: {
@@ -400,6 +410,7 @@ export function createApp(options: {
         r2DirectDownload:
           values.get("storage.r2.direct_download") === "true" && (await presignSupported("r2")),
         driver: values.get("storage.driver") || "",
+        ...(directDownloadIds.length ? { directDownloadIds } : {}),
       },
     });
   });
@@ -418,15 +429,16 @@ export function createApp(options: {
       }
     }
     const selection = c.req.query("storage");
-    if (selection !== undefined && !isStorageProvider(selection)) {
+    if (selection !== undefined && !isStorageId(selection)) {
       return c.json(jsonError("Unsupported storage type", 400), 400);
-    }
-    const { storage, storageFolder } = await resolveStorage(selection);
-    if (!storage?.presignedGetUrl) {
-      return c.json(jsonError("Presigned download is not available for the current storage", 400), 400);
     }
     const image = await options.store.getPublicImage(c.req.param("id"));
     if (!image) return c.json(jsonError("Image not found", 404), 404);
+    const id = photoStorageId(image) ?? (isStorageProvider(selection) ? selection : undefined);
+    const { storage, storageFolder, directDownload } = await resolveStorage(id);
+    if (!storage?.presignedGetUrl || (isNamedStorage(id) && !directDownload)) {
+      return c.json(jsonError("Presigned download is not available for the current storage", 400), 400);
+    }
     const key = downloadObjectKey(image, storageFolder);
     if (!key) return c.json(jsonError("Image URL not found", 404), 404);
     const url = await storage.presignedGetUrl(key);
@@ -457,13 +469,13 @@ export function createApp(options: {
       }
     }
     const selection = c.req.query("storage");
-    if (selection !== undefined && !isStorageProvider(selection)) {
+    if (selection !== undefined && !isStorageId(selection)) {
       return c.json(jsonError("Unsupported storage type", 400), 400);
     }
-    const { storage, storageFolder } = await resolveStorage(selection);
-    if (!storage) return c.json(jsonError("Object storage is not configured", 503), 503);
     const image = await options.store.getPublicImage(c.req.param("id"));
     if (!image) return c.json(jsonError("Image not found", 404), 404);
+    const { storage, storageFolder } = await resolveStorage(photoStorageId(image) ?? (isStorageProvider(selection) ? selection : undefined));
+    if (!storage) return c.json(jsonError("Object storage is not configured", 503), 503);
     const key = downloadObjectKey(image, storageFolder);
     if (!key) return c.json(jsonError("Image URL not found", 404), 404);
     const object = await storage.get(key);
@@ -575,11 +587,11 @@ export function createApp(options: {
       return c.json(jsonError("Upload a file in the `file` field"), 400);
     }
     const selection = formData?.get("storage") ?? undefined;
-    if (selection !== undefined && !isStorageProvider(selection)) {
+    if (selection !== undefined && !isStorageId(selection)) {
       return c.json(jsonError("不支持所选的存储类型"), 400);
     }
-    const { storage, maxUploadBytes, storageFolder } = await resolveStorage(selection);
-    if (!storage) {
+    const { storage, maxUploadBytes, storageFolder, enabled } = await resolveStorage(selection);
+    if (!storage || enabled === false) {
       return c.json(jsonError(selection ? "所选存储尚未配置，请在存储配置中设置后重试。" : "Object storage is not configured", 503), 503);
     }
     if (file.size <= 0 || file.size > maxUploadBytes) {
@@ -621,7 +633,7 @@ export function createApp(options: {
     // persist=0 时仅上传到对象存储，不入库；由客户端拿到对象信息后按需调用 /api/photos 保存
     if (stringField(formData?.get("persist")) === "0") {
       return c.json(
-        { object: { key, url, previewUrl, contentType: file.type, isVideo } },
+        { object: { key, url, previewUrl, contentType: file.type, isVideo, storageId: selection } },
         201,
       );
     }
@@ -633,6 +645,7 @@ export function createApp(options: {
       preview_url: previewUrl,
       video_url: isVideo ? url : null,
       image_key: key,
+      storage_id: selection,
       type: isVideo ? 2 : 1,
       title: stringField(formData?.get("title")),
       detail: stringField(formData?.get("detail")),
@@ -653,7 +666,7 @@ export function createApp(options: {
 
   app.get("/api/storage/*", async (c) => {
     const selection = c.req.query("storage");
-    if (selection !== undefined && !isStorageProvider(selection)) {
+    if (selection !== undefined && !isStorageId(selection)) {
       return c.json(jsonError("Unsupported storage type"), 400);
     }
     const { storage } = await resolveStorage(selection);
@@ -668,10 +681,13 @@ export function createApp(options: {
       ? await options.auth.api.getSession({ headers: c.req.raw.headers })
       : null;
     const legacyImages = await options.store.listImages();
-    const image = legacyImages.find((item) =>
-      [(item as BackupImageRecord & { image_key?: string | null }).image_key, deriveKeyFromUrl(item.url), deriveKeyFromUrl(item.preview_url)]
-        .some((candidate) => candidate === key),
-    );
+    const image = legacyImages.find((item) => {
+      const matches = [(item as BackupImageRecord & { image_key?: string | null }).image_key, deriveKeyFromUrl(item.url), deriveKeyFromUrl(item.preview_url), deriveKeyFromUrl(item.video_url)]
+        .some((candidate) => candidate === key);
+      if (!matches) return false;
+      const id = photoStorageId(item);
+      return isNamedStorage(selection) || isNamedStorage(id) ? selection === id : true;
+    });
     if (image?.del !== undefined && image.del !== 0) return c.json(jsonError("Object not found", 404), 404);
     if (image && image.show !== 0 && options.auth && !session) return c.json(jsonError("Object not found", 404), 404);
     if (!image && options.auth && !session) return c.json(jsonError("Object not found", 404), 404);
@@ -693,19 +709,13 @@ export function createApp(options: {
   );
 
   app.post("/api/albums", async (c) => {
-    const input = parseBody(albumInputSchema, await c.req.json().catch(() => null));
-    if (!input.album_value.startsWith("/")) {
-      return c.json(jsonError("The route must start with /"), 400);
-    }
+    const input = parseAlbumInput(await c.req.json().catch(() => null));
     return c.json({ data: await options.store.upsertAlbum(input) }, 201);
   });
 
   app.put("/api/albums/:id", async (c) => {
     const id = c.req.param("id");
-    const input = parseBody(albumInputSchema, await c.req.json().catch(() => null));
-    if (!input.album_value.startsWith("/")) {
-      return c.json(jsonError("The route must start with /"), 400);
-    }
+    const input = parseAlbumInput(await c.req.json().catch(() => null));
     const album = await options.store.updateAlbum(id, input);
     if (!album) return c.json(jsonError("Album not found", 404), 404);
     return c.json({ data: album });
@@ -760,6 +770,65 @@ export function createApp(options: {
       STORAGE_CONFIG_KEYS.map((key) => [key, values.get(key) ?? ""]),
     );
     return c.json({ data });
+  });
+
+  app.get("/api/storage-profiles", async (c) => {
+    const { data, values } = await profiles();
+    return c.json({ data: await Promise.all(data.map(async (profile) => {
+      const { storage, managed } = await resolveStorage(profile.id, values);
+      const binding = profile.id === "r2" && Boolean(storage) && !managed && !STORAGE_REQUIRED.r2.every((key) => profile.values[key]);
+      return { ...profile, ready: Boolean(storage), binding };
+    })) });
+  });
+
+  app.get("/api/photos/upload-storages", async (c) => {
+    const { data, values } = await profiles();
+    const available = await Promise.all(data.filter((profile) => profile.enabled).map(async (profile): Promise<UploadStorage | null> => {
+      const target = await resolveStorage(profile.id, values);
+      if (!target.storage) return null;
+      return { id: profile.id, name: profile.name, provider: profile.provider, managed: Boolean(processing && profile.provider === "r2" && target.managed) };
+    }));
+    const storages = available.filter((profile) => profile !== null);
+    const preferred = storages.find(({ id }) => id === values.get("storage.driver")) ?? storages.find(({ id }) => id === "r2") ?? storages[0];
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: storages, defaultId: preferred?.id ?? "" });
+  });
+
+  app.post("/api/storage-profiles", async (c) => {
+    const input = parseBody(newStorageSchema, await c.req.json().catch(() => null));
+    const values = storageValues(input.provider, input.values);
+    if (!STORAGE_REQUIRED[input.provider].every((key) => values[key])) {
+      return c.json(jsonError("请填写存储的必填连接信息。"), 400);
+    }
+    const id = crypto.randomUUID();
+    const profile = { ...input, id, values, enabled: true };
+    await options.store.upsertConfig({ config_key: storageProfileKey(id), config_value: JSON.stringify(profile) });
+    const { storage } = await resolveStorage(id);
+    return c.json({ data: { ...profile, ready: Boolean(storage), binding: false } }, 201);
+  });
+
+  app.patch("/api/storage-profiles/:id", async (c) => {
+    const id = c.req.param("id");
+    const { data } = await profiles();
+    const profile = data.find((item) => item.id === id);
+    if (!profile) return c.json(jsonError("找不到该存储。", 404), 404);
+    const input = parseBody(storageUpdateSchema, await c.req.json().catch(() => null));
+    const provider = profile.provider;
+    const values = storageValues(provider, { ...profile.values, ...input.values });
+    if (isNamedStorage(id) && STORAGE_LOCATION_KEYS[provider].some((key) => values[key] !== profile.values[key])) {
+      return c.json(jsonError("不能更换已有存储的桶或连接位置，请新增存储。", 409), 409);
+    }
+    if (input.values && !STORAGE_REQUIRED[provider].every((key) => values[key])) {
+      return c.json(jsonError("请填写存储的必填连接信息。"), 400);
+    }
+    const next = { id, provider, name: input.name ?? profile.name, enabled: input.enabled ?? profile.enabled };
+    if (isStorageProvider(id) && input.values) {
+      await Promise.all(Object.entries(values).map(([key, value]) => options.store.upsertConfig({ config_key: key, config_value: value || null })));
+    }
+    await options.store.upsertConfig({ config_key: storageProfileKey(id), config_value: JSON.stringify(isNamedStorage(id) ? { ...next, values } : next) });
+    const { storage, managed } = await resolveStorage(id);
+    const binding = id === "r2" && Boolean(storage) && !managed && !STORAGE_REQUIRED.r2.every((key) => values[key]);
+    return c.json({ data: { ...next, values, ready: Boolean(storage), binding } satisfies StorageProfile });
   });
 
   app.put("/api/storage-config", async (c) => {
@@ -872,7 +941,7 @@ function jsonField(value: FormDataEntryValue | null | undefined) {
   }
 }
 
-function uploadObjectUrl(storage: ObjectStorage, key: string, origin: string, provider?: StorageProvider) {
+function uploadObjectUrl(storage: ObjectStorage, key: string, origin: string, provider?: string) {
   const url = storage.url(key, origin);
   return provider && url === `${origin}/api/storage/${encodePath(key)}`
     ? `${url}?storage=${provider}`
@@ -893,14 +962,26 @@ function createUploadKey(fileName: string, kind?: "preview", folderPrefix?: stri
 
 /** 从图片记录推导下载对象 key：image_key 优先，否则从 url 剥离 scheme/host 与代理前缀。 */
 function downloadObjectKey(
-  image: { image_key?: string | null; url?: string | null },
+  image: { image_key?: string | null; storage_id?: string | null; url?: string | null },
   storageFolder: string,
 ) {
   const raw = image.image_key || deriveKeyFromUrl(image.url ?? null);
   if (!raw) return null;
+  if (image.image_key && isStorageId(image.storage_id)) return image.image_key;
   const stripped =
     storageFolder && raw.startsWith(`${storageFolder}/`) ? raw.slice(storageFolder.length + 1) : raw;
   return storageFolder ? `${storageFolder}/${stripped}` : stripped;
+}
+
+function photoStorageId(image: Pick<BackupImageRecord, "storage_id" | "url">) {
+  if (isStorageId(image.storage_id)) return image.storage_id;
+  if (!image.url) return undefined;
+  try {
+    const url = new URL(image.url, "http://localhost");
+    const id = url.searchParams.get("storage");
+    if (url.pathname.startsWith("/api/storage/") && isStorageId(id)) return id;
+  } catch {}
+  return undefined;
 }
 
 function deriveKeyFromUrl(url: string | null): string | null {

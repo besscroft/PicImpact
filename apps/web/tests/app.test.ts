@@ -366,6 +366,68 @@ describe("PicImpact web API", () => {
     expect(await missing.json()).toMatchObject({ page: 2, total: 9 });
   });
 
+  it.each([
+    "/",
+    "/map",
+    "/p",
+    "/tags",
+    "/tags/favorites",
+    "/admin/albums",
+    "/api/public/albums",
+    "/preview/photo-1",
+    "/travel/preview/photo-1",
+    "/travel/preview/",
+    "/assets",
+    "/favicon.svg",
+    "/index.html",
+    "//map/",
+    "/%74ags",
+    "/travel/../map?mode=photos",
+  ])("rejects creating an album at the reserved route %s", async (path) => {
+    const store = new MemoryPicImpactStore();
+    const app = createApp({ store });
+
+    const response = await app.request("/api/albums", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ album_value: path, name: "Travel" }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await store.listAlbums()).toEqual([]);
+  });
+
+  it("rejects renaming an album to a reserved route without changing it", async () => {
+    const store = new MemoryPicImpactStore();
+    await store.upsertAlbum({ album_value: "/travel", name: "Travel" });
+    const app = createApp({ store });
+
+    const response = await app.request("/api/albums/%2Ftravel", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ album_value: "/map", name: "Maps" }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await store.listAlbums()).toMatchObject([{ album_value: "/travel", name: "Travel" }]);
+  });
+
+  it.each(["/maps", "/photos/2026", "/tagstories", "/travel/p"])(
+    "allows album routes that do not conflict with reserved paths: %s",
+    async (path) => {
+      const app = createApp({ store: new MemoryPicImpactStore() });
+
+      const response = await app.request("/api/albums", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ album_value: path, name: "Travel" }),
+      });
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ data: { album_value: path } });
+    },
+  );
+
   it("manages albums: create, toggle show, update with route rename, delete", async () => {
     const store = new MemoryPicImpactStore();
     await store.upsertImage({
