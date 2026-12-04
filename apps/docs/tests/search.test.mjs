@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRequestHandler } from "react-router";
-import * as build from "../build/server/index.js";
+import worker from "../worker.mjs";
 
-const handleRequest = createRequestHandler(build);
+async function request(path) {
+  const origin = process.env.DOCS_TEST_ORIGIN;
+  const url = new URL(path, origin ?? "https://docs.example.test");
+  return origin ? fetch(url) : worker.fetch(new Request(url));
+}
 
 async function search(query, locale) {
-  const url = new URL("https://docs.example.test/api/search");
-  url.searchParams.set("query", query);
-  if (locale) url.searchParams.set("locale", locale);
-  const response = await handleRequest(new Request(url));
+  const params = new URLSearchParams({ query });
+  if (locale) params.set("locale", locale);
+  const response = await request(`/api/search?${params}`);
 
   assert.equal(response.status, 200);
   return response.json();
@@ -68,7 +70,7 @@ test("Markdown exports resolve to the requested language", async () => {
   ];
 
   for (const [path, title] of exports) {
-    const response = await handleRequest(new Request(`https://docs.example.test${path}`));
+    const response = await request(path);
 
     assert.equal(response.status, 200);
     assert.match(response.headers.get("Content-Type"), /^text\/markdown/);

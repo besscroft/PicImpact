@@ -1,0 +1,11 @@
+name = "picimpact-docs"
+main = "worker.mjs"
+compatibility_date = "2026-11-25"
+compatibility_flags = ["nodejs_compat"]
+
+[alias]
+"react-dom/server" = "react-dom/server.node"
+
+[assets]
+directory = "./build/client"
+html_handling = "drop-trailing-slash"

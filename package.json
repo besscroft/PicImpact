@@ -8,6 +8,7 @@
     "ready": "vp check",
     "docs:dev": "pnpm --filter @picimpact/docs run dev",
     "docs:build": "pnpm --filter @picimpact/docs run build",
+    "docs:deploy:cloudflare": "pnpm --filter @picimpact/docs run deploy:cloudflare",
     "docs:start": "pnpm --filter @picimpact/docs run start",
     "docs:typecheck": "pnpm --filter @picimpact/docs run typecheck",
     "docs:test": "pnpm --filter @picimpact/docs run test",

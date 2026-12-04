@@ -1,5 +1,5 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
-import { appName, getDocsUrl, repositoryUrl } from "./shared";
+import { appName, getHomeUrl, repositoryUrl } from "./shared";
 
 export function baseOptions(locale: string): BaseLayoutProps {
   return {
@@ -10,7 +10,7 @@ export function baseOptions(locale: string): BaseLayoutProps {
           {appName}
         </>
       ),
-      url: getDocsUrl([], locale),
+      url: getHomeUrl(locale),
     },
     githubUrl: repositoryUrl,
   };

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "react-router build",
+    "deploy:cloudflare": "wrangler deploy",
     "dev": "react-router dev --port 5174",
     "start": "react-router-serve ./build/server/index.js",
     "typecheck": "react-router typegen && tsc --noEmit",
@@ -31,6 +32,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "wrangler": "4.167.0"
   }
 }

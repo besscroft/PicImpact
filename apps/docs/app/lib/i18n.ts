@@ -56,6 +56,7 @@ export const translations = i18n
       "The page you are looking for might have been removed, had its name changed, or is temporarily unavailable.(404 not found page)":
         "你访问的页面可能已删除、改名或暂时无法访问。",
       "Theme(site menu)": "主题",
+      "Toggle Menu(home layout header)(aria-label)": "打开或关闭导航菜单",
       "Toggle Theme(theme switcher)(aria-label)": "切换主题",
       "View as Markdown(page actions)": "查看 Markdown",
     },
