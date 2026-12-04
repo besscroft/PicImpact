@@ -1,0 +1,16 @@
+---
+title: 部署后初始化
+description: 检查 PostgreSQL 连接，创建首个管理员并验证照片上传。
+---
+
+## 检查站点
+
+完成 [Cloudflare Workers](/docs/cloudflare) 或 [Docker](/docs/docker) 部署后，在浏览器打开正式 HTTPS 域名。`/api/health` 应返回成功响应，`/api/public/albums` 应返回 JSON。若只有健康检查成功，请检查 PostgreSQL 连接和数据库迁移；健康检查本身不能证明数据库已就绪。
+
+## 创建首个管理员
+
+访问正式域名下的 `/admin`。数据库中没有账号时，用用户名和密码注册首个管理员；注册完成后，后台只提供登录。遇到认证失败时，确认 `BETTER_AUTH_URL` 与浏览器中的站点地址一致，包括 `https`。
+
+## 验证上传
+
+在后台[添加对象存储](/docs/storage)，[上传一张测试照片](/docs/upload)，再从未登录的窗口确认公开相册和预览图可访问。更多操作可从[功能模块总览](/docs/modules)查找。

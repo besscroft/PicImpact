@@ -1,0 +1,16 @@
+---
+title: Account settings
+description: Change your display name and password, and manage two-factor authentication, passkeys, and sessions.
+---
+
+Open **Account settings (账户设置)** at `/admin/account`. The display name is used in the admin interface; sign-in still uses your username.
+
+## Password and two-factor authentication
+
+- **Password (密码):** Changing the password revokes other sessions. Be prepared to sign in again on other devices.
+- **Two-factor authentication:** Once enabled, use one-time codes from an authenticator app. Keep backup codes in a safe place in case you lose access to your authenticator.
+
+## Passkeys and sessions
+
+- **Manage Passkey (管理 Passkey):** Add or remove passkeys using a device or browser that supports WebAuthn. Use the public HTTPS domain in production. If setup or sign-in fails, check that `BETTER_AUTH_URL` matches the address you use to open the site.
+- **Manage sessions (管理会话):** Review signed-in devices and browsers, and revoke sessions you no longer use. If you see an unfamiliar session, revoke it and review your security settings.

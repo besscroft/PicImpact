@@ -1,0 +1,18 @@
+---
+title: Site settings
+description: Configure the title, favicon, attribution, Umami analytics, and backups.
+---
+
+Open **Settings (配置)** at `/admin/config`. This module handles site information and backups. Manage storage destinations and administrator security separately in [Storage management](/en/docs/storage) and [Account settings](/en/docs/account).
+
+## Site information
+
+Use **Basic (基本)** to set the site title, owner attribution, and favicon URL. Save and reload the public site to verify the title and icon.
+
+## Analytics
+
+Enter an **Umami Website ID** under **Analytics (统计)**. For Umami Cloud, leave the script URL blank. For self-hosted Umami, enter the complete script URL, not just the domain. Without a Website ID, the public site does not load the analytics script. Changes take effect after a page reload.
+
+## Backups and migrations
+
+**Backup and Migration (备份与迁移)** supports v4 export and restore and v3 backup imports. Exports do not include media files. Review [Backup and migration](/en/docs/backup) before importing and keep a separate media backup.

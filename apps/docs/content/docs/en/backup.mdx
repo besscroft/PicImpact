@@ -1,0 +1,26 @@
+---
+title: Backup and migration
+description: Back up a v4 site or import albums, photo records, and their associations from v3.
+---
+
+## Back up v4 data
+
+Open **Settings → Backup and Migration → Back Up Data (配置 → 备份与迁移 → 备份数据)** to download a version 2 `picimpact-backup` file. It includes site and storage settings, albums, photo records and their associations, and indexes for managed originals and derivatives.
+
+The file may contain storage credentials. Restrict access to it. The export **does not include**:
+
+- Media files such as originals, previews, and videos. Back up object storage separately.
+- Administrator accounts, authentication data, or image processing tasks. Plan a separate PostgreSQL backup if you need to preserve them.
+
+## Restore v4 data
+
+On the destination site, open **Settings → Backup and Migration → Import Data (配置 → 备份与迁移 → 导入数据)**. Preview the import before confirming it. Imports update matching records and replace album associations for imported photos. They do not delete other albums or photos. Verify that the destination can access the referenced media, then check a few public albums and previews.
+
+## Migrate from v3
+
+1. Export a backup from v3 and preserve the original backup and storage until verification is complete.
+2. [Deploy v4](/en/docs/deployment) against an empty PostgreSQL database and create an administrator.
+3. Open **Settings → Backup and Migration → Import from v3 (配置 → 备份与迁移 → 从v3备份导入)**, select the version 1 `picimpact-backup` Prisma export, and review the preview.
+4. Confirm the import, then configure the site and storage again. Check representative albums, originals, and public visibility.
+
+The v3 import only migrates albums, photo records, and their associations. It does not import old settings. Existing photo URLs are preserved, but files are not copied. Keep the old URLs reachable or preserve their paths when moving the storage.

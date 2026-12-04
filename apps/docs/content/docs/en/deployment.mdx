@@ -1,0 +1,19 @@
+---
+title: Deployment overview
+description: Deploy PicImpact v4 on Cloudflare Workers or Docker.
+---
+
+## Choose a deployment method
+
+| Method                                    | Use it when                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Cloudflare Workers](/en/docs/cloudflare) | You want Git-based deployment without managing an application server.                       |
+| [Docker](/en/docs/docker)                 | You have your own server and an HTTPS reverse proxy or plan to set one up.                  |
+| [Docker + 1Panel](/en/docs/1panel)        | Docker and 1Panel run on the same server, and OpenResty manages the domain and certificate. |
+
+## Before you deploy
+
+- [Docker deployments](/en/docs/docker) use a release image without downloading source code. [Cloudflare Workers](/en/docs/cloudflare) deploys from the [PicImpact v4 repository](https://github.com/besscroft/PicImpact/tree/v4).
+- Use an empty PostgreSQL database for a fresh install. The migration role must be able to create schemas, tables, and indexes. For an existing v3 site, use [backup and migration](/en/docs/backup) instead of applying v4's initial migration to the v3 database.
+- Prepare the public address and a long, random authentication secret. Set `BETTER_AUTH_URL` at runtime to the public HTTPS address, such as `https://photos.example.com`, and store `BETTER_AUTH_SECRET` privately.
+- PostgreSQL holds application records, while media files live in [object storage](/en/docs/storage). Follow the [post-deployment checklist](/en/docs/getting-started) before publishing photos.

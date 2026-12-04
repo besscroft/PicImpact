@@ -1,0 +1,16 @@
+---
+title: Upload photos
+description: Choose storage and an album, then upload single photos, batches, or paired Live Photos.
+---
+
+Open **Upload photos (上传图片)** at `/admin/upload`. Have an [enabled storage destination](/en/docs/storage) and an [album](/en/docs/albums) ready.
+
+## Choose storage, an album, and files
+
+1. Select **Storage destination (存储位置)** and **Album (相册)**, then drop or select files. The default limit is 200 MiB per file; a reverse proxy or CDN may impose a lower limit.
+2. For a single photo, you can enter a title, description, and tags. In a batch, each successful upload is added individually. Add titles, descriptions, or tags afterward in [Photo management](/en/docs/photos).
+3. For a Live Photo, select the image and video with the same base filename so the app can pair them.
+
+## Check the result
+
+Review progress and errors in the upload list, and retry failed items. If the only warning is that a preview was not generated, check that the original appears in [Photo management](/en/docs/photos). R2 direct uploads may still be processing previews in the background. See [storage troubleshooting](/en/docs/storage) if the job stays pending.

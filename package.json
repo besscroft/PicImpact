@@ -6,6 +6,11 @@
   "scripts": {
     "check": "vp check",
     "ready": "vp check",
+    "docs:dev": "pnpm --filter @picimpact/docs run dev",
+    "docs:build": "pnpm --filter @picimpact/docs run build",
+    "docs:start": "pnpm --filter @picimpact/docs run start",
+    "docs:typecheck": "pnpm --filter @picimpact/docs run typecheck",
+    "docs:test": "pnpm --filter @picimpact/docs run test",
     "web:dev": "pnpm --filter @picimpact/web run dev",
     "web:migrate": "pnpm --filter @picimpact/web run migrate",
     "web:build": "pnpm --filter @picimpact/web run build",

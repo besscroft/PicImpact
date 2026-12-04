@@ -59,12 +59,9 @@ For Node, build with `pnpm run web:build`, apply pending migrations with
 variables in the shell or service environment. The Node build does not need
 a database connection.
 
-Build from the repository root with `docker build -f apps/web/Dockerfile .`.
-Run migrations against the target database before starting the container, then
-run the image with `DATABASE_URL`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL`.
-The connection string must be reachable from the container; for another
-container, use its service/DNS name, not `localhost`. Use the database
-provider's recommended TLS options.
+For Docker, follow the [release image guide](../docs/content/docs/en/docker.mdx).
+Use the same published v4 image to run `node dist/server/migrate.js` against the
+target database before starting the application container.
 
 Docker starts the image processor alongside the web server. To run a separate
 processor container, set `PICIMPACT_PROCESSING_INLINE=false` on the web

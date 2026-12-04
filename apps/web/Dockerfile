@@ -23,6 +23,7 @@ COPY --from=build /app/apps/web/package.json apps/web/package.json
 COPY --from=build /app/packages/utils/package.json packages/utils/package.json
 RUN pnpm install --prod --frozen-lockfile --filter @picimpact/web...
 COPY --from=build /app/apps/web/dist apps/web/dist
+COPY --from=build /app/apps/web/drizzle apps/web/drizzle
 
 WORKDIR /app/apps/web
 EXPOSE 8787

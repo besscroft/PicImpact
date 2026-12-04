@@ -1,0 +1,20 @@
+---
+title: PicImpact Docs
+description: Deploy PicImpact v4, manage photos and albums, and publish your own gallery.
+---
+
+PicImpact is a self-hosted photo gallery. Visitors can browse published photos and albums. Administrators can upload photos, configure storage, manage visibility, and back up data.
+
+## Deploy PicImpact
+
+- [Cloudflare Workers](/en/docs/cloudflare): deploy from Git with Workers Builds, using PostgreSQL and Hyperdrive.
+- [Docker](/en/docs/docker): pull the release image, migrate PostgreSQL, and run the container on your server.
+- [Docker + 1Panel](/en/docs/1panel): use 1Panel's OpenResty (Nginx) to proxy an HTTPS domain to the container.
+
+## After deployment
+
+Follow the [post-deployment checklist](/en/docs/getting-started) to create an administrator, configure object storage, and verify uploads. Then use the [feature overview](/en/docs/modules) to find the guide for each admin menu item. If you have a v3 site, read [backup and migration](/en/docs/backup) before deploying.
+
+## Version covered
+
+These docs cover PicImpact v4. The application stores its data in PostgreSQL and keeps original media files in separate object storage. Find the source code and issue tracker on [GitHub](https://github.com/besscroft/PicImpact).

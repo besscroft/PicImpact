@@ -1,0 +1,45 @@
+---
+title: Reverse proxy Docker with 1Panel and Nginx
+description: Use 1Panel's OpenResty reverse proxy to publish the PicImpact container on an HTTPS domain.
+---
+
+## Connect the Docker container
+
+Follow [Docker deployment](/en/docs/docker) to pull the release image, apply migrations, and start the container. This guide assumes 1Panel, OpenResty (based on Nginx), and PicImpact are on the same server.
+
+- **Default 1Panel setup:** OpenResty uses host networking. Keep Docker's `-p 127.0.0.1:8787:8787` mapping and use `http://127.0.0.1:8787` as the proxy target. Do not use the container name as the target or open port `8787` to the internet.
+- **Customized OpenResty networking:** If both containers are already on the same user-defined Docker bridge network, use `http://picimpact:8787`, where `picimpact` is the container name or a network alias. No published PicImpact port is needed in this setup. Leave a working default 1Panel network unchanged.
+
+## Create a reverse proxy site in 1Panel
+
+1. Point the DNS record for `photos.example.com` to the server. Allow website traffic on ports `80` and `443` in the firewall and cloud security group.
+2. If OpenResty is not installed, [install and start it from the 1Panel App Store](https://1panel-dev.github.io/docs/v2/user_manual/appstore/openresty/). Open **Websites → Create Website → Reverse Proxy**. Set the primary domain to `photos.example.com` and the proxy address to the HTTP target above. Proxy `/` so the site, admin pages, and API all use the same domain. Leave proxy caching off so admin and authentication requests are not cached.
+3. In the site's **HTTPS** settings, select or issue a certificate for the domain. Once the certificate works, enable HTTP-to-HTTPS redirection. Set the container's `BETTER_AUTH_URL` to `https://photos.example.com`. Recreate the container with the updated environment file if you changed it.
+
+See the [1Panel website creation guide](https://1panel-dev.github.io/docs/v2/user_manual/websites/website_create/) for the panel fields.
+
+## Check the Nginx configuration
+
+1Panel generates the site and proxy configuration. Do not add a second `location /` block. With the default host network, the proxy settings in your existing `server` block should be equivalent to the following. Let 1Panel continue managing the listeners and certificate.
+
+```nginx
+client_max_body_size 256m;
+
+location / {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+Set `client_max_body_size` in the site's `server` block. Update an existing value rather than adding a duplicate, and check that the location does not override it with a smaller limit. `256m` leaves room for multipart overhead around the default 200 MiB per-file limit. It does not raise PicImpact's own limit. If a CDN sits in front of OpenResty, check its request-size limit too.
+
+## Verify and troubleshoot
+
+- `502 Bad Gateway`: confirm the container is running and that the proxy target matches the published host port or container network. Check `docker logs picimpact` for application errors.
+- `413 Request Entity Too Large`: check request-size limits in OpenResty and any CDN, then confirm the application's upload limit.
+- The public site loads but `/admin` sign-in fails: verify `BETTER_AUTH_URL` exactly matches the public HTTPS address and the proxy forwards the original host and scheme.
+
+Check `/api/health` and `/api/public/albums` on the public domain, then follow the [post-deployment checklist](/en/docs/getting-started).

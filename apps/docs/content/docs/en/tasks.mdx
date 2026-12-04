@@ -1,0 +1,17 @@
+---
+title: Task Center
+description: Start full-library jobs, inspect EXIF and preview processing, and retry failed items.
+---
+
+**Task Center (任务中心)** at `/admin/tasks` lists full-library and selected-photo batches. Jobs run in the background and continue after you close the page.
+
+## Choose what to process
+
+- For selected photos, open [Photo management](/en/docs/photos), select the photos, and choose **Bulk Actions → Process Photos (批量操作 → 处理图片)**.
+- For the entire library, choose **Update all EXIF (全量更新 EXIF)** or **Regenerate all previews (全量更新压缩图)** in Task Center. Full-library jobs include non-public photos. Only one full-library batch runs at a time.
+
+**Update EXIF** rereads original metadata such as capture time, equipment, and GPS. **Regenerate previews** produces AVIF thumbnails and gallery previews without replacing originals. If the preview action is unavailable, check the deployment's [image processing setup](/en/docs/storage).
+
+## Review progress and errors
+
+Open **View details (查看详情)** to see the scope, completion counts, and per-photo results. Retry individual items when **Retry (重试)** is available. **Cancel job (取消任务)** stops remaining work without undoing metadata changes or previews already published.

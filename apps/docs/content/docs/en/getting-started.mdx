@@ -1,0 +1,16 @@
+---
+title: Post-deployment checklist
+description: Check PostgreSQL, create the first administrator, and verify photo uploads.
+---
+
+## Check the site
+
+After deploying to [Cloudflare Workers](/en/docs/cloudflare) or [Docker](/en/docs/docker), open your public HTTPS domain. `/api/health` should report success and `/api/public/albums` should return JSON. If only the health endpoint works, check the PostgreSQL connection and migrations. The health endpoint alone does not establish that the database is ready.
+
+## Create the first administrator
+
+Open `/admin` on the public domain. If the database has no accounts, register the first administrator with a username and password. After registration, the admin page only offers sign-in. If authentication fails, check that `BETTER_AUTH_URL` matches the address in the browser, including `https`.
+
+## Verify uploads
+
+In the admin area, [add object storage](/en/docs/storage) and [upload a test photo](/en/docs/upload). Then verify the public album and preview from a signed-out window. For other tasks, see the [feature overview](/en/docs/modules).

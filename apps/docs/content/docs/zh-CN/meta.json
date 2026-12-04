@@ -1,0 +1,23 @@
+{
+  "title": "PicImpact 文档",
+  "pages": [
+    "index",
+    "deployment",
+    "cloudflare",
+    "docker",
+    "1panel",
+    "getting-started",
+    "---功能模块---",
+    "modules",
+    "dashboard",
+    "upload",
+    "photos",
+    "albums",
+    "tasks",
+    "storage",
+    "settings",
+    "account",
+    "gallery",
+    "backup"
+  ]
+}

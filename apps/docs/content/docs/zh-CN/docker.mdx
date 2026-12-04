@@ -1,0 +1,44 @@
+---
+title: Docker 部署
+description: 拉取 PicImpact 发布镜像，迁移 PostgreSQL 并启动生产容器。
+---
+
+## 准备配置
+
+在部署服务器上安装 Docker Engine 28 或更高版本，并准备[部署所需的 PostgreSQL 和域名](/docs/deployment)。较旧的 Docker 版本存在同一局域网内的机器可以访问回环映射端口的[已知限制](https://docs.docker.com/engine/network/port-publishing/)。保存一个仅部署账户可读的环境文件，例如 `/etc/picimpact/picimpact.env`：
+
+```dotenv
+DATABASE_URL=postgresql://picimpact:REPLACE_ME@db.example.com:5432/picimpact
+BETTER_AUTH_SECRET=REPLACE_WITH_A_LONG_RANDOM_SECRET
+BETTER_AUTH_URL=https://photos.example.com
+```
+
+替换全部示例值。数据库地址必须从容器内可达：容器里的 `127.0.0.1` 指的是容器自己，不是宿主机。如果 PostgreSQL 也在 Docker 中，可将迁移容器和应用容器都接入数据库所在的自定义网络，并将连接串主机名设置为数据库的服务名或网络别名。不要为了让容器访问数据库而把 PostgreSQL 端口公开到互联网。
+
+## 拉取发布镜像并迁移数据库
+
+从 [Docker Hub 标签列表](https://hub.docker.com/r/besscroft/picimpact/tags)选择一个已发布的 v4 版本，将 `REPLACE_WITH_V4_TAG` 替换为该标签。若列表中还没有 v4，请等待该版本发布，不要用 `latest` 或 `dev` 替代。不需要下载源码或自行构建镜像。
+
+```sh
+IMAGE=besscroft/picimpact:REPLACE_WITH_V4_TAG
+docker pull "$IMAGE"
+
+docker run --rm \
+  --env-file /etc/picimpact/picimpact.env \
+  "$IMAGE" node dist/server/migrate.js
+```
+
+若数据库位于自定义网络中，在 `"$IMAGE"` 前加上 `--network <网络名>`。确认迁移成功后再启动应用。升级前先备份，并用同一个新标签执行迁移和替换容器。
+
+## 启动生产容器
+
+```sh
+docker run -d --name picimpact --restart unless-stopped \
+  --env-file /etc/picimpact/picimpact.env \
+  -p 127.0.0.1:8787:8787 \
+  "$IMAGE"
+```
+
+生产镜像同时运行 Web 服务和图片处理器。这里把容器的 `8787` 只映射到宿主机回环地址，供同机反向代理访问。若宿主机端口已被占用，可改成 `127.0.0.1:18787:8787`，并同步修改反代目标。和迁移容器一样，必要时为应用添加数据库网络参数。
+
+在部署服务器上运行 `curl -fsS http://127.0.0.1:8787/api/health` 检查容器响应；排错时查看 `docker logs picimpact`。接着配置 HTTPS 反向代理；使用 1Panel 的请继续阅读 [1Panel + Nginx 反向代理](/docs/1panel)。正式域名可用后，完成[部署后初始化](/docs/getting-started)。

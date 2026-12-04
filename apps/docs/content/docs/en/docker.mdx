@@ -1,0 +1,44 @@
+---
+title: Deploy with Docker
+description: Pull a PicImpact release image, migrate PostgreSQL, and run the production container.
+---
+
+## Prepare configuration
+
+Install Docker Engine 28 or later on the deployment server and prepare [PostgreSQL and a domain](/en/docs/deployment). In older Docker releases, [hosts on the same network segment can reach ports published to loopback](https://docs.docker.com/engine/network/port-publishing/). Store an environment file such as `/etc/picimpact/picimpact.env`, readable only by the deployment account:
+
+```dotenv
+DATABASE_URL=postgresql://picimpact:REPLACE_ME@db.example.com:5432/picimpact
+BETTER_AUTH_SECRET=REPLACE_WITH_A_LONG_RANDOM_SECRET
+BETTER_AUTH_URL=https://photos.example.com
+```
+
+Replace all example values. The database must be reachable from the containers: `127.0.0.1` inside a container points to that container, not the host. If PostgreSQL also runs in Docker, join both the migration and application containers to its user-defined network and use the database service name or network alias in the connection string. Do not expose PostgreSQL to the internet just to connect the containers.
+
+## Pull the release image and migrate PostgreSQL
+
+Choose a published v4 tag from the [Docker Hub tag list](https://hub.docker.com/r/besscroft/picimpact/tags) and replace `REPLACE_WITH_V4_TAG` below. If no v4 tag is listed yet, wait for the release rather than substituting `latest` or `dev`. You do not need the source code or a local build.
+
+```sh
+IMAGE=besscroft/picimpact:REPLACE_WITH_V4_TAG
+docker pull "$IMAGE"
+
+docker run --rm \
+  --env-file /etc/picimpact/picimpact.env \
+  "$IMAGE" node dist/server/migrate.js
+```
+
+If PostgreSQL uses a user-defined Docker network, add `--network <network-name>` before `"$IMAGE"`. Start the app only after migrations succeed. On upgrades, back up first and use the same new tag to run migrations and replace the application container.
+
+## Start the production container
+
+```sh
+docker run -d --name picimpact --restart unless-stopped \
+  --env-file /etc/picimpact/picimpact.env \
+  -p 127.0.0.1:8787:8787 \
+  "$IMAGE"
+```
+
+The production image starts both the web server and the image processor. This mapping publishes container port `8787` only on the host loopback interface for a reverse proxy on the same server. If the host port is in use, use `127.0.0.1:18787:8787` and change the proxy target accordingly. Add the database network flag to the application container too, if needed.
+
+On the deployment server, run `curl -fsS http://127.0.0.1:8787/api/health` and check `docker logs picimpact` when troubleshooting. Set up an HTTPS reverse proxy next. For 1Panel, follow [1Panel + Nginx reverse proxy](/en/docs/1panel). Once your public domain works, complete the [post-deployment checklist](/en/docs/getting-started).
