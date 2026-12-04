@@ -2,18 +2,20 @@
 
 import { libraryDimensions, type LibraryDimension, type LibraryFilter, type LibraryGroup, type LibraryOverview } from "../library";
 import type { Database } from "./db";
-import { albums, configs, images, imagesAlbumsRelation } from "./db/schema";
+import { albums, configs, images, imagesAlbumsRelation, photoJobs, photoResources, photoSources, photoTaskItems } from "./db/schema";
 import {
   BACKUP_FORMAT,
-  BACKUP_VERSION_V1,
+  BACKUP_VERSION,
   type BackupJsonValue,
   type BackupAlbumRecord,
   type BackupConfigRecord,
-  type BackupEnvelopeV1,
+  type BackupEnvelope,
   type BackupImageAlbumRelationRecord,
   type BackupImageRecord,
   type BackupImportResult,
-  type BackupPayloadV1,
+  type BackupImportMode,
+  type BackupImportPayload,
+  type BackupPayload,
   type BackupSource,
 } from "./backup/types";
 import { parseBackupEnvelope } from "./backup/format";
@@ -150,8 +152,8 @@ export interface PicImpactStore {
     album?: string,
   ): Promise<PublicImageNeighbors>;
   getDashboard(): Promise<DashboardData>;
-  exportSnapshot(): Promise<BackupPayloadV1>;
-  importSnapshot(payload: BackupPayloadV1): Promise<BackupImportResult["entities"]>;
+  exportSnapshot(): Promise<BackupPayload>;
+  importSnapshot(payload: BackupImportPayload): Promise<BackupImportResult["entities"]>;
 }
 
 function nowIso() {
@@ -1097,23 +1099,25 @@ export class DrizzlePicImpactStore implements PicImpactStore {
     return rows[0]?.id ?? crypto.randomUUID();
   }
 
-  async exportSnapshot(): Promise<BackupPayloadV1> {
-    const [configRecords, albumRecords, imageRecords, relationRecords] = await Promise.all([
-      this.listConfigs(),
-      this.listAlbums(),
-      this.listImages(),
-      this.db.select().from(imagesAlbumsRelation).orderBy(asc(imagesAlbumsRelation.imageId)),
-    ]);
-    return {
-      configs: configRecords,
-      albums: albumRecords,
-      images: imageRecords,
-      imageAlbumRelations: relationRecords,
-    };
+  async exportSnapshot(): Promise<BackupPayload> {
+    return this.db.transaction(async (tx) => ({
+      configs: (await tx.select().from(configs).orderBy(asc(configs.config_key))).map(asConfigRecord),
+      albums: (await tx.select().from(albums).orderBy(asc(albums.album_value))).map(asAlbumRecord),
+      images: (await tx.select().from(images).orderBy(asc(images.id))).map(asImageRecord),
+      imageAlbumRelations: await tx.select().from(imagesAlbumsRelation).orderBy(asc(imagesAlbumsRelation.imageId), asc(imagesAlbumsRelation.album_value)),
+      photoSources: await tx.select().from(photoSources).orderBy(asc(photoSources.imageId)),
+      photoResources: await tx.select().from(photoResources).orderBy(asc(photoResources.imageId), asc(photoResources.kind)),
+    }), { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 
-  async importSnapshot(payload: BackupPayloadV1) {
-    const existing = await this.exportSnapshot();
+  async importSnapshot(payload: BackupImportPayload) {
+    const imageIds = payload.images.map((image) => image.id);
+    const [existingConfigs, existingAlbums, existingImages, existingImageRelations] = await Promise.all([
+      payload.configs.length ? this.listConfigs() : [],
+      payload.albums.length ? this.listAlbums() : [],
+      payload.images.length ? this.listImages() : [],
+      imageIds.length ? this.db.select().from(imagesAlbumsRelation).where(inArray(imagesAlbumsRelation.imageId, imageIds)) : [],
+    ]);
     await this.db.transaction(async (tx) => {
       for (const config of payload.configs) {
         await tx
@@ -1131,7 +1135,8 @@ export class DrizzlePicImpactStore implements PicImpactStore {
             set: {
               config_value: config.config_value,
               detail: config.detail,
-              updatedAt: config.updatedAt ? new Date(config.updatedAt) : new Date(),
+              createdAt: new Date(config.createdAt),
+              updatedAt: config.updatedAt ? new Date(config.updatedAt) : null,
             },
           });
       }
@@ -1162,7 +1167,7 @@ export class DrizzlePicImpactStore implements PicImpactStore {
               image_sorting: album.image_sorting,
               del: album.del,
               createdAt: new Date(album.createdAt),
-              updatedAt: album.updatedAt ? new Date(album.updatedAt) : new Date(),
+              updatedAt: album.updatedAt ? new Date(album.updatedAt) : null,
             },
           });
       }
@@ -1218,15 +1223,29 @@ export class DrizzlePicImpactStore implements PicImpactStore {
               sort: image.sort,
               del: image.del,
               createdAt: new Date(image.createdAt),
-              updatedAt: image.updatedAt ? new Date(image.updatedAt) : new Date(),
+              updatedAt: image.updatedAt ? new Date(image.updatedAt) : null,
             },
           });
       }
-      const imageIds = payload.images.map((image) => image.id);
       if (imageIds.length > 0) {
         await tx
           .delete(imagesAlbumsRelation)
           .where(inArray(imagesAlbumsRelation.imageId, imageIds));
+        if (payload.photoSources && payload.photoResources) {
+          const incomingRevisions = new Map(payload.photoSources.map((source) => [source.imageId, source.revision]));
+          const jobs = await tx.select({ imageId: photoJobs.imageId, revision: photoJobs.revision, batchId: photoJobs.batchId }).from(photoJobs)
+            .where(inArray(photoJobs.imageId, imageIds)).for("update");
+          const staleJobs = jobs.filter((job) => job.revision !== incomingRevisions.get(job.imageId));
+          for (const job of staleJobs) {
+            if (job.batchId) await tx.update(photoTaskItems).set({ state: "cancelled", token: null, leaseUntil: null })
+              .where(and(eq(photoTaskItems.batchId, job.batchId), eq(photoTaskItems.imageId, job.imageId), eq(photoTaskItems.state, "queued")));
+          }
+          if (staleJobs.length) await tx.delete(photoJobs).where(inArray(photoJobs.imageId, staleJobs.map((job) => job.imageId)));
+          await tx.delete(photoResources).where(inArray(photoResources.imageId, imageIds));
+          await tx.delete(photoSources).where(inArray(photoSources.imageId, imageIds));
+          if (payload.photoSources.length) await tx.insert(photoSources).values(payload.photoSources);
+          if (payload.photoResources.length) await tx.insert(photoResources).values(payload.photoResources);
+        }
       }
       if (payload.imageAlbumRelations.length > 0) {
         await tx
@@ -1236,41 +1255,40 @@ export class DrizzlePicImpactStore implements PicImpactStore {
       }
     });
 
-    const existingRelations = new Set(existing.imageAlbumRelations.map(relationKey));
+    const existingRelations = new Set(existingImageRelations.map(relationKey));
     const incomingRelations = new Set(payload.imageAlbumRelations.map(relationKey));
     return {
-      configs: countEntities(payload.configs, existing.configs, "config_key"),
-      albums: countEntities(payload.albums, existing.albums, "album_value"),
-      images: countEntities(payload.images, existing.images, "id"),
+      configs: countEntities(payload.configs, existingConfigs, "config_key"),
+      albums: countEntities(payload.albums, existingAlbums, "album_value"),
+      images: countEntities(payload.images, existingImages, "id"),
       imageAlbumRelations: {
         totalCount: payload.imageAlbumRelations.length,
         addedCount: [...incomingRelations].filter((key) => !existingRelations.has(key)).length,
         unchangedCount: [...incomingRelations].filter((key) => existingRelations.has(key)).length,
-        replacedImageCount: new Set(payload.imageAlbumRelations.map((relation) => relation.imageId))
-          .size,
+        replacedImageCount: new Set(existingImageRelations.map((relation) => relation.imageId)).size,
         removedCount: [...existingRelations].filter((key) => !incomingRelations.has(key)).length,
       },
     };
   }
 }
 
-export async function exportBackup(store: PicImpactStore): Promise<BackupEnvelopeV1> {
+export async function exportBackup(store: PicImpactStore): Promise<BackupEnvelope> {
   return {
     format: BACKUP_FORMAT,
-    version: BACKUP_VERSION_V1,
+    version: BACKUP_VERSION,
     exportedAt: nowIso(),
     source: store.getSource(),
     payload: await store.exportSnapshot(),
   };
 }
 
-export async function importBackup(store: PicImpactStore, input: unknown) {
-  const { envelope, preview } = parseBackupEnvelope(input);
+export async function importBackup(store: PicImpactStore, input: unknown, mode: BackupImportMode) {
+  const { envelope, preview } = parseBackupEnvelope(input, mode);
   const entities = await store.importSnapshot(envelope.payload);
   const importedAt = nowIso();
   return {
     format: BACKUP_FORMAT,
-    version: BACKUP_VERSION_V1,
+    version: envelope.version,
     importedAt,
     source: envelope.source,
     counts: preview.counts,

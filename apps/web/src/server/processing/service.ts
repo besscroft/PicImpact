@@ -105,7 +105,7 @@ export class ProcessingService {
       const originalUrl = videoOnly ? null : mediaUrl(image.id, "original");
       const previewUrl = thumbnail
         ? mediaUrl(image.id, "thumbnail", thumbnail.version)
-        : image.preview_url ?? (image.url || job?.status === "failed" || job?.status === "cancelled" ? originalUrl : null);
+        : image.preview_url ?? (image.url || !job || job.status === "failed" || job.status === "cancelled" ? originalUrl : null);
       return {
         id: image.id, url: originalUrl,
         video_url: videoOnly || source.videoKey ? mediaUrl(image.id, "video") : image.video_url ?? null,

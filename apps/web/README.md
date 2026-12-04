@@ -2,7 +2,7 @@
 
 `apps/web` is the v4 web rewrite foundation. It intentionally keeps the first
 release small: photos (the v3 `images` domain), albums, configuration, and the
-v3 backup bridge.
+backup and migration tools.
 
 ## Stack
 
@@ -260,11 +260,18 @@ task are skipped during scheduling.
 
 ## Backup compatibility
 
-The API uses the `picimpact-backup` version 1 envelope with the V4 record schema:
+In **配置 → 备份与迁移**, use **从v3备份导入** for Prisma backups from v3
+(`picimpact-backup` format version 1). It imports only albums, photo records,
+and their album links. Removed v3 fields and all v3 settings are ignored.
+Existing photo URLs are retained; the import does not copy files or configure storage.
 
-- `POST /api/backup/import/preview`
-- `POST /api/backup/import`
-- `GET /api/backup/export`
+Use **备份数据** to download a current backup (`picimpact-backup` format version 2)
+and **导入数据** to restore it. It contains site and storage settings, albums,
+photo records and links, and managed photo source and derivative indexes.
+Keep the backup private because it can contain storage credentials. Restore the
+object storage separately; media files, account data, and processing tasks are
+not included. Imports update matching records and replace links for imported
+photos; they do not remove other albums or photos.
 
-Authentication records, daily materialized data, and object storage files stay
-out of this contract, matching the v3 export scope.
+- Current: `GET /api/backup/export`, `POST /api/backup/import/preview`, `POST /api/backup/import`
+- v3: `POST /api/backup/import/v3/preview`, `POST /api/backup/import/v3`

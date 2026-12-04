@@ -1,18 +1,22 @@
 import { z } from "zod";
 import { isStorageId } from "../../storage-provider";
+import { RESOURCE_KINDS } from "../processing/model";
 
 import {
   BACKUP_FORMAT,
-  BACKUP_VERSION_V1,
-  type BackupEnvelopeV1,
+  BACKUP_VERSION,
+  LEGACY_BACKUP_VERSION,
+  type BackupEnvelope,
+  type BackupImportMode,
+  type BackupImportPayload,
   type BackupJsonValue,
   type BackupPreviewCounts,
   type BackupPreviewData,
-  type BackupSource,
   type BackupValidationIssue,
 } from "./types";
 
-const includedScope = ["configs", "albums", "images", "imageAlbumRelations"] as const;
+const migrationScope = ["albums", "images", "imageAlbumRelations"] as const;
+const includedScope = ["configs", ...migrationScope, "photoSources", "photoResources"] as const;
 const excludedScope = [
   "user",
   "session",
@@ -22,6 +26,10 @@ const excludedScope = [
   "verification",
   "admin_task_runs",
   "daily_images",
+  "photo_jobs",
+  "photo_task_batches",
+  "photo_task_items",
+  "photo_uploads",
 ] as const;
 
 const emptyCounts: BackupPreviewCounts = {
@@ -46,7 +54,7 @@ const backupJsonSchema: z.ZodType<BackupJsonValue> = z.lazy(() =>
   ]),
 );
 
-const backupSourceSchema: z.ZodType<BackupSource> = z
+const backupSourceSchema = z
   .object({
     orm: z.enum(["prisma", "drizzle", "unknown"]),
     database: z.literal("postgresql"),
@@ -113,24 +121,66 @@ const backupImageAlbumRelationRecordSchema = z
   })
   .strict();
 
-const backupEnvelopeV1Schema: z.ZodType<BackupEnvelopeV1> = z
+const photoSourceSchema = z.strictObject({
+  imageId: z.string().min(1),
+  provider: z.string().refine(isStorageId),
+  location: z.string().min(1),
+  key: z.string().min(1),
+  size: z.number().int().nonnegative(),
+  etag: z.string(),
+  modified: z.string(),
+  mime: z.string().min(1),
+  filename: z.string().min(1),
+  videoKey: z.string().nullable(),
+  videoMime: z.string().nullable(),
+  revision: z.string().min(1),
+});
+
+const photoResourceSchema = z.strictObject({
+  imageId: z.string().min(1),
+  kind: z.enum(RESOURCE_KINDS),
+  revision: z.string().min(1),
+  version: z.string().min(1),
+  location: z.string().nullable(),
+  key: z.string().nullable(),
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+});
+
+const envelopeFields = { format: z.literal(BACKUP_FORMAT), exportedAt: isoDateStringSchema };
+const backupEnvelopeSchema: z.ZodType<BackupEnvelope> = z
   .object({
-    format: z.literal(BACKUP_FORMAT),
-    version: z.literal(BACKUP_VERSION_V1),
-    exportedAt: isoDateStringSchema,
-    source: backupSourceSchema,
+    ...envelopeFields,
+    version: z.literal(BACKUP_VERSION),
+    source: backupSourceSchema.extend({ orm: z.literal("drizzle") }),
     payload: z
       .object({
         configs: z.array(backupConfigRecordSchema),
         albums: z.array(backupAlbumRecordSchema),
         images: z.array(backupImageRecordSchema),
         imageAlbumRelations: z.array(backupImageAlbumRelationRecordSchema),
+        photoSources: z.array(photoSourceSchema),
+        photoResources: z.array(photoResourceSchema),
       })
       .strict(),
   })
   .strict();
 
-function createPreviewData(partial?: Partial<BackupPreviewData>): BackupPreviewData {
+const v3EnvelopeSchema = z.strictObject({
+  ...envelopeFields,
+  version: z.literal(LEGACY_BACKUP_VERSION),
+  source: backupSourceSchema.extend({ orm: z.literal("prisma") }),
+  payload: z.strictObject({
+    configs: z.unknown().optional(),
+    albums: z.array(z.object(backupAlbumRecordSchema.shape)),
+    images: z.array(z.object(backupImageRecordSchema.omit({ storage_id: true }).shape)),
+    imageAlbumRelations: z.array(backupImageAlbumRelationRecordSchema),
+  }).transform(({ albums, images, imageAlbumRelations }) => ({
+    configs: [], albums, images, imageAlbumRelations,
+  })),
+});
+
+function createPreviewData(mode: BackupImportMode, partial?: Partial<BackupPreviewData>): BackupPreviewData {
   return {
     valid: false,
     format: null,
@@ -138,8 +188,8 @@ function createPreviewData(partial?: Partial<BackupPreviewData>): BackupPreviewD
     exportedAt: null,
     source: null,
     scope: {
-      included: [...includedScope],
-      excluded: [...excludedScope],
+      included: mode === "v3" ? [...migrationScope] : [...includedScope],
+      excluded: mode === "v3" ? ["configs", "photoSources", "photoResources", ...excludedScope] : [...excludedScope],
     },
     counts: emptyCounts,
     warnings: [],
@@ -198,22 +248,22 @@ function appendDuplicateIssues<T>(
   });
 }
 
-function getPreviewCounts(envelope: BackupEnvelopeV1): BackupPreviewCounts {
+function getPreviewCounts(payload: BackupImportPayload): BackupPreviewCounts {
   return {
-    configs: envelope.payload.configs.length,
-    albums: envelope.payload.albums.length,
-    images: envelope.payload.images.length,
-    imageAlbumRelations: envelope.payload.imageAlbumRelations.length,
+    configs: payload.configs.length,
+    albums: payload.albums.length,
+    images: payload.images.length,
+    imageAlbumRelations: payload.imageAlbumRelations.length,
   };
 }
 
 function appendRelationReferenceIssues(
-  envelope: BackupEnvelopeV1,
+  payload: BackupImportPayload,
   issues: BackupValidationIssue[],
 ) {
-  const imageIds = new Set(envelope.payload.images.map((item) => item.id));
-  const albumValues = new Set(envelope.payload.albums.map((item) => item.album_value));
-  envelope.payload.imageAlbumRelations.forEach((relation, index) => {
+  const imageIds = new Set(payload.images.map((item) => item.id));
+  const albumValues = new Set(payload.albums.map((item) => item.album_value));
+  payload.imageAlbumRelations.forEach((relation, index) => {
     if (!imageIds.has(relation.imageId)) {
       issues.push({
         path: `$.payload.imageAlbumRelations[${index}].imageId`,
@@ -227,23 +277,31 @@ function appendRelationReferenceIssues(
       });
     }
   });
+  const sources = payload.photoSources ?? [];
+  const resources = payload.photoResources ?? [];
+  const sourceIds = new Set(sources.map((item) => item.imageId));
+  appendDuplicateIssues(issues, sources, (item) => item.imageId, (index) => `$.payload.photoSources[${index}].imageId`, "photo source");
+  appendDuplicateIssues(issues, sources, (item) => JSON.stringify([item.location, item.key]), (index) => `$.payload.photoSources[${index}].key`, "source object");
+  appendDuplicateIssues(issues, resources, (item) => JSON.stringify([item.imageId, item.kind]), (index) => `$.payload.photoResources[${index}]`, "photo resource");
+  sources.forEach((source, index) => {
+    if (!imageIds.has(source.imageId)) issues.push({
+      path: `$.payload.photoSources[${index}].imageId`, message: "Source image is missing from the backup",
+    });
+  });
+  resources.forEach((resource, index) => {
+    if (!sourceIds.has(resource.imageId)) issues.push({
+      path: `$.payload.photoResources[${index}].imageId`, message: "Photo source is missing from the backup",
+    });
+  });
 }
 
-function buildWarnings(envelope: BackupEnvelopeV1): string[] {
-  const warnings = [
-    "This backup includes sensitive configuration values such as storage credentials and secret keys.",
-    "Authentication data, sessions, passkeys, and other Better Auth tables are excluded.",
-    "Object storage files are not included; only database records and URLs are backed up.",
-  ];
-  if (envelope.source.orm === "unknown") {
-    warnings.push(
-      "The backup source ORM is marked as unknown; import still uses the versioned PicImpact contract.",
-    );
-  }
-  return warnings;
+function buildWarnings(mode: BackupImportMode): string[] {
+  return mode === "v3"
+    ? ["不会导入 v3 的站点设置、存储配置或账号。", "仅迁移图片记录和原有链接，不复制图片文件。"]
+    : ["备份含站点配置，可能包含存储密钥，请妥善保管。", "不包含账号、处理任务或对象存储中的文件。"];
 }
 
-export function parseBackupEnvelope(input: unknown) {
+export function parseBackupEnvelope(input: unknown, mode: BackupImportMode = "current") {
   const baseResult = z
     .object({
       format: z.string().nullable().optional(),
@@ -256,7 +314,7 @@ export function parseBackupEnvelope(input: unknown) {
   if (!baseResult.success) {
     throw new BackupValidationError(
       "Invalid backup package",
-      createPreviewData({ issues: zodIssuesToValidationIssues(baseResult.error) }),
+      createPreviewData(mode, { issues: zodIssuesToValidationIssues(baseResult.error) }),
     );
   }
 
@@ -264,7 +322,7 @@ export function parseBackupEnvelope(input: unknown) {
   if (base.format !== BACKUP_FORMAT) {
     throw new BackupValidationError(
       "Unsupported backup format",
-      createPreviewData({
+      createPreviewData(mode, {
         format: base.format ?? null,
         version: base.version ?? null,
         exportedAt: base.exportedAt ?? null,
@@ -273,10 +331,11 @@ export function parseBackupEnvelope(input: unknown) {
       }),
     );
   }
-  if (base.version !== BACKUP_VERSION_V1) {
+  const expectedVersion = mode === "v3" ? LEGACY_BACKUP_VERSION : BACKUP_VERSION;
+  if (base.version !== expectedVersion) {
     throw new BackupValidationError(
       "Unsupported backup version",
-      createPreviewData({
+      createPreviewData(mode, {
         format: base.format,
         version: base.version ?? null,
         exportedAt: base.exportedAt ?? null,
@@ -284,18 +343,18 @@ export function parseBackupEnvelope(input: unknown) {
         issues: [
           {
             path: "$.version",
-            message: `Only backup version ${BACKUP_VERSION_V1} is supported`,
+            message: mode === "v3" ? "请选择 v3 导出的备份文件。" : "请选择新版备份文件；v3 备份请使用「从v3备份导入」。",
           },
         ],
       }),
     );
   }
 
-  const envelopeResult = backupEnvelopeV1Schema.safeParse(input);
+  const envelopeResult = (mode === "v3" ? v3EnvelopeSchema : backupEnvelopeSchema).safeParse(input);
   if (!envelopeResult.success) {
     throw new BackupValidationError(
       "Invalid backup package",
-      createPreviewData({
+      createPreviewData(mode, {
         format: base.format,
         version: base.version,
         exportedAt: base.exportedAt ?? null,
@@ -331,20 +390,20 @@ export function parseBackupEnvelope(input: unknown) {
   appendDuplicateIssues(
     semanticIssues,
     envelope.payload.imageAlbumRelations,
-    (item) => `${item.imageId}::${item.album_value}`,
+    (item) => JSON.stringify([item.imageId, item.album_value]),
     (index) => `$.payload.imageAlbumRelations[${index}]`,
     "image-album relation",
   );
-  appendRelationReferenceIssues(envelope, semanticIssues);
+  appendRelationReferenceIssues(envelope.payload, semanticIssues);
 
-  const preview = createPreviewData({
+  const preview = createPreviewData(mode, {
     valid: semanticIssues.length === 0,
     format: envelope.format,
     version: envelope.version,
     exportedAt: envelope.exportedAt,
     source: envelope.source,
-    counts: getPreviewCounts(envelope),
-    warnings: buildWarnings(envelope),
+    counts: getPreviewCounts(envelope.payload),
+    warnings: buildWarnings(mode),
     issues: semanticIssues,
   });
   if (semanticIssues.length > 0) {

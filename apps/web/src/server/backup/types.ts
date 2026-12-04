@@ -1,5 +1,9 @@
+import type { Resource, Source } from "../processing/repository";
+
 export const BACKUP_FORMAT = "picimpact-backup" as const;
-export const BACKUP_VERSION_V1 = 1 as const;
+export const LEGACY_BACKUP_VERSION = 1 as const;
+export const BACKUP_VERSION = 2 as const;
+export type BackupImportMode = "current" | "v3";
 
 export type BackupOrm = "prisma" | "drizzle" | "unknown";
 export type BackupDatabase = "postgresql";
@@ -69,19 +73,24 @@ export type BackupImageAlbumRelationRecord = {
   album_value: string;
 };
 
-export type BackupPayloadV1 = {
+export type BackupPayload = {
   configs: BackupConfigRecord[];
   albums: BackupAlbumRecord[];
   images: BackupImageRecord[];
   imageAlbumRelations: BackupImageAlbumRelationRecord[];
+  photoSources: Source[];
+  photoResources: Resource[];
 };
 
-export type BackupEnvelopeV1 = {
+type MediaFields = Pick<BackupPayload, "photoSources" | "photoResources">;
+export type BackupImportPayload = Omit<BackupPayload, keyof MediaFields> & Partial<MediaFields>;
+
+export type BackupEnvelope = {
   format: typeof BACKUP_FORMAT;
-  version: typeof BACKUP_VERSION_V1;
+  version: typeof BACKUP_VERSION;
   exportedAt: string;
   source: BackupSource;
-  payload: BackupPayloadV1;
+  payload: BackupPayload;
 };
 
 export type BackupValidationIssue = {
@@ -127,7 +136,7 @@ export type BackupRelationImportStats = {
 
 export type BackupImportResult = {
   format: typeof BACKUP_FORMAT;
-  version: typeof BACKUP_VERSION_V1;
+  version: typeof BACKUP_VERSION | typeof LEGACY_BACKUP_VERSION;
   importedAt: string;
   source: BackupSource;
   counts: BackupPreviewCounts;

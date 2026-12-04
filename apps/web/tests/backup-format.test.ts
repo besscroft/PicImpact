@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { BackupValidationError, parseBackupEnvelope } from "../src/server/backup/format";
 
-const validEnvelope = {
+const v3Envelope = {
   format: "picimpact-backup",
   version: 1,
   exportedAt: "2026-11-24T00:00:00.000Z",
@@ -26,6 +26,9 @@ const validEnvelope = {
         sort: 0,
         license: null,
         image_sorting: 1,
+        theme: "1",
+        random_show: 0,
+        daily_weight: 7,
         del: 0,
         createdAt: "2026-11-24T00:00:00.000Z",
         updatedAt: null,
@@ -60,8 +63,21 @@ const validEnvelope = {
   },
 };
 
+const { theme, random_show, daily_weight, ...currentAlbum } = v3Envelope.payload.albums[0]!;
+const validEnvelope = {
+  ...v3Envelope,
+  version: 2,
+  source: { orm: "drizzle", database: "postgresql" },
+  payload: {
+    ...v3Envelope.payload,
+    albums: [currentAlbum],
+    photoSources: [],
+    photoResources: [],
+  },
+};
+
 describe("backup contract", () => {
-  it("previews a valid v1 envelope with stable counts", () => {
+  it("previews a valid current envelope with stable counts", () => {
     const result = parseBackupEnvelope(validEnvelope);
 
     expect(result.preview.valid).toBe(true);
@@ -75,7 +91,7 @@ describe("backup contract", () => {
   });
 
   it("rejects removed album settings rather than importing them", () => {
-    const album = { ...validEnvelope.payload.albums[0], theme: "1", random_show: 0, daily_weight: 7 };
+    const album = { ...currentAlbum, theme, random_show, daily_weight };
     expect(() => parseBackupEnvelope({
       ...validEnvelope,
       payload: { ...validEnvelope.payload, albums: [album] },
@@ -110,8 +126,22 @@ describe("backup contract", () => {
   });
 
   it("rejects unsupported versions before touching storage", () => {
-    expect(() => parseBackupEnvelope({ ...validEnvelope, version: 2 })).toThrow(
+    expect(() => parseBackupEnvelope({ ...validEnvelope, version: 99 })).toThrow(
       "Unsupported backup version",
     );
+  });
+
+  it("rejects a managed resource without its photo source", () => {
+    const photoResources = [{
+      imageId: "photo-1", kind: "thumbnail", revision: "revision", version: "1",
+      location: "bucket", key: "thumb.avif", width: 640, height: 480,
+    }];
+    expect(() => parseBackupEnvelope({
+      ...validEnvelope, payload: { ...validEnvelope.payload, photoResources },
+    })).toThrow(expect.objectContaining({
+      preview: expect.objectContaining({ issues: [expect.objectContaining({
+        path: "$.payload.photoResources[0].imageId",
+      })] }),
+    }));
   });
 });

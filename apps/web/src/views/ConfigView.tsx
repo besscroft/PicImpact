@@ -1,4 +1,4 @@
-import { ChevronRight, Database, Plus } from "@lucide/solid";
+import { ChevronRight, Database, Download, FolderInput, Plus, Upload } from "@lucide/solid";
 import { FilePenLineIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/solid/field";
@@ -25,6 +25,7 @@ import {
 } from "../storage-provider";
 import { getJson } from "../api";
 import { applySiteConfig } from "../site";
+import type { BackupImportMode, BackupPreviewData } from "../server/backup/types";
 import {
   SaveButton,
   ChoiceSelect,
@@ -296,11 +297,15 @@ function StorageDetailRow(props: { label: string; value: string }) {
   );
 }
 
-export function ConfigView() {
+export function ConfigView(props: { onImported: () => Promise<void> }) {
+  const [siteRevision, setSiteRevision] = createSignal(0);
   return (
     <section class="grid max-w-[900px] gap-5">
-      <SiteConfigPanel />
-      <BackupPanel />
+      <SiteConfigPanel revision={siteRevision()} />
+      <BackupPanel onImported={(mode) => {
+        if (mode === "current") setSiteRevision((revision) => revision + 1);
+        return props.onImported();
+      }} />
     </section>
   );
 }
@@ -384,7 +389,7 @@ function SiteConfigSkeleton() {
   );
 }
 
-function SiteConfigPanel() {
+function SiteConfigPanel(props: { revision: number }) {
   const [draft, setDraft] = createSignal<SiteConfigDraft>({
     title: "",
     faviconUrl: "",
@@ -396,12 +401,14 @@ function SiteConfigPanel() {
   const [pending, setPending] = createSignal(false);
 
   createEffect(
-    () => true,
+    () => props.revision,
     () => {
       void (async () => {
+        setLoading(true);
         try {
           const response = await getJson<{ data: SiteConfigDraft }>("/api/site");
           setDraft(response.data);
+          applySiteConfig(response.data);
         } catch {
           toast.error("站点配置加载失败");
         } finally {
@@ -484,40 +491,41 @@ function SiteConfigPanel() {
   );
 }
 
-type ImportPreview = {
-  counts: Record<string, number>;
-  warnings: string[];
-  issues: { path: string; message: string }[];
-};
+const backupImportOptions = [
+  { mode: "v3", label: "从v3备份导入", endpoint: "/api/backup/import/v3", icon: FolderInput },
+  { mode: "current", label: "导入数据", endpoint: "/api/backup/import", icon: Upload },
+] as const;
 
-function BackupPanel() {
-  const [importPreview, setImportPreview] = createSignal<ImportPreview | null>(null);
-  const [importPayload, setImportPayload] = createSignal<unknown>(null);
-  const [fileName, setFileName] = createSignal<string | null>(null);
+function BackupPanel(props: { onImported: (mode: BackupImportMode) => Promise<void> }) {
+  const [selection, setSelection] = createSignal<{
+    option: (typeof backupImportOptions)[number];
+    name: string;
+    payload?: string;
+    preview?: BackupPreviewData;
+  }>();
   const [checking, setChecking] = createSignal(false);
   const [importing, setImporting] = createSignal(false);
+  const [exporting, setExporting] = createSignal(false);
+  const busy = () => checking() || importing() || exporting();
 
-  async function previewBackup(file: File) {
-    setImportPayload(null);
-    setImportPreview(null);
-    setFileName(file.name);
+  async function previewBackup(file: File, option: (typeof backupImportOptions)[number]) {
+    if (busy()) return;
+    setSelection({ option, name: file.name });
     setChecking(true);
     try {
-      const payload = JSON.parse(await file.text()) as unknown;
-      const response = await fetch("/api/backup/import/preview", {
+      const payload = await file.text();
+      const response = await fetch(`${option.endpoint}/preview`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: payload,
       });
-      const body = (await response.json()) as { data?: ImportPreview; details?: ImportPreview };
-      if (!response.ok) {
-        setImportPreview(body.details ?? null);
+      const body = (await response.json()) as { data?: BackupPreviewData; details?: BackupPreviewData };
+      if (!response.ok || !body.data?.valid) {
+        setSelection({ option, name: file.name, preview: body.details });
         toast.error("备份校验未通过");
         return;
       }
-      setImportPayload(payload);
-      setImportPreview(body.data ?? null);
-      toast.info("备份已解析，可确认导入");
+      setSelection({ option, name: file.name, payload, preview: body.data });
     } catch {
       toast.error("无法读取或校验备份，请检查 JSON 文件后重试");
     } finally {
@@ -526,20 +534,19 @@ function BackupPanel() {
   }
 
   async function importBackup() {
-    const payload = importPayload();
-    if (!payload || importing()) return;
+    const selected = selection();
+    if (!selected?.payload || busy()) return;
     setImporting(true);
     try {
-      const response = await fetch("/api/backup/import", {
+      const response = await fetch(selected.option.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: selected.payload,
       });
       if (!response.ok) throw new Error();
-      setImportPayload(null);
-      setImportPreview(null);
-      setFileName(null);
+      setSelection(undefined);
       toast.success("备份已导入");
+      await props.onImported(selected.option.mode);
     } catch {
       toast.error("备份导入失败");
     } finally {
@@ -547,46 +554,101 @@ function BackupPanel() {
     }
   }
 
+  async function downloadBackup() {
+    if (busy()) return;
+    setExporting(true);
+    try {
+      const response = await fetch("/api/backup/export");
+      if (!response.ok) throw new Error();
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "picimpact-backup.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast.error("备份下载失败");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
-    <section class={`${cardCls} grid grid-cols-[1fr_auto] gap-5 p-5 max-[760px]:grid-cols-1`}>
+    <section class={`${cardCls} grid gap-4 p-5`}>
       <div>
-        <div class={`mb-1.5 ${metaCls}`}>V3 BACKUP BRIDGE</div>
-        <h2 class="m-0 mb-1.5 text-lg font-semibold tracking-tight text-foreground">迁移旧数据</h2>
+        <h2 class="m-0 mb-1.5 text-lg font-semibold text-foreground">备份与迁移</h2>
         <p class="m-0 text-sm leading-relaxed text-muted-foreground">
-          支持 `picimpact-backup` v1，导入前先预览数量与校验告警。
+          v3 迁移仅保留相册、图片和绑定关系。新版备份另含配置及照片存储索引，不包含图片文件。
         </p>
       </div>
-      <div class="grid gap-1.5 justify-items-end max-[760px]:justify-items-start">
-        <div class="flex items-end gap-2.5 max-[760px]:items-center">
-          <FileInput
-            accept="application/json,.json"
-            disabled={checking() || importing()}
-            onReject={() => toast.error("请选择 JSON 备份文件")}
-            onValueChange={(_files, details) => {
-              const file = details.added[0];
-              if (file) void previewBackup(file);
-            }}
-          >
-            <FileInputTrigger class={btnOutline}>选择 JSON</FileInputTrigger>
-          </FileInput>
-          <Button class={btnOutline} disabled={!importPayload()} onClick={() => importBackup()}>
-            确认导入
-          </Button>
-        </div>
-        <Show when={fileName()}>
-          <span class={`max-w-full truncate ${metaCls}`}>{fileName()}</span>
-        </Show>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <Button class={btnPrimary} disabled={busy()} onClick={downloadBackup}>
+          <Download class="size-4" aria-hidden="true" />备份数据
+        </Button>
+        <For each={backupImportOptions}>
+          {(option) => (
+            <FileInput
+              class="w-auto"
+              accept="application/json,.json"
+              value={[]}
+              disabled={busy()}
+              onReject={() => toast.error("请选择 JSON 备份文件")}
+              onValueChange={(_files, details) => {
+                const file = details.added[0];
+                if (file) void previewBackup(file, option);
+              }}
+            >
+              <FileInputTrigger class={btnOutline}>
+                <option.icon class="size-4" aria-hidden="true" />{option.label}
+              </FileInputTrigger>
+            </FileInput>
+          )}
+        </For>
       </div>
-      <Show when={importPreview()}>
-        {(preview) => (
-          <div class="col-span-2 max-[760px]:col-span-1 grid grid-cols-4 gap-2.5 border-t border-border pt-4 max-[760px]:grid-cols-2">
-            <PreviewMetric label="Photos" value={preview().counts.images ?? 0} />
-            <PreviewMetric label="Albums" value={preview().counts.albums ?? 0} />
-            <PreviewMetric label="Config" value={preview().counts.configs ?? 0} />
-            <PreviewMetric
-              label="Relations"
-              value={preview().counts.imageAlbumRelations ?? 0}
-            />
+      <Show when={selection()}>
+        {(selected) => (
+          <div class="grid min-w-0 gap-3 border-t border-border pt-4">
+            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <strong class="text-sm font-medium">{selected().option.label}</strong>
+              <span class="min-w-0 max-w-full wrap-anywhere text-xs text-muted-foreground">{selected().name}</span>
+            </div>
+            <Show when={checking()}><span class={metaCls} role="status">正在校验备份…</span></Show>
+            <Show when={selected().preview}>
+              {(preview) => (
+                <>
+                  <Show when={preview().valid}>
+                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <PreviewMetric label="相册" value={preview().counts.albums} />
+                      <PreviewMetric label="图片" value={preview().counts.images} />
+                      <PreviewMetric label="绑定关系" value={preview().counts.imageAlbumRelations} />
+                      <Show when={selected().option.mode === "current"}>
+                        <PreviewMetric label="配置" value={preview().counts.configs} />
+                      </Show>
+                    </div>
+                    <ul class="m-0 grid gap-1 text-xs text-muted-foreground">
+                      <li>同标识记录会被更新，导入图片的相册绑定会被替换。</li>
+                      <For each={preview().warnings}>{(warning) => <li>{warning}</li>}</For>
+                    </ul>
+                  </Show>
+                  <Show when={preview().issues.length}>
+                    <ul class="m-0 grid gap-1 wrap-anywhere text-xs text-destructive">
+                      <For each={preview().issues.slice(0, 5)}>{(issue) => <li>{issue.path}: {issue.message}</li>}</For>
+                      <Show when={preview().issues.length > 5}><li>另有 {preview().issues.length - 5} 项问题</li></Show>
+                    </ul>
+                  </Show>
+                </>
+              )}
+            </Show>
+            <Show when={!checking()}>
+              <div class="flex flex-wrap gap-2">
+                <Show when={selected().payload}>
+                  <Button class={btnPrimary} disabled={busy()} onClick={importBackup}>
+                    {importing() ? "正在导入…" : "确认导入"}
+                  </Button>
+                </Show>
+                <Button class={btnOutline} disabled={busy()} onClick={() => setSelection(undefined)}>取消</Button>
+              </div>
+            </Show>
           </div>
         )}
       </Show>
@@ -615,7 +677,6 @@ type StorageField = {
   required?: boolean;
 };
 
-/* S3 字段与顺序对齐 v3；键名也与 v3 一致，备份导入后无需重填即可生效 */
 const S3_STORAGE_FIELDS: StorageField[] = [
   { key: "accesskey_id", label: "Access Key ID", hint: "阿里 OSS / AWS S3 的 AccessKey_ID", required: true },
   {

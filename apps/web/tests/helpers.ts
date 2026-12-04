@@ -26,7 +26,8 @@ import type {
   BackupImageAlbumRelationRecord,
   BackupImageRecord,
   BackupImportResult,
-  BackupPayloadV1,
+  BackupImportPayload,
+  BackupPayload,
   BackupSource,
 } from "../src/server/backup/types";
 import { encodePath, type ObjectStorage, type StoredObject } from "../src/server/storage";
@@ -269,16 +270,18 @@ export class MemoryPicImpactStore implements PicImpactStore {
     return createDashboardData(images, albums, this.relationValues());
   }
 
-  async exportSnapshot(): Promise<BackupPayloadV1> {
+  async exportSnapshot(): Promise<BackupPayload> {
     return {
       configs: await this.listConfigs(),
       albums: await this.listAlbums(),
       images: await this.listImages(),
       imageAlbumRelations: this.relationValues(),
+      photoSources: [],
+      photoResources: [],
     };
   }
 
-  async importSnapshot(payload: BackupPayloadV1) {
+  async importSnapshot(payload: BackupImportPayload) {
     const existing = await this.exportSnapshot();
     for (const config of payload.configs) await this.upsertConfig(config);
     for (const album of payload.albums) await this.upsertAlbum(album);

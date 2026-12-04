@@ -24,10 +24,6 @@ export type ResolvedStorage = {
 
 export type StorageResolver = (id?: string, snapshot?: Map<string, string>) => Promise<ResolvedStorage>;
 
-/**
- * S3 配置键 —— 与 v3 一致。v3 备份导入会原样写入 configs 表，键名对齐后
- * 迁移来的备份无需重新填写存储配置即可生效。
- */
 const S3_CONFIG_KEYS = [
   "accesskey_id",
   "accesskey_secret",

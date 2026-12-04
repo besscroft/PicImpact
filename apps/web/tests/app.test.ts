@@ -651,7 +651,7 @@ describe("PicImpact web API", () => {
     });
   });
 
-  it("resolves S3 storage from a v3 backup import without re-entering credentials", async () => {
+  it("restores S3 storage settings from a current backup", async () => {
     const store = new MemoryPicImpactStore();
     let captured: {
       bucket: string;
@@ -677,15 +677,14 @@ describe("PicImpact web API", () => {
       updatedAt: null,
     });
 
-    // v3 备份的 configs 原样进入 configs 表，键名与 v4 一致后即可直接生效
     const response = await app.request("http://localhost/api/backup/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         format: "picimpact-backup",
-        version: 1,
+        version: 2,
         exportedAt: "2026-11-24T00:00:00.000Z",
-        source: { orm: "prisma", database: "postgresql" },
+        source: { orm: "drizzle", database: "postgresql" },
         payload: {
           configs: [
             configRecord("accesskey_id", "v3-key"),
@@ -701,6 +700,8 @@ describe("PicImpact web API", () => {
           albums: [],
           images: [],
           imageAlbumRelations: [],
+          photoSources: [],
+          photoResources: [],
         },
       }),
     });
@@ -724,33 +725,73 @@ describe("PicImpact web API", () => {
     expect(await uploadStorage.get(uploadBody.object.key)).not.toBeNull();
   });
 
-  it("imports a valid v3 backup through the Hono route", async () => {
-    const app = createApp({ store: new MemoryPicImpactStore() });
-    const response = await app.request("http://localhost/api/backup/import", {
+  it("migrates only v3 albums, photos, and their relations", async () => {
+    const store = new MemoryPicImpactStore();
+    await store.upsertConfig({ config_key: "custom_title", config_value: "Keep me" });
+    const app = createApp({ store });
+    const timestamp = "2026-11-24T00:00:00.000Z";
+    await store.upsertImage({ id: "legacy-photo", url: "https://example.test/original.jpg" });
+    const request = (path: string, body: unknown) => app.request(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        format: "picimpact-backup",
-        version: 1,
-        exportedAt: "2026-11-24T00:00:00.000Z",
-        source: { orm: "prisma", database: "postgresql" },
-        payload: {
-          configs: [],
-          albums: [],
-          images: [],
-          imageAlbumRelations: [],
-        },
-      }),
+      body: JSON.stringify(body),
     });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      data: {
-        format: "picimpact-backup",
-        version: 1,
-        counts: { configs: 0, albums: 0, images: 0, imageAlbumRelations: 0 },
+    const image = (await store.listImages())[0]!;
+    const relation = { imageId: image.id, album_value: "travel" };
+    const v3 = {
+      format: "picimpact-backup", version: 1, exportedAt: timestamp,
+      source: { orm: "prisma", database: "postgresql" },
+      payload: {
+        configs: [{ config_key: "custom_title", config_value: "Do not restore" }],
+        albums: [{
+          album_value: "travel", name: "Travel", detail: null, show: 0,
+          sort: 0, license: null, image_sorting: 1, del: 0, createdAt: timestamp,
+          updatedAt: null, theme: "3", random_show: 0, daily_weight: 7,
+        }],
+        images: [image],
+        imageAlbumRelations: [relation],
       },
+    };
+
+    expect((await request("/api/backup/import", v3)).status).toBe(400);
+    const preview = await request("/api/backup/import/v3/preview", v3);
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({
+      data: { counts: { configs: 0, albums: 1, images: 1, imageAlbumRelations: 1 } },
     });
+    expect(await store.listAlbums()).toEqual([]);
+    const invalid = { ...v3, payload: { ...v3.payload, images: [] } };
+    expect((await request("/api/backup/import/v3", invalid)).status).toBe(400);
+    expect(await store.listAlbums()).toEqual([]);
+    const response = await request("/api/backup/import/v3", v3);
+    expect(response.status).toBe(200);
+    expect(await store.listConfigs()).toMatchObject([{ config_key: "custom_title", config_value: "Keep me" }]);
+    expect(await store.listAlbums()).toMatchObject([{ album_value: "travel", name: "Travel", show: 0 }]);
+    expect(await store.listImageRelations()).toEqual([relation]);
+    expect(await store.listImages()).toEqual([image]);
+  });
+
+  it("round-trips a current backup through the export and import routes", async () => {
+    const source = new MemoryPicImpactStore();
+    await source.upsertConfig({ config_key: "custom_title", config_value: "Current site" });
+    await source.upsertAlbum({ album_value: "travel", name: "Travel" });
+    await source.upsertImage({ id: "current-photo", storage_id: "s3", image_key: "original.jpg" });
+    await source.setImageAlbum("current-photo", "travel");
+    const exported = await createApp({ store: source }).request("/api/backup/export");
+    const body = await exported.text();
+    expect(exported.headers.get("content-disposition")).toContain("picimpact-backup-v2-");
+    expect(JSON.parse(body)).toMatchObject({ version: 2, payload: { photoSources: [], photoResources: [] } });
+
+    const destination = new MemoryPicImpactStore();
+    const app = createApp({ store: destination });
+    const request = (path: string) => app.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+    });
+    expect((await request("/api/backup/import/v3")).status).toBe(400);
+    expect((await request("/api/backup/import")).status).toBe(200);
+    expect(await destination.listConfigs()).toMatchObject([{ config_key: "custom_title", config_value: "Current site" }]);
+    expect(await destination.listImages()).toMatchObject([{ id: "current-photo", storage_id: "s3", image_key: "original.jpg" }]);
+    expect(await destination.listImageRelations()).toEqual([{ imageId: "current-photo", album_value: "travel" }]);
   });
 
   it("uploads an image to the configured object storage and serves it back", async () => {

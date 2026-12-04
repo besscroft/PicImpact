@@ -8,7 +8,7 @@ import { AVIF_PREVIEW, hasAvifBrand } from "../avif-preview";
 import { isLibraryDimension, libraryDimensions, type LibraryGroup } from "../library";
 import { isNamedStorage, isStorageId, isStorageProvider, type StorageProfile, type UploadStorage } from "../storage-provider";
 import { BackupValidationError, parseBackupEnvelope } from "./backup/format";
-import type { BackupImageRecord, BackupJsonValue } from "./backup/types";
+import type { BackupImageRecord, BackupImportMode, BackupJsonValue } from "./backup/types";
 import { encodePath, StorageWriteDeniedError, type ObjectStorage } from "./storage";
 import { listStorageProfiles, STORAGE_KEYS, STORAGE_LOCATION_KEYS, STORAGE_REQUIRED, storageProfileKey, storageValues, withS3LegacyFallbacks, type StorageResolver } from "./storage-config";
 import type { PicImpactStore } from "./store";
@@ -949,7 +949,7 @@ export function createApp(options: {
 
   app.get("/api/backup/export", async () => {
     const envelope = await exportBackup(options.store);
-    const filename = `picimpact-backup-v1-${new Date().toISOString().replaceAll(":", "-")}.json`;
+    const filename = `picimpact-backup-v${envelope.version}-${envelope.exportedAt.replaceAll(":", "-")}.json`;
     return new Response(JSON.stringify(envelope, null, 2), {
       headers: {
         "Cache-Control": "no-store",
@@ -959,29 +959,22 @@ export function createApp(options: {
     });
   });
 
-  app.post("/api/backup/import/preview", async (c) => {
+  const backupImportHandler = (mode: BackupImportMode, preview: boolean) => async (c: Context) => {
     const input = await c.req.json().catch(() => null);
     try {
-      return c.json({ data: parseBackupEnvelope(input).preview });
+      const data = preview ? parseBackupEnvelope(input, mode).preview : await importBackup(options.store, input, mode);
+      return c.json({ data });
     } catch (error) {
       if (error instanceof BackupValidationError) {
         return c.json(jsonError(error.message, 400, error.preview), 400);
       }
       throw error;
     }
-  });
-
-  app.post("/api/backup/import", async (c) => {
-    const input = await c.req.json().catch(() => null);
-    try {
-      return c.json({ data: await importBackup(options.store, input) });
-    } catch (error) {
-      if (error instanceof BackupValidationError) {
-        return c.json(jsonError(error.message, 400, error.preview), 400);
-      }
-      throw error;
-    }
-  });
+  };
+  app.post("/api/backup/import/preview", backupImportHandler("current", true));
+  app.post("/api/backup/import", backupImportHandler("current", false));
+  app.post("/api/backup/import/v3/preview", backupImportHandler("v3", true));
+  app.post("/api/backup/import/v3", backupImportHandler("v3", false));
 
   app.notFound((c) => c.json(jsonError("Not found", 404), 404));
   app.onError((error, c) => {

@@ -211,7 +211,7 @@ function AdminApp() {
               <StorageConfigView />
             </Show>
             <Show when={view() === "config"}>
-              <ConfigView />
+              <ConfigView onImported={() => refresh({ silent: true })} />
             </Show>
             <Show when={view() === "account"}>
               <AccountView
