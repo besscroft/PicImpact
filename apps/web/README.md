@@ -21,10 +21,13 @@ pnpm install
 pnpm run web:dev
 ```
 
-`web:dev` runs pending migrations before starting Vite. Use
-`pnpm run web:dev:cloudflare` to migrate, build the client, and start local
-Wrangler instead. For a direct local Worker connection, also supply
-`DATABASE_URL` to Wrangler, pointing at the same database used for migrations.
+`web:dev` runs pending migrations, then starts Vite and the image processor on
+the same database. Set `PICIMPACT_PROCESSING_INLINE=false` only if running a
+separate processor. Use `pnpm run web:dev:cloudflare` to migrate, build the
+client, and start local Wrangler instead. For a direct local Worker connection,
+also supply `DATABASE_URL` to Wrangler, pointing at the same database used for
+migrations. To exercise the queue locally with Wrangler, start it with
+`--test-scheduled` and request `/__scheduled?cron=*+*+*+*+*`.
 
 ## PostgreSQL
 
@@ -59,6 +62,10 @@ The connection string must be reachable from the container; for another
 container, use its service/DNS name, not `localhost`. Use the database
 provider's recommended TLS options.
 
+Docker starts the image processor alongside the web server. To run a separate
+processor container, set `PICIMPACT_PROCESSING_INLINE=false` on the web
+container and run the same image with `node dist/processor/processor.js`.
+
 ### Cloudflare Workers
 
 1. Create a Cloudflare Hyperdrive configuration targeting the same PostgreSQL
@@ -84,6 +91,12 @@ provider's recommended TLS options.
    Hyperdrive binding does not supply it to that command. For a manual
    deployment, run the same two commands from the repository root. Check
    `/api/health` and `/api/public/albums` after deployment.
+4. The checked-in Wrangler configuration runs image tasks every minute and
+   binds Cloudflare Images as `IMAGES`. Transformations use the account's
+   Cloudflare Images quota. The binding accepts up to 20 MB of image input
+   and applies Cloudflare's supported format and output limits. The Worker
+   reads at most 24 MiB from storage per source. EXIF refresh does not use
+   Images transformations.
 
 ## Authentication
 
@@ -176,19 +189,20 @@ processing job; the original file is never replaced or converted.
 The R2 bucket must allow browser `PUT` requests from the site origin and expose
 the `ETag` response header for the confirmation step.
 
-Run the derivative worker separately from the web process:
+When running the built Node server outside Docker, set
+`PICIMPACT_PROCESSING_INLINE=true` or run a separate processor against the same
+database:
 
 ```shell
 pnpm --filter @picimpact/web process
 ```
 
-The worker reads the PostgreSQL-backed queue and generates ThumbHash and two
-immutable AVIF derivatives with Sharp: a 640 px longest-edge thumbnail and a
-1536 px wide single-column gallery image. Both preserve aspect ratio without
-upscaling and use quality 50, effort 2, and 4:2:0 chroma subsampling. Existing
-managed photos can request just the `gallery` resource through the processing
-API; legacy photos keep using their existing preview. Originals and LivePhoto videos are
-not transcoded. In the compatibility upload path, the browser generates the
+The processor reads the PostgreSQL-backed queue and generates ThumbHash and two
+immutable AVIF derivatives: a 640 px longest-edge thumbnail and a 1536 px wide
+single-column gallery image. Both preserve aspect ratio without upscaling.
+Node uses Sharp with quality 50, effort 2, and 4:2:0 chroma subsampling.
+Workers use the Images binding with quality 50. Originals and LivePhoto videos
+are not transcoded. In the compatibility upload path, the browser generates the
 AVIF preview, loading a WebAssembly encoder on demand when Canvas cannot
 encode AVIF. If preview generation fails, only the original is saved.
 `PICIMPACT_PROCESSING_CONCURRENCY` controls the maximum number of jobs in
@@ -208,6 +222,37 @@ based on the displayed image. For images served from another origin, configure
 that storage or CDN to allow anonymous CORS reads from your PicImpact site.
 Without CORS, the photo still displays and fullscreen zoom uses the browser's
 image renderer instead of WebGL, but pixel analysis is unavailable.
+
+### Task center
+
+In **图片管理 → 批量操作**, select photos and use **处理图片** to submit
+**更新 EXIF** or **更新压缩图**. Each submission appears as one row in
+**任务中心**, regardless of how many photos are selected. Submission only
+shows a confirmation and does not leave **图片管理**.
+
+Use **全量更新 EXIF** or **全量更新压缩图** in **任务中心** to process the
+whole library, including private photos. Only one full-library batch runs at
+a time. Full-library and selected-photo tasks share one list. **查看详情**
+shows the submission scope and time, summary counts, and paginated per-photo
+results with each requested output, attempt count, errors, and retry where
+available. The list and open details refresh every five seconds while visible;
+closing the page does not interrupt processing.
+
+Use **取消任务** in the list or details to stop the remaining work in a
+batch. Already published metadata and AVIF
+files are kept; an in-flight operation cannot publish new results after the
+cancellation takes effect. A cancelled photo can be submitted again.
+
+Existing full-library batches remain in the list. Older per-photo jobs without
+a batch ID keep their processing state, but do not appear as submissions in
+the unified list because their original grouping was not recorded.
+
+EXIF refresh reads the original and updates the stored shooting metadata and
+GPS. Compression produces new versions of the 640 px longest-edge thumbnail
+and the gallery image up to 1536 px wide without modifying the original. Legacy
+photos can be processed when their originals can be located in configured
+storage. Video-only records, unresolved originals, and photos with an active
+task are skipped during scheduling.
 
 ## Backup compatibility
 

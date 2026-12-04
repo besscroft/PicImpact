@@ -53,9 +53,11 @@ export class S3FetchObjectStorage implements ObjectStorage {
     const response = await this.request("HEAD", key, undefined, {}, signal);
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`Object HEAD failed (${response.status})`);
+    const modified = Date.parse(response.headers.get("last-modified") ?? "");
     return {
       size: Number(response.headers.get("content-length")), etag: response.headers.get("etag") ?? "",
-      modified: response.headers.get("last-modified") ?? "", mime: response.headers.get("content-type") ?? "",
+      modified: Number.isFinite(modified) ? new Date(modified).toISOString() : "",
+      mime: response.headers.get("content-type") ?? "application/octet-stream",
     };
   }
 

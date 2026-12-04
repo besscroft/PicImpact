@@ -10,8 +10,10 @@ import { createStorageResolver } from "./storage-config";
 import { S3ObjectStorage } from "./storage-s3";
 import { ProcessingRepository } from "./processing/repository";
 import { ProcessingService } from "./processing/service";
+import { createNodeProcessingWorker } from "./processing/worker-node";
 
-const db = createPostgresDb(createPostgresPool(process.env.DATABASE_URL));
+const pool = createPostgresPool(process.env.DATABASE_URL);
+const db = createPostgresDb(pool);
 const store = new DrizzlePicImpactStore(db);
 const auth = createAuth(db, {
   baseURL: process.env.BETTER_AUTH_URL,
@@ -22,7 +24,7 @@ const auth = createAuth(db, {
 const storageResolver = createStorageResolver(store, {
   createS3: (options) => new S3ObjectStorage(options),
 });
-const processing = new ProcessingService(new ProcessingRepository(db), storageResolver);
+const processing = new ProcessingService(new ProcessingRepository(db), storageResolver, true, store);
 const app = createApp({
   store,
   auth,
@@ -42,7 +44,7 @@ app.get("*", (c, next) => {
 });
 
 if (process.env.NODE_ENV !== "test") {
-  serve(
+  const server = serve(
     {
       fetch: app.fetch,
       port: Number(process.env.PORT ?? 8787),
@@ -51,6 +53,16 @@ if (process.env.NODE_ENV !== "test") {
       console.log(`PicImpact web listening on http://localhost:${info.port}`);
     },
   );
+  if (process.env.PICIMPACT_PROCESSING_INLINE === "true") {
+    const controller = new AbortController();
+    const processingRun = createNodeProcessingWorker(processing).run(controller.signal);
+    function stop() {
+      controller.abort();
+      server.close(() => { void processingRun.finally(() => pool.end()); });
+    }
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  }
 }
 
 export default app;

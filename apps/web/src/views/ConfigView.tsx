@@ -152,10 +152,10 @@ export function StorageConfigView() {
   }
 
   return (
-    <div class="@container">
-      <div class="grid items-start gap-4 @min-[680px]:grid-cols-[minmax(0,1fr)_minmax(0,1.16fr)]">
-        <section class={`${cardCls} min-w-0`} aria-labelledby="storage-list-title">
-          <header class="flex items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
+    <div class="@container h-full">
+      <div class="grid items-start gap-4 @min-[680px]:h-full @min-[680px]:grid-cols-[minmax(0,1fr)_minmax(0,1.16fr)] @min-[680px]:grid-rows-[minmax(0,1fr)] @min-[680px]:items-stretch">
+        <section class={`${cardCls} flex min-h-0 min-w-0 flex-col`} aria-labelledby="storage-list-title">
+          <header class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
             <div class="grid min-w-0 gap-1">
               <h2 class="m-0 text-base font-semibold text-foreground" id="storage-list-title">对象存储</h2>
               <p class={`m-0 ${metaCls}`}>可添加多个 S3 或 R2 存储，上传时按名称选择。</p>
@@ -177,7 +177,7 @@ export function StorageConfigView() {
                   <span class={metaCls}>点击「新增存储」，选择类型并填写存储桶连接信息。</span>
                 </div>
               }>
-                <ul class="m-0 list-none divide-y divide-border p-0">
+                <ul class="m-0 min-h-0 list-none divide-y divide-border p-0 @min-[680px]:no-scrollbar @min-[680px]:overflow-y-auto @min-[680px]:overscroll-contain">
                   <For each={profiles()} keyed={(profile) => profile.id}>
                     {(profile) => (
                       <li class={`${storageRowGrid} transition-colors last:rounded-b-md ${selected()?.id === profile().id ? "bg-accent" : "hover:bg-muted"}`}>
@@ -218,8 +218,8 @@ export function StorageConfigView() {
             </Show>
           </Show>
         </section>
-        <section class={`${cardCls} min-w-0`} id="storage-details" aria-labelledby="storage-details-title" ref={(element) => { detailsPanel = element; }}>
-          <header class="flex items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
+        <section class={`${cardCls} flex min-h-0 min-w-0 flex-col`} id="storage-details" aria-labelledby="storage-details-title" ref={(element) => { detailsPanel = element; }}>
+          <header class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
             <div class="flex min-w-0 flex-col items-start gap-x-3 gap-y-1 sm:flex-row sm:flex-wrap sm:items-center sm:self-center">
               <h2 class="m-0 min-w-0 wrap-anywhere text-base font-semibold text-foreground" id="storage-details-title">{selected()?.name ?? "存储详情"}</h2>
               <Show when={selected()}>{(profile) => <StorageStatus profile={profile()} />}</Show>
@@ -277,7 +277,7 @@ function StorageDetails(props: { profile: StorageProfile }) {
   }
 
   return (
-    <dl class="m-0 divide-y divide-border px-4 sm:px-5">
+    <dl class="m-0 min-h-0 divide-y divide-border px-4 sm:px-5 @min-[680px]:no-scrollbar @min-[680px]:overflow-y-auto @min-[680px]:overscroll-contain">
       <StorageDetailRow label="存储类型" value={storageLabel(props.profile.provider)} />
       <Show when={props.profile.binding}>
         <StorageDetailRow label="接入方式" value="Worker 绑定" />

@@ -16,6 +16,7 @@ FROM node:24-alpine AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production
+ENV PICIMPACT_PROCESSING_INLINE=true
 RUN corepack enable
 
 COPY --from=build /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
@@ -26,4 +27,4 @@ COPY --from=build /app/apps/web/dist apps/web/dist
 
 WORKDIR /app/apps/web
 EXPOSE 8787
-CMD ["pnpm", "start"]
+CMD ["node", "dist/server/server.js"]

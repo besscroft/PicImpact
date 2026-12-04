@@ -4,6 +4,12 @@ compatibility_date = "2026-11-25"
 compatibility_flags = ["nodejs_compat"]
 keep_vars = true
 
+[triggers]
+crons = ["* * * * *"]
+
+[images]
+binding = "IMAGES"
+
 [assets]
 directory = "./dist/client"
 binding = "ASSETS"

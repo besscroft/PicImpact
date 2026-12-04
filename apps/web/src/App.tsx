@@ -18,6 +18,7 @@ import { AlbumsView } from "./views/AlbumsView";
 import { ConfigView, StorageConfigView } from "./views/ConfigView";
 import { DashboardView } from "./views/DashboardView";
 import { PhotosView } from "./views/PhotosView";
+import { TasksView } from "./views/TasksView";
 import { UploadView } from "./views/UploadView";
 
 function AdminApp() {
@@ -196,6 +197,9 @@ function AdminApp() {
                 onFocusHandled={() => setPhotoFocus(null)}
                 onChanged={() => refresh({ silent: true })}
               />
+            </Show>
+            <Show when={view() === "tasks"}>
+              <TasksView />
             </Show>
             <Show when={view() === "albums"}>
               <AlbumsView

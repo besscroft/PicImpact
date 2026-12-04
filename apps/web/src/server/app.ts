@@ -13,8 +13,8 @@ import { encodePath, StorageWriteDeniedError, type ObjectStorage } from "./stora
 import { listStorageProfiles, STORAGE_KEYS, STORAGE_LOCATION_KEYS, STORAGE_REQUIRED, storageProfileKey, storageValues, withS3LegacyFallbacks, type StorageResolver } from "./storage-config";
 import type { PicImpactStore } from "./store";
 import { exportBackup, importBackup } from "./store";
-import { classifyUpload, isManagedKey } from "./processing/model";
-import { jobRequest, ProcessingError, uploadConfirmation, uploadRequest, type ProcessingService } from "./processing/service";
+import { classifyUpload, isManagedKey, PROCESSING_STATUSES } from "./processing/model";
+import { batchRequest, deriveKeyFromUrl, downloadObjectKey, jobRequest, photoStorageId, ProcessingError, taskRequest, uploadConfirmation, uploadRequest, type ProcessingService } from "./processing/service";
 
 type AuthHandler = {
   handler(request: Request): Response | Promise<Response>;
@@ -242,6 +242,61 @@ export function createApp(options: {
       return c.json({ data: await processing.confirm(c.req.param("id"), input) }, 201);
     });
     app.get("/api/admin/processing", async (c) => c.json({ data: await processing.repo.statistics() }));
+    app.get("/api/admin/tasks", async (c) => {
+      const query = parseBody(z.object({
+        page: z.coerce.number().int().min(1).max(100_000).default(1),
+        status: z.enum(PROCESSING_STATUSES).optional(),
+        batch: z.uuid().optional(),
+      }), c.req.query());
+      const rows = await processing.repo.tasks(query.page, query.status, query.batch);
+      c.header("Cache-Control", "private, no-store");
+      return c.json({ data: rows.slice(0, 25), hasNext: rows.length > 25, compressionAvailable: processing.compressionAvailable });
+    });
+    app.post("/api/admin/tasks", async (c) => {
+      const { kind, ids } = parseBody(taskRequest, await c.req.json().catch(() => null));
+      const result = await processing.submitTask(kind, ids, processing.originalResolver(options.store));
+      return c.json({ data: result }, 202);
+    });
+    app.get("/api/admin/tasks/batches", async (c) => {
+      const { page } = parseBody(z.object({ page: z.coerce.number().int().min(1).max(100_000).default(1) }), c.req.query());
+      c.header("Cache-Control", "private, no-store");
+      return c.json({ ...await processing.repo.batches(page), compressionAvailable: processing.compressionAvailable });
+    });
+    app.post("/api/admin/tasks/batches", async (c) => {
+      const { kind, ids } = parseBody(batchRequest, await c.req.json().catch(() => null));
+      return c.json({ data: await processing.startBatch(kind, ids) }, 202);
+    });
+    app.get("/api/admin/tasks/batches/:id", async (c) => {
+      const id = parseBody(z.uuid(), c.req.param("id"));
+      const { page } = parseBody(z.object({ page: z.coerce.number().int().min(1).max(100_000).default(1) }), c.req.query());
+      c.header("Cache-Control", "private, no-store");
+      const detail = await processing.repo.batchDetail(id, page);
+      return detail ? c.json({ data: detail }) : c.json(jsonError("找不到这项任务。", 404), 404);
+    });
+    app.post("/api/admin/tasks/batches/:id/cancel", async (c) => {
+      const id = parseBody(z.uuid(), c.req.param("id"));
+      const cancelled = await processing.repo.cancelBatch(id);
+      return cancelled ? c.json({ data: { cancelled } }) : c.json(jsonError("任务不存在或已结束，无法取消。", 409), 409);
+    });
+    app.post("/api/admin/tasks/batches/:id/items/:imageId/retry", async (c) => {
+      const id = parseBody(z.uuid(), c.req.param("id"));
+      const scheduled = await processing.repo.retry(c.req.param("imageId"), id);
+      return scheduled ? c.json({ data: { scheduled } }, 202) : c.json(jsonError("任务不存在或当前无法重试。", 409), 409);
+    });
+    app.get("/api/admin/tasks/:id", async (c) => {
+      c.header("Cache-Control", "private, no-store");
+      const task = await processing.repo.task(c.req.param("id"));
+      return task ? c.json({ data: task }) : c.json(jsonError("找不到这项任务。", 404), 404);
+    });
+    app.post("/api/admin/tasks/:id/cancel", async (c) => {
+      const { runId } = parseBody(z.object({ runId: z.string().max(100).nullable() }), await c.req.json().catch(() => null));
+      const cancelled = await processing.repo.cancelTask(c.req.param("id"), runId);
+      return cancelled ? c.json({ data: { cancelled } }) : c.json(jsonError("任务状态已变化，无法取消。", 409), 409);
+    });
+    app.post("/api/admin/tasks/:id/retry", async (c) => {
+      const scheduled = await processing.repo.retry(c.req.param("id"));
+      return scheduled ? c.json({ data: { scheduled } }, 202) : c.json(jsonError("任务不存在或当前无法重试。", 409), 409);
+    });
     app.post("/api/photos/:id/processing", async (c) => {
       const input = parseBody(jobRequest, await c.req.json().catch(() => null));
       return c.json({ data: { scheduled: await processing.manage(c.req.param("id"), input) } });
@@ -834,7 +889,7 @@ export function createApp(options: {
     const available = await Promise.all(data.filter((profile) => profile.enabled).map(async (profile): Promise<UploadStorage | null> => {
       const target = await resolveStorage(profile.id, values);
       if (!target.storage) return null;
-      return { id: profile.id, name: profile.name, provider: profile.provider, managed: Boolean(processing && profile.provider === "r2" && target.managed) };
+      return { id: profile.id, name: profile.name, provider: profile.provider, managed: Boolean(processing?.compressionAvailable && profile.provider === "r2" && target.managed?.storage.presignedPutUrl) };
     }));
     const storages = available.filter((profile) => profile !== null);
     const preferred = storages.find(({ id }) => id === values.get("storage.driver")) ?? storages.find(({ id }) => id === "r2") ?? storages[0];
@@ -1006,52 +1061,6 @@ function createUploadKey(fileName: string, kind?: "preview", folderPrefix?: stri
   const prefix = kind === "preview" ? "photos/preview" : "photos";
   const path = `${prefix}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${safeName}`;
   return folderPrefix ? `${folderPrefix}/${path}` : path;
-}
-
-/** 从图片记录推导下载对象 key：image_key 优先，否则从 url 剥离 scheme/host 与代理前缀。 */
-function downloadObjectKey(
-  image: { image_key?: string | null; storage_id?: string | null; url?: string | null },
-  storageFolder: string,
-) {
-  const raw = image.image_key || deriveKeyFromUrl(image.url ?? null);
-  if (!raw) return null;
-  if (image.image_key && isStorageId(image.storage_id)) return image.image_key;
-  const stripped =
-    storageFolder && raw.startsWith(`${storageFolder}/`) ? raw.slice(storageFolder.length + 1) : raw;
-  return storageFolder ? `${storageFolder}/${stripped}` : stripped;
-}
-
-function photoStorageId(image: Pick<BackupImageRecord, "storage_id" | "url">) {
-  if (isStorageId(image.storage_id)) return image.storage_id;
-  if (!image.url) return undefined;
-  try {
-    const url = new URL(image.url, "http://localhost");
-    const id = url.searchParams.get("storage");
-    if (url.pathname.startsWith("/api/storage/") && isStorageId(id)) return id;
-  } catch {}
-  return undefined;
-}
-
-function deriveKeyFromUrl(url: string | null): string | null {
-  if (!url) return null;
-  let key = url.split("?")[0];
-  if (/^https?:\/\//i.test(key)) {
-    const match = key.match(/^https?:\/\/[^/]+(\/.*)$/);
-    if (!match) return null;
-    key = match[1].slice(1);
-    if (key.startsWith("api/storage/")) key = key.slice("api/storage/".length);
-  }
-  key = key.replace(/^\/?api\/storage\//, "");
-  return key
-    .split("/")
-    .map((segment) => {
-      try {
-        return decodeURIComponent(segment);
-      } catch {
-        return segment;
-      }
-    })
-    .join("/");
 }
 
 /** v3 的 deriveFilename：image_name 优先，否则取 url 尾段。 */

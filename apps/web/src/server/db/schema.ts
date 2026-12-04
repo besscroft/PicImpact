@@ -88,11 +88,35 @@ export const photoResources = pgTable("photo_resources", {
   height: integer("height"),
 }, (table) => [primaryKey({ columns: [table.imageId, table.kind] })]);
 
+export const photoTaskBatches = pgTable("photo_task_batches", {
+  id: text("id").primaryKey(),
+  kind: text("kind").$type<import("../processing/model").TaskKind>().notNull(),
+  scope: text("scope").$type<import("../processing/model").TaskScope>().notNull().default("all"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+});
+
+export const photoTaskItems = pgTable("photo_task_items", {
+  batchId: text("batch_id").notNull().references(() => photoTaskBatches.id),
+  imageId: varchar("image_id", { length: 50 }).notNull(),
+  state: text("state").$type<"waiting" | "queued" | "skipped" | "completed" | "failed" | "cancelled">().notNull().default("waiting"),
+  result: jsonb("result").$type<import("../processing/model").TaskItemSnapshot>(),
+  token: text("token"),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
+}, (table) => [
+  primaryKey({ columns: [table.batchId, table.imageId] }),
+  index("photo_task_items_state_idx").on(table.state, table.batchId, table.imageId),
+]);
+
 export const photoJobs = pgTable("photo_jobs", {
   imageId: varchar("image_id", { length: 50 }).primaryKey().references(() => images.id),
   revision: text("revision").notNull(),
   status: text("status").$type<import("../processing/model").ProcessingStatus>().notNull().default("pending"),
   resources: jsonb("resources").$type<import("../processing/model").ResourceKind[]>().notNull(),
+  requestedResources: jsonb("requested_resources").$type<import("../processing/model").ResourceKind[]>(),
+  runId: text("run_id"),
+  batchId: text("batch_id").references(() => photoTaskBatches.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   force: boolean("force").notNull().default(false),
   priority: integer("priority").notNull().default(0),
   attempts: integer("attempts").notNull().default(0),
@@ -285,6 +309,8 @@ export const schema = {
   photoSources,
   photoResources,
   photoJobs,
+  photoTaskBatches,
+  photoTaskItems,
   photoUploads,
   configs,
   albums,

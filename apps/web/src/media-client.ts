@@ -19,6 +19,7 @@ export function photoProcessingLabel(status: Photo["processing_status"]) {
   if (status === "partial") return "部分资源就绪";
   if (status === "failed") return "处理失败";
   if (status === "paused") return "处理已暂停";
+  if (status === "cancelled") return "处理已取消";
   return "";
 }
 

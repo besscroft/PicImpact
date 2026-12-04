@@ -2,7 +2,7 @@
 
 `@picimpact/utils/icons` exports custom Solid icons with their animation styles bundled alongside them. Add `@picimpact/utils` as a `workspace:*` dependency in the consuming app.
 
-Available icons: `CompassIcon`, `CopyIcon`, `DeleteIcon`, `DownloadIcon`, `FilePenLineIcon`, `FoldersIcon`, `InstagramIcon`, `LayoutGridIcon`, `LayoutPanelTopIcon`, `LinkIcon`, `MapPinIcon`, `MaximizeIcon`, `MonitorCogIcon`, `RefreshCWIcon`, `RocketIcon`, `SearchIcon`, `ServerCogIcon`, `SettingsIcon`, `TelescopeIcon`, `UserIcon`, and `XIcon`. All accept `size`, `strokeWidth`, and `class`.
+Available icons: `AlarmClockIcon`, `CompassIcon`, `CopyIcon`, `DeleteIcon`, `DownloadIcon`, `FilePenLineIcon`, `FoldersIcon`, `InstagramIcon`, `LayoutGridIcon`, `LayoutPanelTopIcon`, `LinkIcon`, `MapPinHouseIcon`, `MapPinIcon`, `MaximizeIcon`, `MonitorCogIcon`, `PanelLeftCloseIcon`, `PanelLeftOpenIcon`, `RefreshCWIcon`, `RocketIcon`, `SearchIcon`, `ServerCogIcon`, `SettingsIcon`, `TelescopeIcon`, `UserIcon`, and `XIcon`. All accept `size`, `strokeWidth`, and `class`.
 
 ```tsx
 import { CopyIcon } from "@picimpact/utils/icons";

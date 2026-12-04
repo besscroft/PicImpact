@@ -115,4 +115,13 @@ describe("Worker PostgreSQL", () => {
     expect(query).not.toHaveBeenCalled();
     expect(end).toHaveBeenCalledTimes(1);
   });
+
+  it("checks the job queue on a scheduled invocation and closes its connection", async () => {
+    const { context, pending } = createContext();
+    await worker.scheduled({} as ScheduledController, env, context);
+    await Promise.all(pending);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls.flatMap((args) => args).map((query) => JSON.stringify(query)).join(" ")).toContain("photo_jobs");
+    expect(end).toHaveBeenCalledTimes(1);
+  });
 });

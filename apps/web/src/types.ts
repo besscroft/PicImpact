@@ -1,7 +1,10 @@
+import type { ProcessingStatus } from "./server/processing/model";
+
 export type View =
   | "dashboard"
   | "upload"
   | "photos"
+  | "tasks"
   | "albums"
   | "storage"
   | "config"
@@ -34,7 +37,7 @@ export type Photo = {
   album_value?: string;
   album_name?: string;
   media_managed?: boolean;
-  processing_status?: "pending" | "processing" | "completed" | "partial" | "failed" | "paused" | null;
+  processing_status?: ProcessingStatus | null;
 };
 
 export type AdminPhotoPage = {

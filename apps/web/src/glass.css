@@ -152,6 +152,21 @@
     }
   }
 
+  @media (width < 40rem) {
+    &:has(.app-shell) [data-slot="dialog-content"].task-detail-dialog {
+      margin: 0;
+      width: 100%;
+      height: 100dvh;
+      max-width: none;
+      max-height: none;
+      border: 0;
+      border-radius: 0;
+      background: var(--background);
+      box-shadow: none;
+      backdrop-filter: none;
+    }
+  }
+
   [data-slot="select-content"] {
     --glass-select-padding: 0.25rem;
     --glass-select-border-width: 1px;

@@ -230,6 +230,7 @@ export function createStorageResolver(store: PicImpactStore, runtime: StorageRun
         });
       } else if (!named && runtime.r2) {
         storage = new R2ObjectStorage(runtime.r2, publicUrl);
+        managed = { storage, location: JSON.stringify(["R2-binding", bucket]), storageFolder };
       }
     }
 

@@ -1,14 +1,18 @@
 import { z } from "zod";
 import { isStorageId } from "../../storage-provider";
-import type { StorageResolver } from "../storage-config";
+import { withS3LegacyFallbacks, type StorageResolver } from "../storage-config";
 import type { BackupImageRecord } from "../backup/types";
-import { classifyUpload, MANAGED_FOLDER, mediaUrl, RESOURCE_KINDS, type ResourceKind } from "./model";
-import { ProcessingRepository, type Source, type Upload } from "./repository";
+import type { images } from "../db/schema";
+import { classifyUpload, isManagedKey, MANAGED_FOLDER, mediaUrl, RESOURCE_KINDS, TASK_KINDS, TASK_RESOURCES, type ResourceKind, type TaskKind } from "./model";
+import { ProcessingRepository, type BatchClaim, type Source, type Upload } from "./repository";
+import type { PicImpactStore } from "../store";
 
 const file = z.object({ name: z.string().min(1).max(255), mime: z.string().max(120), size: z.number().int().positive().safe() });
 export const uploadRequest = z.object({ provider: z.string().refine(isStorageId), file, video: file.optional() });
 export const uploadConfirmation = z.object({ album: z.string().min(1), title: z.string().max(200).optional(), detail: z.string().optional(), labels: z.array(z.string()).max(100).optional() });
 export const jobRequest = z.object({ action: z.enum(["retry", "rebuild", "pause", "resume"]), resources: z.array(z.enum(RESOURCE_KINDS)).min(1).optional(), priority: z.number().int().min(-100).max(100).default(0) });
+export const taskRequest = z.object({ kind: z.enum(TASK_KINDS), ids: z.array(z.string().trim().min(1).max(50)).min(1).max(25) });
+export const batchRequest = taskRequest.pick({ kind: true }).extend({ ids: z.array(taskRequest.shape.ids.element).min(1).max(10_000).optional() });
 
 export class ProcessingError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409 | 503) { super(message); }
@@ -19,18 +23,23 @@ export function sourceRevision(source: Pick<Source, "location" | "key" | "size" 
 }
 
 export class ProcessingService {
-  constructor(readonly repo: ProcessingRepository, readonly resolve: StorageResolver) {}
+  constructor(
+    readonly repo: ProcessingRepository,
+    readonly resolve: StorageResolver,
+    readonly compressionAvailable = true,
+    private readonly store?: Pick<PicImpactStore, "listConfigs">,
+  ) {}
 
   async available() {
     const target = await this.resolve("r2");
-    return target.enabled !== false && Boolean(target.managed);
+    return this.compressionAvailable && target.enabled !== false && Boolean(target.managed?.storage.presignedPutUrl);
   }
 
   async authorize(input: z.infer<typeof uploadRequest>) {
     const resolution = await this.resolve(input.provider);
     if ((resolution.provider ?? input.provider) !== "r2") throw new ProcessingError("受管上传仅支持 R2，请使用兼容上传入口。", 503);
     const target = resolution.managed;
-    if (!target?.storage.presignedPutUrl || resolution.enabled === false) throw new ProcessingError("所选 R2 存储未配置或已停用。", 503);
+    if (!this.compressionAvailable || !target?.storage.presignedPutUrl || resolution.enabled === false) throw new ProcessingError("所选 R2 存储或图片处理服务不可用。", 503);
     const mime = input.file.mime || "application/octet-stream";
     const videoMime = input.video ? input.video.mime || "application/octet-stream" : null;
     const kind = classifyUpload(input.file.name, mime);
@@ -96,10 +105,10 @@ export class ProcessingService {
       const originalUrl = videoOnly ? null : mediaUrl(image.id, "original");
       const previewUrl = thumbnail
         ? mediaUrl(image.id, "thumbnail", thumbnail.version)
-        : job?.status === "failed" ? originalUrl : null;
+        : image.preview_url ?? (image.url || job?.status === "failed" || job?.status === "cancelled" ? originalUrl : null);
       return {
         id: image.id, url: originalUrl,
-        video_url: videoOnly || source.videoKey ? mediaUrl(image.id, "video") : null,
+        video_url: videoOnly || source.videoKey ? mediaUrl(image.id, "video") : image.video_url ?? null,
         preview_url: previewUrl,
         preview_width: thumbnail?.width ?? null,
         gallery_url: gallery ? mediaUrl(image.id, "gallery", gallery.version) : null,
@@ -130,4 +139,99 @@ export class ProcessingService {
     const source = { ...current.source, ...info };
     return this.repo.schedule({ ...source, revision: sourceRevision(source) }, [...new Set(input.resources ?? RESOURCE_KINDS)], input.action === "rebuild", input.priority);
   }
+
+  async submitTask(kind: TaskKind, ids: string[], resolveOriginal: (image: typeof images.$inferSelect) => Promise<Source | null>) {
+    this.requireTaskCapability(kind);
+    const uniqueIds = [...new Set(ids)];
+    const scheduled = await this.repo.enqueue(uniqueIds, [...TASK_RESOURCES[kind]], resolveOriginal);
+    const accepted = new Set(scheduled);
+    return { scheduled, skipped: uniqueIds.filter((id) => !accepted.has(id)) };
+  }
+
+  async startBatch(kind: TaskKind, ids?: string[]) {
+    this.requireTaskCapability(kind);
+    const batch = await this.repo.startBatch(kind, ids);
+    if (!batch) throw new ProcessingError("已有全量任务正在执行。", 409);
+    return batch;
+  }
+
+  async enqueueBatchItem(batch: BatchClaim) {
+    if (!this.store) throw new Error("Task processor is missing storage configuration");
+    await this.repo.enqueue([batch.imageId], [...TASK_RESOURCES[batch.kind]], this.originalResolver(this.store), batch);
+  }
+
+  private requireTaskCapability(kind: TaskKind) {
+    if (kind === "compression" && !this.compressionAvailable) {
+      throw new ProcessingError("当前部署未配置图片压缩服务。", 503);
+    }
+  }
+
+  originalResolver(store: Pick<PicImpactStore, "listConfigs">) {
+    let valuesPromise: Promise<Map<string, string>> | undefined;
+    return async (image: typeof images.$inferSelect): Promise<Source | null> => {
+      if ((!image.url && !image.image_key) || (image.url && image.url === image.video_url)) return null;
+      const values = await (valuesPromise ??= store.listConfigs().then((rows) => withS3LegacyFallbacks(new Map(
+        rows.map((row) => [row.config_key, row.config_value ?? ""]),
+      ))));
+      const selected = photoStorageId(image);
+      const providers = selected ? [selected] : [values.get("storage.driver"), "s3", "r2"].filter(isStorageId);
+      for (const provider of new Set(providers)) {
+        const target = (await this.resolve(provider, values)).managed;
+        if (!target?.storage.head) continue;
+        const base = target.storage.url("", "http://picimpact.invalid");
+        const proxy = /^https?:\/\/[^/]+\/api\/storage\//i.test(image.url ?? "");
+        if (!selected && !image.image_key && /^https?:\/\//i.test(image.url ?? "") && !proxy && !image.url?.startsWith(base)) continue;
+        const key = image.image_key ?? (image.url?.startsWith(base)
+          ? deriveKeyFromUrl(image.url.slice(base.length)) : downloadObjectKey(image, target.storageFolder));
+        if (!key || isManagedKey(key)) continue;
+        try {
+          const info = await target.storage.head(key, AbortSignal.timeout(5_000));
+          if (!info?.etag || !info.modified) continue;
+          const source = {
+            ...info, imageId: image.id, provider, location: target.location, key,
+            filename: image.image_name || key.split("/").at(-1)!, videoKey: null, videoMime: null,
+          };
+          return { ...source, revision: sourceRevision(source) };
+        } catch {
+          continue;
+        }
+      }
+      return null;
+    };
+  }
+}
+
+export function downloadObjectKey(
+  image: { image_key?: string | null; storage_id?: string | null; url?: string | null },
+  storageFolder: string,
+) {
+  const raw = image.image_key || deriveKeyFromUrl(image.url ?? null);
+  if (!raw) return null;
+  if (image.image_key && isStorageId(image.storage_id)) return image.image_key;
+  const stripped = storageFolder && raw.startsWith(`${storageFolder}/`) ? raw.slice(storageFolder.length + 1) : raw;
+  return storageFolder ? `${storageFolder}/${stripped}` : stripped;
+}
+
+export function photoStorageId(image: Pick<BackupImageRecord, "storage_id" | "url">) {
+  if (isStorageId(image.storage_id)) return image.storage_id;
+  if (!image.url) return undefined;
+  try {
+    const url = new URL(image.url, "http://localhost");
+    const id = url.searchParams.get("storage");
+    if (url.pathname.startsWith("/api/storage/") && isStorageId(id)) return id;
+  } catch {}
+  return undefined;
+}
+
+export function deriveKeyFromUrl(url: string | null): string | null {
+  if (!url) return null;
+  let key = url.split("?")[0];
+  if (/^https?:\/\//i.test(key)) {
+    const match = key.match(/^https?:\/\/[^/]+(\/.*)$/);
+    if (!match) return null;
+    key = match[1].slice(1);
+  }
+  return key.replace(/^\/?api\/storage\//, "").split("/").map((segment) => {
+    try { return decodeURIComponent(segment); } catch { return segment; }
+  }).join("/");
 }

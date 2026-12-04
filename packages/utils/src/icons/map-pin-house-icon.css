@@ -1,0 +1,35 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon="map-pin-house"] {
+    overflow: visible;
+  }
+
+  [data-animated-icon="map-pin-house"] > g {
+    transform-box: view-box;
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="map-pin-house"] > g {
+    animation: picimpact-map-pin-house-hop 500ms ease-out forwards;
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="map-pin-house"] [data-pin-house] {
+    animation:
+      picimpact-map-pin-house-trace 300ms ease-out 300ms both,
+      picimpact-map-pin-house-reveal 100ms ease-out 300ms both;
+  }
+
+  @keyframes picimpact-map-pin-house-hop {
+    from { transform: translateY(0); }
+    60% { transform: translateY(calc(-500% / 24)); }
+    to { transform: translateY(-12.5%); }
+  }
+
+  @keyframes picimpact-map-pin-house-trace {
+    from { stroke-dasharray: 0 1; }
+    to { stroke-dasharray: 1 1; }
+  }
+
+  @keyframes picimpact-map-pin-house-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}

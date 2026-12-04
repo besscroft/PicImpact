@@ -7,6 +7,11 @@ export function createPostgresPool(databaseUrl: string | undefined) {
     );
   }
   const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 10_000 });
-  pool.on("error", () => console.error("An idle PostgreSQL connection failed."));
+  const logClientError = (error: NodeJS.ErrnoException) => {
+    console.error("A checked-out PostgreSQL connection failed.", error.code);
+  };
+  pool.on("acquire", (client) => client.on("error", logClientError));
+  pool.on("release", (_error, client) => client.removeListener("error", logClientError));
+  pool.on("error", (error: NodeJS.ErrnoException) => console.error("An idle PostgreSQL connection failed.", error.code));
   return pool;
 }

@@ -1,5 +1,5 @@
-import { Check, ChevronDown, House, LoaderCircle, PanelLeft } from "@lucide/solid";
-import { CompassIcon, FoldersIcon, InstagramIcon, RocketIcon, ServerCogIcon, SettingsIcon, UserIcon, XIcon } from "@picimpact/utils/icons";
+import { Check, ChevronDown, LoaderCircle } from "@lucide/solid";
+import { AlarmClockIcon, CompassIcon, FoldersIcon, InstagramIcon, MapPinHouseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RocketIcon, ServerCogIcon, SettingsIcon, UserIcon, XIcon } from "@picimpact/utils/icons";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { Button } from "@ui-sdk/solid/button";
 import { Field, FieldLabel } from "@ui-sdk/solid/field";
@@ -153,19 +153,20 @@ const navIcons = {
   dashboard: CompassIcon,
   upload: RocketIcon,
   photos: InstagramIcon,
+  tasks: AlarmClockIcon,
   albums: FoldersIcon,
   storage: ServerCogIcon,
   config: SettingsIcon,
   account: UserIcon,
-  home: House,
+  home: MapPinHouseIcon,
 };
 
 export function NavIcon(props: { view: View | "home" }) {
   return <Dynamic component={navIcons[props.view]} class={navIconCls} aria-hidden="true" />;
 }
 
-export function ToolbarIcon() {
-  return <PanelLeft class={navIconCls} aria-hidden="true" />;
+export function ToolbarIcon(props: { sidebarOpen: boolean }) {
+  return <Dynamic component={props.sidebarOpen ? PanelLeftCloseIcon : PanelLeftOpenIcon} class={navIconCls} />;
 }
 
 export function LoadingState() {

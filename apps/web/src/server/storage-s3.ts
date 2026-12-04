@@ -33,6 +33,7 @@ export class S3ObjectStorage implements ObjectStorage {
           CacheControl: input.cacheControl,
           IfNoneMatch: input.ifAbsent ? "*" : undefined,
         }),
+        { abortSignal: input.signal },
       );
     } catch (error) {
       if (error instanceof S3ServiceException && [401, 403].includes(error.$metadata.httpStatusCode ?? 0)) {

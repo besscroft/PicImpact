@@ -10,6 +10,7 @@ import {
   AlertDialogTrigger,
 } from "@ui-sdk/solid/alert-dialog";
 import { Button } from "@ui-sdk/solid/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu";
 import { IconButton } from "../components/IconTooltip";
 import { Input } from "@ui-sdk/solid/input";
 import { toast } from "../notifications";
@@ -53,12 +54,14 @@ import {
   labelCls,
   metaCls,
   rowAction,
+  dialogContentNarrowCls,
 } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
 import { mergeProcessing, photoPreviewSource, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import { PreviewZoomContent } from "../public/PreviewZoom";
 import type { AdminPhotoPage, Album, Photo } from "../types";
+import type { TaskKind } from "../server/processing/model";
 import { BatchAlbumDialog } from "./BatchAlbumDialog";
 
 /* 卡片操作统一为图标按钮，参考 v3 的简约样式 */
@@ -95,6 +98,7 @@ export function PhotosView(props: {
   const [batchSelecting, setBatchSelecting] = createSignal(false);
   const [batchIds, setBatchIds] = createSignal<string[]>([]);
   const [batchBusy, setBatchBusy] = createSignal(false);
+  const [taskKind, setTaskKind] = createSignal<TaskKind | null>(null);
   const loadedIds = createMemo(() => [...new Set(photos().map((photo) => photo.id))]);
   const selectedIds = createMemo(() => new Set(batchIds()));
   const allLoadedSelected = () => loadedIds().length > 0 && loadedIds().every((id) => selectedIds().has(id));
@@ -308,6 +312,25 @@ export function PhotosView(props: {
   function exitBatchSelection() {
     setBatchSelecting(false);
     setBatchIds([]);
+  }
+
+  async function submitTask(kind: TaskKind) {
+    const ids = batchIds();
+    if (!ids.length || batchBusy()) return;
+    setBatchBusy(true);
+    try {
+      const response = await fetch("/api/admin/tasks/batches", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, ids }),
+      });
+      const body = await response.json() as { data?: { total: number }; message?: string };
+      if (!response.ok || !body.data) throw new Error(body.message ?? "提交任务失败");
+      exitBatchSelection();
+      toast.success(`已提交任务，${body.data.total} 张图片待检查`);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "提交任务失败");
+    } finally {
+      setBatchBusy(false);
+    }
   }
 
   async function submitBatchDelete() {
@@ -611,6 +634,13 @@ export function PhotosView(props: {
               <FolderInput class="size-4" aria-hidden="true" />
               修改相册
             </Button>
+            <Menu>
+              <MenuTrigger class={btnOutline} disabled={batchActionsDisabled()}>处理图片</MenuTrigger>
+              <MenuContent side="top" sideOffset={6}>
+                <MenuItem value="exif" onSelect={() => { setTaskKind("exif"); }}>更新 EXIF</MenuItem>
+                <MenuItem value="compression" onSelect={() => { setTaskKind("compression"); }}>更新压缩图</MenuItem>
+              </MenuContent>
+            </Menu>
             <div class="flex items-center gap-1.5 whitespace-nowrap">
               <Button class={btnOutline} disabled={batchActionsDisabled()} onClick={() => void submitBatchVisibility("show", 0, "已显示所选图片")}>
                 显示
@@ -666,6 +696,28 @@ export function PhotosView(props: {
           </div>
         </div>
       </Show>
+      <AlertDialog open={taskKind() !== null} onOpenChange={(open, details) => {
+        if (open) return;
+        const kind = taskKind();
+        setTaskKind(null);
+        if (kind && details.returnValue === "confirm") void submitTask(kind);
+      }}>
+        <AlertDialogBackdrop class={dialogBackdropCls} />
+        <AlertDialogContent class={dialogContentNarrowCls}>
+          <div class="grid gap-2 px-5 py-5">
+            <AlertDialogTitle class={dialogTitleCls}>{taskKind() === "exif" ? "更新 EXIF" : "更新压缩图"}</AlertDialogTitle>
+            <AlertDialogDescription class="text-sm text-muted-foreground">
+              {taskKind() === "exif"
+                ? `从 ${batchIds().length} 张原图重新读取 EXIF 和拍摄位置，替换现有记录。`
+                : `为 ${batchIds().length} 张图片生成两档 AVIF，分别用于缩略图和单列画廊。`}
+            </AlertDialogDescription>
+          </div>
+          <div class={dialogFooterCls}>
+            <AlertDialogClose class={btnOutline} value="cancel">取消</AlertDialogClose>
+            <AlertDialogClose class={btnPrimary} value="confirm">加入任务队列</AlertDialogClose>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
 
     </section>
   );

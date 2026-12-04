@@ -44,6 +44,7 @@ export class R2ObjectStorage implements ObjectStorage {
 
   async put(input: StoragePutInput) {
     await this.bucket.put(input.key, input.body, {
+      ...(input.ifAbsent ? { onlyIf: { etagDoesNotMatch: "*" } } : {}),
       httpMetadata: {
         contentType: input.contentType,
         cacheControl: input.cacheControl,
@@ -81,19 +82,19 @@ export class R2ObjectStorage implements ObjectStorage {
   }
 
   async stream(key: string, options?: { signal?: AbortSignal; etag?: string; range?: string }) {
-    if (options?.etag) {
-      const head = await this.bucket.head(key);
-      if (!head || head.etag !== options.etag) return null;
-    }
-    const object = await this.bucket.get(key, options?.range ? { range: parseRange(options.range) } : undefined);
-    if (!object) return null;
+    options?.signal?.throwIfAborted();
+    const object = await this.bucket.get(key, {
+      ...(options?.etag ? { onlyIf: { etagMatches: options.etag } } : {}),
+      ...(options?.range ? { range: parseRange(options.range) } : {}),
+    });
+    if (!object || !("body" in object)) return null;
     const headers = new Headers({
       "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
       "Content-Length": String(object.size),
       "Accept-Ranges": "bytes",
     });
     if (
-      object.range &&
+      options?.range && object.range &&
       "offset" in object.range &&
       "length" in object.range &&
       typeof object.range.offset === "number" &&

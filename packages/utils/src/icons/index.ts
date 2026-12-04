@@ -1,3 +1,4 @@
+export { AlarmClockIcon } from "./AlarmClockIcon";
 export { CompassIcon } from "./CompassIcon";
 export { CopyIcon } from "./CopyIcon";
 export { DeleteIcon } from "./DeleteIcon";
@@ -8,9 +9,11 @@ export { InstagramIcon } from "./InstagramIcon";
 export { LayoutGridIcon } from "./LayoutGridIcon";
 export { LayoutPanelTopIcon } from "./LayoutPanelTopIcon";
 export { LinkIcon } from "./LinkIcon";
+export { MapPinHouseIcon } from "./MapPinHouseIcon";
 export { MapPinIcon } from "./MapPinIcon";
 export { MaximizeIcon } from "./MaximizeIcon";
 export { MonitorCogIcon } from "./MonitorCogIcon";
+export { PanelLeftCloseIcon, PanelLeftOpenIcon } from "./PanelLeftIcons";
 export { RefreshCWIcon } from "./RefreshCWIcon";
 export { RocketIcon } from "./RocketIcon";
 export { SearchIcon } from "./SearchIcon";

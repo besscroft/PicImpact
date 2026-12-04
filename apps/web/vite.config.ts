@@ -2,6 +2,7 @@ import { getRequestListener } from "@hono/node-server";
 import { readFileSync } from "node:fs";
 import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
+import type { Plugin } from "vite";
 import { defineConfig } from "vite-plus";
 
 import { createApp } from "./src/server/app";
@@ -10,6 +11,7 @@ import { createPostgresDb } from "./src/server/db";
 import { createPostgresPool } from "./src/server/db/pool";
 import { ProcessingRepository } from "./src/server/processing/repository";
 import { ProcessingService } from "./src/server/processing/service";
+import { createNodeProcessingWorker } from "./src/server/processing/worker-node";
 import { DrizzlePicImpactStore } from "./src/server/store";
 import { createStorageResolver } from "./src/server/storage-config";
 import { S3ObjectStorage } from "./src/server/storage-s3";
@@ -34,23 +36,22 @@ function loadDotEnv() {
   }
 }
 
-function apiMiddleware() {
+function apiMiddleware(): Plugin {
+  let stop: (() => Promise<void>) | undefined;
   return {
     name: "picimpact-api",
-    configureServer(server: {
-      middlewares: {
-        use: (handler: (request: any, response: any, next: () => void) => void) => void;
-      };
-    }) {
+    configureServer(server) {
       if (process.env.VITEST) {
         // Vitest 会复用 vite.config 创建独立服务器，单测自建 Hono app，无需 API 中间件
         return;
       }
-      const db = createPostgresDb(createPostgresPool(process.env.DATABASE_URL));
+      const pool = createPostgresPool(process.env.DATABASE_URL);
+      const db = createPostgresDb(pool);
       const store = new DrizzlePicImpactStore(db);
       const storageResolver = createStorageResolver(store, {
         createS3: (options) => new S3ObjectStorage(options),
       });
+      const processing = new ProcessingService(new ProcessingRepository(db), storageResolver, true, store);
       const app = createApp({
         store,
         auth: createAuth(db, {
@@ -60,7 +61,7 @@ function apiMiddleware() {
           passkeyRpName: process.env.BETTER_AUTH_PASSKEY_RP_NAME,
         }),
         storageResolver,
-        processing: new ProcessingService(new ProcessingRepository(db), storageResolver),
+        processing,
       });
       const listener = getRequestListener(app.fetch);
       server.middlewares.use((request, response, next) => {
@@ -70,6 +71,22 @@ function apiMiddleware() {
         }
         void listener(request, response);
       });
+      const controller = new AbortController();
+      const worker = process.env.PICIMPACT_PROCESSING_INLINE === "false" ? undefined
+        : createNodeProcessingWorker(processing).run(controller.signal);
+      stop = async () => {
+        controller.abort();
+        try {
+          await worker;
+        } finally {
+          await pool.end();
+        }
+      };
+    },
+    async closeBundle() {
+      const cleanup = stop;
+      stop = undefined;
+      await cleanup?.();
     },
   };
 }

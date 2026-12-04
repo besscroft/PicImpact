@@ -2,38 +2,36 @@ import { createHash } from "node:crypto";
 
 import { AVIF_GALLERY_MAX_WIDTH, AVIF_PREVIEW } from "../../avif-preview";
 import type { ObjectStorage } from "../storage";
-import { generateDerivatives } from "./derive";
-import { IMAGE_DERIVATIVE_KINDS, PROCESSING_VERSIONS, RESOURCE_KINDS, type ResourceKind } from "./model";
+import type { generateDerivatives } from "./derive";
+import { IMAGE_DERIVATIVE_KINDS, MANAGED_FOLDER, PROCESSING_VERSIONS, RESOURCE_KINDS, type ResourceKind } from "./model";
 import type { ProcessingRepository } from "./repository";
 import { sourceRevision, type ProcessingService } from "./service";
-
-const LEASE_MS = positiveEnv("PICIMPACT_PROCESSING_LEASE_MS", 10 * 60 * 1000);
-const MAX_CONCURRENCY = positiveEnv("PICIMPACT_PROCESSING_CONCURRENCY", 1);
-const MAX_SOURCE_BYTES = positiveEnv("PICIMPACT_PROCESSING_MAX_BYTES", 512 * 1024 * 1024);
-const FETCH_TIMEOUT_MS = positiveEnv("PICIMPACT_PROCESSING_FETCH_TIMEOUT_MS", 5 * 60 * 1000);
 
 export type ProcessingWorkerOptions = {
   repository: ProcessingRepository;
   service: ProcessingService;
-  stop?: AbortSignal;
+  derive: typeof generateDerivatives;
+  concurrency?: number;
+  leaseMs?: number;
+  maxSourceBytes?: number;
+  fetchTimeoutMs?: number;
   logger?: Pick<Console, "info" | "error">;
 };
 
 export class ProcessingWorker {
-  private readonly repository: ProcessingRepository;
-  private readonly service: ProcessingService;
   private readonly logger: Pick<Console, "info" | "error">;
+  private readonly leaseMs: number;
+  private readonly maxSourceBytes: number;
+  private readonly fetchTimeoutMs: number;
   private stopped = false;
   private active = new Set<Promise<void>>();
   private lastCleanup = 0;
 
-  constructor(options: ProcessingWorkerOptions) {
-    this.repository = options.repository;
-    this.service = options.service;
+  constructor(private readonly options: ProcessingWorkerOptions) {
     this.logger = options.logger ?? console;
-    options.stop?.addEventListener("abort", () => {
-      this.stopped = true;
-    });
+    this.leaseMs = options.leaseMs ?? 10 * 60 * 1000;
+    this.maxSourceBytes = options.maxSourceBytes ?? 512 * 1024 * 1024;
+    this.fetchTimeoutMs = options.fetchTimeoutMs ?? 5 * 60 * 1000;
   }
 
   async tick() {
@@ -41,65 +39,85 @@ export class ProcessingWorker {
       this.lastCleanup = Date.now();
       await this.cleanupExpiredUploads();
     }
-    const available = MAX_CONCURRENCY - this.active.size;
+    const available = (this.options.concurrency ?? 1) - this.active.size;
+    let claimed = 0;
     for (let index = 0; index < available && !this.stopped; index += 1) {
-      const job = await this.repository.claim(LEASE_MS);
+      const { repository, service } = this.options;
+      let job = await repository.claim(this.leaseMs);
+      if (!job) {
+        const batch = await repository.claimBatch(this.leaseMs, service.compressionAvailable);
+        if (!batch) break;
+        await service.enqueueBatchItem(batch);
+        claimed += 1;
+        job = await repository.claim(this.leaseMs);
+        if (!job) continue;
+      } else {
+        claimed += 1;
+      }
       if (!job) break;
-      const task = this.process(job).finally(() => this.active.delete(task));
+      const imageId = job.imageId;
+      const task = this.process(job)
+        .catch((error) => this.logger.error("Could not finish image processing job", { imageId, error }))
+        .finally(() => this.active.delete(task));
       this.active.add(task);
     }
     await Promise.all(this.active);
-    return this.active.size;
+    return claimed;
   }
 
   async run(signal?: AbortSignal) {
-    if (signal) signal.addEventListener("abort", () => { this.stopped = true; });
+    if (signal?.aborted) this.stopped = true;
+    signal?.addEventListener("abort", () => { this.stopped = true; }, { once: true });
     while (!this.stopped) {
-      await this.tick();
+      try {
+        await this.tick();
+      } catch (error) {
+        this.logger.error("Image processing queue unavailable", error);
+      }
       if (!this.stopped) await new Promise((resolve) => setTimeout(resolve, 250));
     }
     await Promise.all(this.active);
   }
 
   private async process(job: NonNullable<Awaited<ReturnType<ProcessingRepository["claim"]>>>) {
+    const { repository, service, derive } = this.options;
     const heartbeat = setInterval(() => {
-      void this.repository.renew(job, LEASE_MS);
-    }, Math.max(1000, Math.floor(LEASE_MS / 3)));
+      void repository.renew(job, this.leaseMs).catch((error) => this.logger.error("Could not renew processing lease", error));
+    }, Math.max(1000, Math.floor(this.leaseMs / 3)));
     try {
-      const row = await this.repository.seen(job.imageId);
-      if (!row) return;
-      const sourceStorage = await this.service.locate(row.source.provider, row.source.location);
+      const row = await repository.seen(job.imageId);
+      if (!row || row.source.revision !== job.revision || row.job?.token !== job.token) return;
+      const sourceStorage = await service.locate(row.source.provider, row.source.location);
       const current = await sourceStorage.head?.(row.source.key, AbortSignal.timeout(15_000));
-      if (!current || current.etag !== row.source.etag || current.size !== row.source.size || current.modified !== row.source.modified) {
-        if (current) {
-          await this.repository.schedule({
-            ...row.source,
-            ...current,
-            revision: sourceRevision({ ...row.source, ...current }),
-          }, [...RESOURCE_KINDS], true, job.priority);
-        }
+      if (!current) throw new Error("原图不存在。");
+      if (current.etag !== row.source.etag || current.size !== row.source.size || current.modified !== row.source.modified) {
+        const source = { ...row.source, ...current };
+        await repository.schedule({ ...source, revision: sourceRevision(source) }, job.requestedResources ?? job.resources, true, job.priority, job);
         return;
       }
       if (!sourceStorage.stream) throw new Error("Managed storage does not support streaming reads");
       const input = await sourceStorage.stream(row.source.key, {
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(this.fetchTimeoutMs),
         etag: row.source.etag,
       });
       if (!input) throw new Error("Original object no longer exists or changed");
       const resources = job.resources.filter((kind): kind is ResourceKind => RESOURCE_KINDS.includes(kind));
-      const derived = await generateDerivatives(await readBoundedBody(input, MAX_SOURCE_BYTES), row.source.filename, resources);
+      const bytes = await readBoundedBody(input, this.maxSourceBytes);
+      if (!(await repository.ownsClaim(job))) return;
+      const derived = await derive(bytes, row.source.filename, resources);
       const rows = [];
       const remaining: ResourceKind[] = [...derived.failures];
       if (derived.thumbnail || derived.gallery) {
-        const derivativeTarget = (await this.service.resolve(row.source.provider)).managed;
+        const derivativeTarget = (await service.resolve(row.source.provider)).managed;
         if (!derivativeTarget || derivativeTarget.location !== row.source.location) throw new Error("Source storage is not available for derivatives");
         for (const kind of IMAGE_DERIVATIVE_KINDS) {
           const derivative = derived[kind];
           if (!derivative) continue;
-          const version = resourceVersion(row.source.revision, kind);
-          const key = derivativeKey(derivativeTarget.storageFolder, row.source.imageId, row.source.revision, kind, AVIF_PREVIEW.extension);
+          if (!(await repository.ownsClaim(job))) return;
+          const version = resourceVersionFor(row.source.revision, kind, job.runId);
+          const key = `${[derivativeTarget.storageFolder, MANAGED_FOLDER, job.imageId, "derivatives", kind, version].filter(Boolean).join("/")}.${AVIF_PREVIEW.extension}`;
           try {
-            await put(derivativeTarget.storage, key, derivative.data, AVIF_PREVIEW.mime);
+            await put(derivativeTarget.storage, key, derivative.data, AVIF_PREVIEW.mime, AbortSignal.timeout(this.fetchTimeoutMs));
             rows.push({ imageId: job.imageId, kind, revision: row.source.revision, version, location: derivativeTarget.location, key,
               width: derivative.width, height: derivative.height });
           } catch (error) {
@@ -115,7 +133,7 @@ export class ProcessingWorker {
           imageId: job.imageId,
           kind: "thumbhash" as const,
           revision: row.source.revision,
-          version: resourceVersion(row.source.revision, "thumbhash"),
+          version: resourceVersionFor(row.source.revision, "thumbhash"),
           location: null,
           key: null,
           width: null,
@@ -123,8 +141,10 @@ export class ProcessingWorker {
         });
       }
       if (derived.metadata) {
-        patch.width = derived.metadata.width;
-        patch.height = derived.metadata.height;
+        if (derived.metadata.width && derived.metadata.height) {
+          patch.width = derived.metadata.width;
+          patch.height = derived.metadata.height;
+        }
         patch.exif = derived.metadata.exif;
         patch.lat = derived.metadata.gpsLat || null;
         patch.lon = derived.metadata.gpsLon || null;
@@ -132,7 +152,7 @@ export class ProcessingWorker {
           imageId: job.imageId,
           kind: "metadata" as const,
           revision: row.source.revision,
-          version: resourceVersion(row.source.revision, "metadata"),
+          version: resourceVersionFor(row.source.revision, "metadata"),
           location: null,
           key: null,
           width: derived.metadata.width,
@@ -140,45 +160,46 @@ export class ProcessingWorker {
         });
       }
       if (derived.failures.length) this.logger.error("Image derivative failed", { imageId: job.imageId, resources: derived.failures });
-      await this.repository.finish(job, { rows, patch: patch as never, remaining, error: remaining.length ? "One or more resources failed" : undefined });
+      await repository.finish(job, { rows, patch: patch as never, remaining, error: remaining.length ? "部分资源处理失败，请检查原图格式和存储配置。" : undefined });
     } catch (error) {
-      this.logger.error("Image processing failed", { imageId: job.imageId, error: error instanceof Error ? error.message : String(error) });
-      await this.repository.finish(job, { rows: [], patch: {}, remaining: job.resources, error: error instanceof Error ? error.message : String(error) });
+      const details = error instanceof Error ? error.message : "处理图片失败。";
+      const safeError = details === "原图不存在。" ? details : details.startsWith("processing input exceeds")
+        ? "原图超过当前部署的处理大小限制。" : "读取或处理原图失败，请检查存储配置。";
+      if (await repository.finish(job, { rows: [], patch: {}, remaining: job.resources, error: safeError })) {
+        this.logger.error("Image processing failed", { imageId: job.imageId, error: details });
+      }
     } finally {
       clearInterval(heartbeat);
     }
   }
 
   private async cleanupExpiredUploads() {
-    for (const upload of await this.repository.expiredUploads()) {
+    const { repository, service } = this.options;
+    for (const upload of await repository.expiredUploads()) {
       try {
-        const storage = await this.service.locate(upload.provider, upload.location);
+        const storage = await service.locate(upload.provider, upload.location);
         await storage.delete?.(upload.key);
         if (upload.videoKey) await storage.delete?.(upload.videoKey);
       } catch (error) {
         this.logger.error("Expired upload cleanup failed", { uploadId: upload.id, error });
       } finally {
-        await this.repository.deleteUpload(upload.id);
+        await repository.deleteUpload(upload.id);
       }
     }
   }
 }
 
-export function resourceVersionFor(revision: string, kind: ResourceKind) {
+export function resourceVersionFor(revision: string, kind: ResourceKind, runId?: string | null) {
   const version = PROCESSING_VERSIONS[kind];
   const { maxEdge, quality, effort, chromaSubsampling } = AVIF_PREVIEW;
   const configuration = kind === "thumbnail" || kind === "gallery"
     ? `${kind === "gallery" ? AVIF_GALLERY_MAX_WIDTH : maxEdge}-${quality}-${effort}-${chromaSubsampling.replaceAll(":", "")}`
     : "1";
-  return `${version}-${configuration}-${hash(revision).slice(0, 16)}`;
+  return `${version}-${configuration}-${hash(runId ? JSON.stringify([revision, runId]) : revision).slice(0, 16)}`;
 }
 
-function derivativeKey(folder: string, id: string, revision: string, kind: ResourceKind, extension: string) {
-  return `${folder ? `${folder}/` : ""}picimpact-media-v1/${id}/derivatives/${kind}/${resourceVersion(revision, kind)}.${extension}`;
-}
-
-async function put(storage: ObjectStorage, key: string, body: Buffer, contentType: string) {
-  await storage.put({ key, body, contentLength: body.length, contentType, cacheControl: "public, max-age=31536000, immutable", ifAbsent: true });
+async function put(storage: ObjectStorage, key: string, body: Uint8Array, contentType: string, signal: AbortSignal) {
+  await storage.put({ key, body, contentLength: body.length, contentType, cacheControl: "public, max-age=31536000, immutable", ifAbsent: true, signal });
 }
 
 function hash(value: string) {
@@ -193,13 +214,13 @@ export async function readBoundedBody(response: Response, maxBytes: number) {
   }
   if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     for (;;) {
       const next = await reader.read();
       if (next.done) break;
-      const chunk = Buffer.from(next.value);
+      const chunk = next.value;
       total += chunk.length;
       if (total > maxBytes) throw new Error(`processing input exceeds ${maxBytes} bytes`);
       chunks.push(chunk);
@@ -208,12 +229,5 @@ export async function readBoundedBody(response: Response, maxBytes: number) {
     await reader.cancel().catch(() => undefined);
   }
   return Buffer.concat(chunks, total);
-}
-
-const resourceVersion = resourceVersionFor;
-
-function positiveEnv(name: string, fallback: number) {
-  const parsed = Number(process.env[name]);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 

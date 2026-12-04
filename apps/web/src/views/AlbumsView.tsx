@@ -184,10 +184,10 @@ export function AlbumsView(props: {
   }
 
   return (
-    <section class="@container flex flex-col gap-4" aria-label="相册管理">
-      <div class="grid items-start grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-4 @max-[680px]:grid-cols-1">
-        <section class={`${cardCls} flex min-w-0 flex-col`} aria-label="相册列表" ref={list}>
-          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3 @max-[410px]:grid @max-[410px]:grid-cols-1">
+    <section class="@container h-full" aria-label="相册管理">
+      <div class="grid grid-cols-1 gap-4 @min-[680px]:h-full @min-[680px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] @min-[680px]:grid-rows-[minmax(0,1fr)]">
+        <section class={`${cardCls} flex min-h-0 min-w-0 flex-col`} aria-label="相册列表" ref={list}>
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border p-3 @max-[410px]:grid @max-[410px]:grid-cols-1">
             <SegmentedControl
               class={segmentedTrackCls}
               aria-label="前台展示筛选"
@@ -234,7 +234,7 @@ export function AlbumsView(props: {
             </div>
           </div>
           <div
-            class="h-[calc(var(--album-header-height)+var(--album-row-height)*var(--album-row-count))] max-h-[min(52vh,520px)] overflow-auto [scrollbar-gutter:stable] [--album-header-height:2rem] [--album-row-height:calc(3.5rem+1px)] @max-[680px]:max-h-[min(42vh,440px)]"
+            class="overflow-auto [--album-header-height:2rem] [--album-row-height:calc(3.5rem+1px)] @max-[680px]:h-[calc(var(--album-header-height)+var(--album-row-height)*var(--album-row-count))] @max-[680px]:max-h-[min(42vh,440px)] @max-[680px]:[scrollbar-gutter:stable] @min-[680px]:no-scrollbar @min-[680px]:min-h-0 @min-[680px]:flex-1 @min-[680px]:overscroll-contain"
             style={{ "--album-row-count": Math.max(2, props.albums.length) }}
           >
             <table class="w-full table-fixed border-separate border-spacing-0 text-left">
@@ -317,7 +317,7 @@ export function AlbumsView(props: {
               </div>
             </Show>
           </div>
-          <footer class="mt-auto flex items-center justify-between gap-2 border-t border-border px-3.5 py-2.5 text-xs text-muted-foreground">
+          <footer class="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-border px-3.5 py-2.5 text-xs text-muted-foreground">
             <span class="tabular-nums">
               {workspace().rows.length === props.albums.length
                 ? `共 ${props.albums.length} 个相册`
@@ -327,7 +327,7 @@ export function AlbumsView(props: {
           </footer>
         </section>
         <aside
-          class={`${cardCls} flex min-w-0 flex-col`}
+          class={`${cardCls} flex min-h-0 min-w-0 flex-col @min-[680px]:no-scrollbar @min-[680px]:overflow-y-auto @min-[680px]:overscroll-contain @min-[680px]:[&>*]:shrink-0`}
           aria-label="相册详情"
           tabindex={-1}
           ref={inspector}

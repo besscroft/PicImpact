@@ -16,6 +16,7 @@ export const moduleLabels: Record<View, string> = {
   dashboard: "概览",
   upload: "上传图片",
   photos: "图片管理",
+  tasks: "任务中心",
   albums: "相册",
   storage: "存储管理",
   config: "配置",
@@ -115,6 +116,7 @@ function AdminSidebar(props: {
             {...trigger}
             href="/"
             aria-label={props.rail() ? "回到首页" : undefined}
+            data-animated-icon-trigger=""
             class={moduleLinkCls(false, props.rail())}
           >
             <NavIcon view="home" />
@@ -223,13 +225,15 @@ export function AdminLayout(props: {
           view={props.view}
           sidebarToggle={
             <Show when={mobile()} fallback={
-              <IconButton class={toggleClass} aria-label={props.sidebarOpen() ? "收起侧栏" : "展开侧栏"} aria-expanded={props.sidebarOpen() ? "true" : "false"} onClick={props.onToggleSidebar}>
-                <ToolbarIcon />
+              <IconButton class={toggleClass} aria-label={props.sidebarOpen() ? "收起侧栏" : "展开侧栏"} aria-expanded={props.sidebarOpen() ? "true" : "false"} data-animated-icon-trigger="" onClick={props.onToggleSidebar}>
+                <ToolbarIcon sidebarOpen={props.sidebarOpen()} />
               </IconButton>
             }>
               <Drawer side="left" open={drawerOpen()} onOpenChange={setDrawerOpen}>
-                <IconTooltip label="打开导航" side="bottom" render={(trigger) => (
-                  <DrawerTrigger {...trigger} class={toggleClass} aria-label="打开导航"><ToolbarIcon /></DrawerTrigger>
+                <IconTooltip label={drawerOpen() ? "关闭导航" : "打开导航"} side="bottom" render={(trigger) => (
+                  <DrawerTrigger {...trigger} class={toggleClass} aria-label={drawerOpen() ? "关闭导航" : "打开导航"} data-animated-icon-trigger="">
+                    <ToolbarIcon sidebarOpen={drawerOpen()} />
+                  </DrawerTrigger>
                 )} />
                 <DrawerBackdrop />
                 <DrawerContent class="mobile-sidebar">
@@ -245,7 +249,8 @@ export function AdminLayout(props: {
         <div
           class={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pb-4 pt-1 ${
             props.view() === "upload" ? "md:flex md:flex-col" :
-              props.view() === "albums" ? "[scrollbar-gutter:stable]" : ""
+              props.view() === "albums" ? "[scrollbar-gutter:stable]" :
+                props.view() === "tasks" ? "no-scrollbar" : ""
           }`}
         >
           {props.children}

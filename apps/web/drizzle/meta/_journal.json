@@ -36,6 +36,34 @@
       "when": 1796263222987,
       "tag": "0004_cool_the_spike",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796344391101,
+      "tag": "0005_famous_harrier",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796347510866,
+      "tag": "0006_classy_starbolt",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796349442278,
+      "tag": "0007_task_batch_cancellation",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796353504476,
+      "tag": "0008_unified_task_batches",
+      "breakpoints": true
     }
   ]
 }
