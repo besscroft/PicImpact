@@ -1,1 +1,0 @@
-ALTER TABLE "photo_task_batches" ADD COLUMN "cancelled_at" timestamp with time zone;

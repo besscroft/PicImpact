@@ -39,6 +39,10 @@ does not need a Cloudflare binding. Use the provider's direct or session-mode
 connection for migrations. `pnpm run web:db:generate` is only needed when
 changing the schema.
 
+The V4 release baseline (`drizzle/0000_initial.sql`) is for empty databases.
+For a development instance that already ran the pre-release migrations, use
+a new empty database rather than running the new baseline over the old schema.
+
 The Drizzle schema keeps the v3 table names for `images`, `albums`, `configs`,
 and `images_albums_relation`, but their columns may differ. Better Auth tables follow
 Better Auth 1.7.28's current core schema (`user`, `session`, `account`,

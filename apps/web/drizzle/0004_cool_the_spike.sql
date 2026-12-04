@@ -1,1 +1,0 @@
-ALTER TABLE "images" ADD COLUMN "storage_id" text;

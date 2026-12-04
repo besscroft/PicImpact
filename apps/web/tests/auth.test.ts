@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Pool } from "pg";
-import { hashPassword } from "better-auth/crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { changePassword, passkey, sessions } from "../src/auth-client";
@@ -252,49 +251,6 @@ describe.skipIf(!databaseUrl)("first administrator registration", () => {
     });
     expect(response.status).toBe(404);
     expect(await session(app)).toMatchObject({ registrationOpen: true });
-  });
-
-  it("migrates existing accounts to distinct usernames and keeps their passwords", async () => {
-    const legacySchema = `${schemaName}_legacy`;
-    await adminPool.query(`CREATE SCHEMA "${legacySchema}"`);
-    const legacyPool = new Pool({
-      connectionString: databaseUrl,
-      options: `-c search_path=${legacySchema}`,
-    });
-    try {
-      await applyMigration(legacyPool, legacySchema, migrations[0]);
-      await legacyPool.query(`
-        INSERT INTO "user" (id, name, email) VALUES
-          ('1', 'Legacy', 'legacy@example.test'),
-          ('2', 'First', 'shared@example.test'),
-          ('3', 'Second', 'shared@example.org'),
-          ('4', 'Third', 'shared_2@example.test');
-      `);
-      await legacyPool.query(
-        `INSERT INTO "account" (id, "accountId", "providerId", "userId", password)
-         VALUES ('credential-1', '1', 'credential', '1', $1)`,
-        [await hashPassword("test-password-1234")],
-      );
-      for (const migration of migrations.slice(1)) {
-        await applyMigration(legacyPool, legacySchema, migration);
-      }
-      const users = await legacyPool.query('SELECT username FROM "user"');
-      expect(new Set(users.rows.map(({ username }) => username)).size).toBe(4);
-
-      const app = createTestApp(legacyPool);
-      const post = (method: string, body: Record<string, string>) =>
-        app.request(`http://localhost/api/auth/sign-in/${method}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Origin: "http://localhost" },
-          body: JSON.stringify({ ...body, password: "test-password-1234" }),
-        });
-      expect((await post("username", { username: "legacy" })).status).toBe(200);
-      expect((await post("email", { email: "legacy@example.test" })).status).toBe(404);
-      expect(await session(app)).toMatchObject({ registrationOpen: false });
-    } finally {
-      await legacyPool.end();
-      await adminPool.query(`DROP SCHEMA "${legacySchema}" CASCADE`);
-    }
   });
 
   it("rolls back the user when saving credentials fails so registration can be retried", async () => {

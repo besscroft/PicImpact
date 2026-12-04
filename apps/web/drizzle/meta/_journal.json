@@ -5,71 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1795574186461,
-      "tag": "0000_absent_chimera",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1795757064329,
-      "tag": "0001_misty_snowbird",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1795796444453,
-      "tag": "0002_mute_alex_wilder",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1796005729211,
-      "tag": "0003_groovy_zodiak",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1796263222987,
-      "tag": "0004_cool_the_spike",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1796344391101,
-      "tag": "0005_famous_harrier",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1796347510866,
-      "tag": "0006_classy_starbolt",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1796349442278,
-      "tag": "0007_task_batch_cancellation",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1796353504476,
-      "tag": "0008_unified_task_batches",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1796364265350,
-      "tag": "0009_remove_retired_media_settings",
+      "when": 1796364657513,
+      "tag": "0000_initial",
       "breakpoints": true
     }
   ]
