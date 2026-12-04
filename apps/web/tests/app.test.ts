@@ -477,6 +477,7 @@ describe("PicImpact web API", () => {
         show: 0,
         theme: "1",
         random_show: 0,
+        daily_weight: 7,
         image_sorting: 2,
       }),
     });
@@ -486,9 +487,13 @@ describe("PicImpact web API", () => {
     expect(await afterRename.json()).toMatchObject({ total: 1 });
 
     const albumDetail = await app.request("http://localhost/api/albums");
-    expect(await albumDetail.json()).toMatchObject({
-      data: [expect.objectContaining({ id: "/trip", name: "Trip", show: 0, theme: "1" })],
-    });
+    const { data } = await albumDetail.json() as { data: Record<string, unknown>[] };
+    expect(data).toEqual([
+      expect.objectContaining({ id: "/trip", name: "Trip", show: 0, image_sorting: 2 }),
+    ]);
+    for (const field of ["theme", "random_show", "daily_weight"]) {
+      expect(data[0]).not.toHaveProperty(field);
+    }
 
     const removed = await app.request("http://localhost/api/albums/%2Ftrip", {
       method: "DELETE",

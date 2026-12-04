@@ -22,13 +22,10 @@ const validEnvelope = {
         album_value: "travel",
         name: "Travel",
         detail: null,
-        theme: "0",
         show: 1,
         sort: 0,
-        random_show: 1,
         license: null,
         image_sorting: 1,
-        daily_weight: 0,
         del: 0,
         createdAt: "2026-11-24T00:00:00.000Z",
         updatedAt: null,
@@ -63,7 +60,7 @@ const validEnvelope = {
   },
 };
 
-describe("v3 backup contract", () => {
+describe("backup contract", () => {
   it("previews a valid v1 envelope with stable counts", () => {
     const result = parseBackupEnvelope(validEnvelope);
 
@@ -75,6 +72,14 @@ describe("v3 backup contract", () => {
       imageAlbumRelations: 1,
     });
     expect(result.preview.scope.included).toContain("images");
+  });
+
+  it("rejects removed album settings rather than importing them", () => {
+    const album = { ...validEnvelope.payload.albums[0], theme: "1", random_show: 0, daily_weight: 7 };
+    expect(() => parseBackupEnvelope({
+      ...validEnvelope,
+      payload: { ...validEnvelope.payload, albums: [album] },
+    })).toThrow(BackupValidationError);
   });
 
   it("rejects relations that point at missing records", () => {

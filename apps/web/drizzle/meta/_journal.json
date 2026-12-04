@@ -64,6 +64,13 @@
       "when": 1796353504476,
       "tag": "0008_unified_task_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796364265350,
+      "tag": "0009_remove_retired_media_settings",
+      "breakpoints": true
     }
   ]
 }

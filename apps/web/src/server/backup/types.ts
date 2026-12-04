@@ -29,13 +29,10 @@ export type BackupAlbumRecord = {
   album_value: string;
   name: string;
   detail: string | null;
-  theme: string;
   show: number;
   sort: number;
-  random_show: number;
   license: string | null;
   image_sorting: number;
-  daily_weight: number;
   del: number;
   createdAt: string;
   updatedAt: string | null;

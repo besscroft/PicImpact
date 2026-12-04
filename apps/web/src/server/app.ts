@@ -75,13 +75,10 @@ const albumInputSchema = z.object({
   album_value: z.string().min(1),
   name: z.string().min(1),
   detail: z.string().nullable().optional(),
-  theme: z.string().optional(),
   show: z.number().int().optional(),
   sort: z.number().int().optional(),
-  random_show: z.number().int().optional(),
   license: z.string().nullable().optional(),
   image_sorting: z.number().int().optional(),
-  daily_weight: z.number().int().optional(),
   del: z.number().int().optional(),
 });
 

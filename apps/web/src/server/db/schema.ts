@@ -24,8 +24,6 @@ export const images = pgTable(
     blurhash: text("blurhash"),
     image_key: text("image_key"),
     storage_id: text("storage_id"),
-    variants_ready: boolean("variants_ready").notNull().default(false),
-    ready_max_width: integer("ready_max_width").notNull().default(0),
     exif: jsonb("exif"),
     labels: jsonb("labels"),
     width: integer("width").notNull().default(0),
@@ -42,9 +40,6 @@ export const images = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: false }),
     del: smallint("del").notNull().default(0),
   },
-  (table) => ({
-    variantsReadyDelIdx: index("images_variants_ready_del_idx").on(table.variants_ready, table.del),
-  }),
 );
 
 export const configs = pgTable(
@@ -147,16 +142,13 @@ export const albums = pgTable(
     name: varchar("name", { length: 200 }).notNull(),
     album_value: text("album_value").notNull(),
     detail: text("detail"),
-    theme: text("theme").notNull().default("0"),
     show: smallint("show").notNull().default(1),
     sort: smallint("sort").notNull().default(0),
-    random_show: smallint("random_show").notNull().default(1),
     license: text("license"),
     createdAt: timestamp("created_at", { withTimezone: false }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: false }),
     del: smallint("del").notNull().default(0),
     image_sorting: smallint("image_sorting").notNull().default(1),
-    daily_weight: smallint("daily_weight").notNull().default(0),
   },
   (table) => ({
     albumValueIdx: uniqueIndex("albums_album_value_idx").on(table.album_value),

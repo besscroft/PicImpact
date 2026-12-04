@@ -39,8 +39,8 @@ does not need a Cloudflare binding. Use the provider's direct or session-mode
 connection for migrations. `pnpm run web:db:generate` is only needed when
 changing the schema.
 
-The Drizzle schema keeps the v3 table names and column names for `images`,
-`albums`, `configs`, and `images_albums_relation`. Better Auth tables follow
+The Drizzle schema keeps the v3 table names for `images`, `albums`, `configs`,
+and `images_albums_relation`, but their columns may differ. Better Auth tables follow
 Better Auth 1.7.28's current core schema (`user`, `session`, `account`,
 `verification`) plus the two-factor and passkey plugin tables (`two_factor`
 and `passkey`, with `user.twoFactorEnabled`), matching the field definitions
@@ -256,7 +256,7 @@ task are skipped during scheduling.
 
 ## Backup compatibility
 
-The API accepts the v3 `picimpact-backup` version 1 envelope:
+The API uses the `picimpact-backup` version 1 envelope with the V4 record schema:
 
 - `POST /api/backup/import/preview`
 - `POST /api/backup/import`

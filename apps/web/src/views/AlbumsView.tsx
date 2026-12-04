@@ -37,7 +37,6 @@ import {
   focusRing,
   inputCls,
   labelCls,
-  badgeSecondary,
   segmentedItemCls,
   segmentedTrackCls,
   switchCls,
@@ -48,12 +47,6 @@ import { IconTooltip } from "../components/IconTooltip";
 import { mergeProcessing, photoPreviewSource, useProcessingPolling } from "../media-client";
 import type { AdminPhotoPage, Album, Photo } from "../types";
 import { getAlbumWorkspace, type AlbumFilter } from "./album-workspace";
-
-const THEME_OPTIONS = [
-  { value: "0", label: "默认样式" },
-  { value: "1", label: "简约样式" },
-  { value: "2", label: "拍立得样式" },
-];
 
 const IMAGE_SORTING_OPTIONS = [
   { value: 1, label: "上传时间 新→旧" },
@@ -243,11 +236,8 @@ export function AlbumsView(props: {
                   <th scope="col" class="sticky top-0 z-[1] h-(--album-header-height) border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground">
                     相册名
                   </th>
-                  <th scope="col" class="sticky top-0 z-[1] w-[28%] border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground">
+                  <th scope="col" class="sticky top-0 z-[1] w-[36%] border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground">
                     路径
-                  </th>
-                  <th scope="col" class="sticky top-0 z-[1] w-[22%] border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground @max-[410px]:hidden">
-                    主题
                   </th>
                   <th scope="col" class="sticky top-0 z-[1] w-[104px] border-b border-border bg-muted px-3 text-left text-xs font-medium text-muted-foreground">
                     公开状态
@@ -283,12 +273,6 @@ export function AlbumsView(props: {
                       <td class="border-b border-border px-3 py-2 text-xs text-muted-foreground">
                         <span class="block truncate font-mono" title={albumHref(album().album_value)}>
                           {albumHref(album().album_value)}
-                        </span>
-                      </td>
-                      <td class="border-b border-border px-3 py-2 text-[0.82rem] text-muted-foreground @max-[410px]:hidden">
-                        <span class={`${badgeSecondary} max-w-full truncate`}>
-                          {THEME_OPTIONS.find((item) => item.value === album().theme)?.label ??
-                            "默认样式"}
                         </span>
                       </td>
                       <td class="border-b border-border px-3">
@@ -511,12 +495,6 @@ function AlbumDetails(props: {
             <dt class="text-muted-foreground">相册顺序</dt>
             <dd class="m-0 text-right tabular-nums [overflow-wrap:anywhere]">{props.album.sort}</dd>
           </div>
-          <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
-            <dt class="text-muted-foreground">相册主题</dt>
-            <dd class="m-0 text-right [overflow-wrap:anywhere]">
-              {THEME_OPTIONS.find((item) => item.value === props.album.theme)?.label ?? "默认样式"}
-            </dd>
-          </div>
         </dl>
       </section>
       <section class="grid gap-1.5 border-b border-border px-4 py-3">
@@ -528,10 +506,6 @@ function AlbumDetails(props: {
               {IMAGE_SORTING_OPTIONS.find((item) => item.value === props.album.image_sorting)
                 ?.label ?? "未设置"}
             </dd>
-          </div>
-          <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
-            <dt class="text-muted-foreground">随机排序</dt>
-            <dd class="m-0 text-right [overflow-wrap:anywhere]">{props.album.random_show === 0 ? "开启" : "关闭"}</dd>
           </div>
           <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
             <dt class="text-muted-foreground">许可协议</dt>
@@ -630,11 +604,7 @@ function AlbumEditor(props: {
   const [detail, setDetail] = createSignal(props.album?.detail ?? "");
   const [sort, setSort] = createSignal<number | null>(props.album?.sort ?? 0);
   const [license, setLicense] = createSignal(props.album?.license ?? "");
-  const [theme, setTheme] = createSignal(props.album?.theme ?? "0");
   const [show, setShow] = createSignal(props.album ? props.album.show === 0 : false);
-  const [randomShow, setRandomShow] = createSignal(
-    props.album ? props.album.random_show === 0 : false,
-  );
   const [imageSorting, setImageSorting] = createSignal(props.album?.image_sorting ?? 1);
   const [pending, setPending] = createSignal(false);
   let nameInput!: HTMLInputElement;
@@ -683,9 +653,7 @@ function AlbumEditor(props: {
             detail: detail().trim() || null,
             sort: sort() ?? 0,
             license: license().trim() || null,
-            theme: theme(),
             show: show() ? 0 : 1,
-            random_show: randomShow() ? 0 : 1,
             image_sorting: Number(imageSorting()),
           }),
         },
@@ -777,19 +745,9 @@ function AlbumEditor(props: {
               onValueChange={setLicense}
             />
           </Field>
-          <AlbumSelect label="相册主题" placeholder="默认样式" value={theme()} options={THEME_OPTIONS} onChange={setTheme} disabled={pending()} />
           <AlbumSelect label="图片排序规则" placeholder="默认排序" value={imageSorting()} options={IMAGE_SORTING_OPTIONS} onChange={setImageSorting} disabled={pending()} />
           <div class="col-span-full">
             <SwitchRow label="在前台公开" checked={show()} disabled={pending()} onChange={setShow} />
-          </div>
-          <div class="col-span-full">
-            <SwitchRow
-              label="随机排序"
-              detail="开启后相册内图片将随机展示"
-              checked={randomShow()}
-              disabled={pending()}
-              onChange={setRandomShow}
-            />
           </div>
         </fieldset>
       </div>
