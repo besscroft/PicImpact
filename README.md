@@ -4,8 +4,7 @@ This repository is managed as a [Vite+](https://viteplus.dev/) monorepo.
 
 ## Applications
 
-- `apps/v3/` — archived PicImpact v3 application. It is retained for historical
-  reference and is no longer under active development.
+- `apps/web/`: the [PicImpact web application](apps/web/README.md).
 
 Future applications should be created under `apps/`, and shared packages under
 `packages/`.

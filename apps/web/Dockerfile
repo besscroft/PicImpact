@@ -5,7 +5,6 @@ RUN corepack enable
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
-COPY apps/v3/package.json apps/v3/package.json
 COPY packages/utils/package.json packages/utils/package.json
 RUN pnpm install --frozen-lockfile --filter @picimpact/web...
 
