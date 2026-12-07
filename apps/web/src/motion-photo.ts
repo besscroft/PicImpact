@@ -102,6 +102,7 @@ function motionXmp(packets: string[], imageEnd: number, fileEnd: number) {
   let legacyLength: number | undefined;
   let declaredStart: { start: number; minimum: number } | undefined;
   for (const packet of packets) {
+    if (!packet.includes(CAMERA) && !packet.includes(CONTAINER)) continue;
     requireValid(!/<!DOCTYPE/i.test(packet));
     const document = new DOMParser({ onError: (level) => { if (level !== "warning") requireValid(false); } })
       .parseFromString(packet, "application/xml");
@@ -249,6 +250,36 @@ async function videoType(reader: BlobReader, start: number, end: number) {
   }
   requireValid(mime && track && media);
   return mime;
+}
+
+export async function readPairedVideoType(file: File) {
+  try {
+    return await videoType(new BlobReader(file), 0, file.size);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function readPairedImageType(file: File) {
+  const reader = new BlobReader(file);
+  try {
+    if (file.size < 8) return;
+    const header = await reader.read(0, Math.min(file.size, 12));
+    if (header[0] === 255 && header[1] === 216) {
+      await jpegLayout(reader);
+      return "image/jpeg";
+    }
+    if (ascii(header, 4, 4) === "ftyp") {
+      for await (const box of boxes(reader, 0, file.size)) {
+        return imageType((await brands(reader, box)).compatible);
+      }
+    }
+    if (ascii(header, 0, 8) === "\x89PNG\r\n\x1a\n") return "image/png";
+    if (ascii(header, 0, 4) === "RIFF" && ascii(header, 8, 4) === "WEBP") return "image/webp";
+    if (["II*\0", "MM\0*"].includes(ascii(header, 0, 4))) return "image/tiff";
+  } catch {
+    return undefined;
+  }
 }
 
 function filePart(file: File, start: number, end: number, mime: string) {

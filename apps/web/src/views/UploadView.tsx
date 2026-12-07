@@ -25,20 +25,18 @@ import {
   formatExifDateTime,
   inputCls,
   rowAction,
-  btnOutline,
   btnPrimary,
   ChoiceSelect,
   TagInput,
 } from "../admin/shared";
 import { getJson } from "../api";
 import { uploadContentType } from "../live-photo-file";
-import { readMotionPhoto } from "../motion-photo";
+import { prepareUploadFiles } from "../upload-files";
 import type { UploadStorage } from "../storage-provider";
 import type { Album } from "../types";
 
 type UploadStatus = "pending" | "processing" | "ready" | "uploading" | "done" | "saving" | "error";
-const UPLOAD_MODES = [["files", "上传文件"], ["motion", "动态照片"], ["pair", "手动配对"]] as const;
-type UploadMode = typeof UPLOAD_MODES[number][0];
+const MEDIA_ACCEPT = "image/*,video/*,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.tif,.tiff,.gif,.raf,.cr2,.cr3,.nef,.arw,.dng,.rw2,.orf,.pef,.srw,.mp4,.mov,.webm,.m4v";
 
 const MAX_CONCURRENT_UPLOADS = 3;
 
@@ -76,11 +74,6 @@ type UploadItem = {
   /** livephoto 视频部分的上传结果 */
   videoUploaded?: { key: string; url: string; storageId: string };
 };
-
-/** 文件主名（去扩展名，小写），LivePhoto 图/视频按同名配对 */
-function fileStem(name: string) {
-  return name.replace(/\.[^.]+$/, "").toLowerCase();
-}
 
 const EXIF_FIELDS: Array<[keyof ExifInfo, string]> = [
   ["dateTime", "拍摄时间"],
@@ -191,11 +184,7 @@ export function UploadView(props: {
   const [detail, setDetail] = createSignal("");
   const [labels, setLabels] = createSignal<string[]>([]);
   const [items, setItems] = createSignal<UploadItem[]>([]);
-  const [uploadMode, setUploadMode] = createSignal<UploadMode>("files");
-  const [readingMotion, setReadingMotion] = createSignal(false);
-  const [motionFailure, setMotionFailure] = createSignal<"still" | "invalid">();
-  const [pairPhoto, setPairPhoto] = createSignal<File>();
-  const [pairVideo, setPairVideo] = createSignal<File>();
+  const [readingFiles, setReadingFiles] = createSignal(false);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [running, setRunning] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
@@ -218,8 +207,9 @@ export function UploadView(props: {
     return result;
   });
   const doneCount = () => counts().done;
-  const canSelectPair = () => !!album() && !!storage() && !running();
+  const canSelectFiles = () => !!album() && !!storage() && !running() && !saving() && !readingFiles();
   const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const mobile = appleMobile || /Android/i.test(navigator.userAgent);
   const iosUploadHref = () => {
     const url = new URL("picimpact://upload-live-photo");
     url.search = new URLSearchParams({ site: location.origin, album: album(), storage: storage() }).toString();
@@ -296,81 +286,33 @@ export function UploadView(props: {
     },
   );
 
-  function addFiles(fileList: FileList | File[]) {
-    if (!album()) {
-      toast.error("请先选择相册", { description: "选择相册后才能上传文件" });
-      return;
-    }
-    const previous = items();
-    const next = [...previous];
-    const files = Array.from(fileList);
-    const counts = new Map<string, number>();
-    for (const file of files) {
-      const stem = fileStem(file.name);
-      counts.set(stem, (counts.get(stem) ?? 0) + 1);
-    }
-    for (const file of files) {
-      const image = file.type.startsWith("image/") || /\.(jpe?g|png|webp|avif|heic|heif|tiff?|gif|raf|cr2|cr3|nef|arw|dng|rw2|orf|pef|srw)$/i.test(file.name);
-      const video = file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
-      if (!image && !video) continue;
-      const stem = fileStem(file.name);
-      const kind = image ? "image" : "video";
-      const target = counts.get(stem) === 2 ? next.find((item) => !previous.includes(item) && item.kind !== kind && item.kind !== "livephoto" && fileStem(item.file.name) === stem) : undefined;
-      if (target) {
-        next[next.indexOf(target)] = {
-          ...target,
-          kind: "livephoto",
-          file: kind === "image" ? file : target.file,
-          videoFile: kind === "video" ? file : target.file,
-        };
-        continue;
-      }
-      const item: UploadItem = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        kind,
-        file,
-        status: "pending",
-        progress: 0,
-      };
-      next.push(item);
-    }
-    if (previous.length === 0 || next.length > 1) setBatch(next.length > 1);
-    setItems(next);
-    scheduleQueue();
-  }
-
-  function enqueuePair(file: File, videoFile: File) {
-    setBatch(items().length > 0);
-    setItems((current) => [...current, { id: crypto.randomUUID(), kind: "livephoto", file, videoFile, status: "pending", progress: 0 }]);
-    scheduleQueue();
-  }
-
-  function addPair() {
-    const file = pairPhoto();
-    const videoFile = pairVideo();
-    if (!file || !videoFile || !canSelectPair()) return;
-    enqueuePair(file, videoFile);
-    setPairPhoto(undefined);
-    setPairVideo(undefined);
-  }
-
-  async function addMotionPhoto(file: File) {
-    if (!canSelectPair() || readingMotion()) return;
-    setReadingMotion(true);
-    setMotionFailure(undefined);
+  async function addFiles(files: readonly File[]) {
+    if (!canSelectFiles()) return;
     const target = { album: album(), storage: storage() };
+    setReadingFiles(true);
     try {
-      const result = await readMotionPhoto(file);
+      const result = await prepareUploadFiles(files);
       if (thumbnailsDisposed) return;
-      if (result.kind !== "paired") {
-        setMotionFailure(result.kind);
-      } else if (!canSelectPair() || album() !== target.album || storage() !== target.storage) {
-        toast.error("上传目标已变更，请重新选择动态照片");
-      } else {
-        enqueuePair(result.photo, result.video);
+      if (running() || saving() || album() !== target.album || storage() !== target.storage) {
+        toast.error("上传目标已变更，请重新选择文件");
+        return;
       }
+      for (const { file, kind } of result.issues) {
+        toast.error(kind === "zip" ? "无法导入动态照片 ZIP" : kind === "motion" ? "动态照片原件不完整或无法读取" : "不支持该文件格式", {
+          description: `${file.name} 未上传。${kind === "zip" ? "请选择仅含一张完整动态照片或一张照片和一段视频的 ZIP。" : kind === "motion" ? "请重新选择未转换的原件。" : ""}`,
+        });
+      }
+      if (!result.items.length) return;
+      const next: UploadItem[] = [...items(), ...result.items.map((source) => ({
+        ...source, id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, status: "pending" as const, progress: 0,
+      }))];
+      setBatch(next.length > 1);
+      setItems(next);
+      scheduleQueue();
+    } catch {
+      if (!thumbnailsDisposed) toast.error("无法读取所选文件，请重新选择");
     } finally {
-      if (!thumbnailsDisposed) setReadingMotion(false);
+      if (!thumbnailsDisposed) setReadingFiles(false);
     }
   }
 
@@ -771,75 +713,38 @@ export function UploadView(props: {
     <section class="grid md:min-h-0 md:flex-1 md:grid-rows-[minmax(0,1fr)]">
       <div class="grid gap-3.5 md:grid-cols-2">
         <div class="grid min-w-0 content-start gap-3.5 md:flex md:min-h-0 md:flex-col">
-          <div class="flex flex-wrap gap-2" role="group" aria-label="上传方式">
-            <For each={UPLOAD_MODES}>
-              {(mode) => <Button class={uploadMode() === mode[0] ? btnPrimary : btnOutline} aria-pressed={uploadMode() === mode[0] ? "true" : "false"}
-                disabled={readingMotion()} onClick={() => { setUploadMode(mode[0]); }}>{mode[1]}</Button>}
-            </For>
-          </div>
-          <Show when={uploadMode() === "files"}>
           <FileInput
             class="max-w-none"
             multiple
-            accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.tif,.tiff,.gif,.raf,.cr2,.cr3,.nef,.arw,.dng,.rw2,.orf,.pef,.srw,.mp4,.mov,.webm,.m4v"
-            disabled={!album() || !storage()}
+            accept={mobile ? "image/*,video/*,.jpg,.jpeg,.heic,.heif,.avif,.mov,.mp4" : `${MEDIA_ACCEPT},.zip,application/zip,application/x-zip-compressed`}
+            disabled={!canSelectFiles()}
             value={[]}
             onValueChange={(_files, details) => {
-              if (details.added.length) addFiles([...details.added]);
+              if (details.added.length) void addFiles(details.added);
             }}
-            onReject={(rejected) => toast.error(`${rejected.length} 个文件无法上传`, { description: "请选择受支持的图片或视频" })}
+            onReject={(rejected) => toast.error(`${rejected.length} 个文件无法上传`, { description: mobile ? "请选择支持的照片或视频" : "请选择支持的照片、视频或 ZIP" })}
           >
-          <FileInputDropzone class={`${cardCls} grid min-h-[180px] place-items-center gap-2 p-6 text-center text-sm data-dragging:ring-2 data-dragging:ring-ring data-disabled:opacity-60`}>
-          <Upload class="size-[34px] text-muted-foreground" aria-hidden="true" />
-          <p class="m-0 text-[0.88rem] text-foreground">
-            {!storage() ? "请先选择可用的存储位置" : !album() ? "请先选择相册，再上传文件" : "拖拽文件到这里（可多选）"}
-          </p>
-          <FileInputTrigger class={btnOutline} disabled={running()}>选择文件</FileInputTrigger>
-          <small class="text-xs text-muted-foreground">支持图片与视频；批量上传时每个文件传完即自动入库，单张需点击「保存」入库。</small>
-          </FileInputDropzone>
-          </FileInput>
-          </Show>
-          <Show when={uploadMode() === "motion"}>
-            <div class={`${cardCls} grid gap-3 p-4`}>
-              <div class="flex flex-wrap items-center gap-2">
-                <FileInput accept="image/*,.jpg,.jpeg,.heic,.heif,.avif" disabled={!canSelectPair() || readingMotion()}
-                  value={[]} onValueChange={(_files, details) => { if (details.added[0]) void addMotionPhoto(details.added[0]); }}
-                  onReject={() => toast.error("请选择动态照片原件")}>
-                  <FileInputTrigger class={btnPrimary}>{readingMotion() ? "正在检查原件…" : "选择动态照片"}</FileInputTrigger>
-                </FileInput>
-                <Show when={appleMobile && location.protocol === "https:" && canSelectPair() && !readingMotion()}>
-                  <a class={btnOutline} href={iosUploadHref()}>在 iOS 客户端选取</a>
+            <FileInputDropzone class={`${cardCls} grid min-h-[180px] place-items-center gap-2 p-6 text-center text-sm data-dragging:ring-2 data-dragging:ring-ring data-disabled:opacity-60`}>
+              <Upload class="size-[34px] text-muted-foreground" aria-hidden="true" />
+              <p class="m-0 text-[0.88rem] text-foreground">
+                {!storage() ? "请先选择可用的存储位置" : !album() ? "请先选择相册" : mobile ? "照片、视频和动态照片" : "照片、视频和动态照片 ZIP"}
+              </p>
+              <FileInputTrigger class={btnPrimary}>{readingFiles() ? "正在识别…" : "选择文件"}</FileInputTrigger>
+              <Show when={readingFiles()}>
+                <span class="sr-only" role="status">正在识别所选文件</span>
+              </Show>
+              <Show when={album() && storage()}>
+                <Show when={appleMobile} fallback={<small class="text-xs text-muted-foreground">{mobile ? "自动识别原件中的动态视频" : "可多选，也可将文件拖到这里"}</small>}>
+                  <small class="text-xs text-muted-foreground">
+                    网页选图可能只提供静态图。
+                    <Show when={location.protocol === "https:" && canSelectFiles()}>
+                      <a class="underline underline-offset-2 hover:text-foreground" href={iosUploadHref()}>在 PicImpact 客户端选取完整实况照片</a>
+                    </Show>
+                  </small>
                 </Show>
-              </div>
-              <Show when={!album() || !storage()}>
-                <p class="m-0 text-sm text-muted-foreground">请先选择相册和存储位置。</p>
               </Show>
-              <Show when={motionFailure()}>
-                {(failure) => (
-                  <div class="grid gap-2">
-                    <p class="m-0 text-sm text-muted-foreground" role="status">
-                      {failure() === "still" ? "没有收到配对视频，未上传。" : "无法读取动态照片的完整原件，未上传。"}{" "}
-                      {appleMobile ? "可在 iOS 客户端从苹果相册选取，或手动补传配对视频。" : "请从「文件」选择未转换的原件，或手动补传配对视频。"}
-                    </p>
-                    <Button class={`${btnOutline} justify-self-start`} onClick={() => { setUploadMode("pair"); }}>手动配对</Button>
-                  </div>
-                )}
-              </Show>
-            </div>
-          </Show>
-          <Show when={uploadMode() === "pair"}>
-            <div class={`${cardCls} grid gap-3 p-4`}>
-              <FileInput accept="image/*,.jpg,.jpeg,.heic,.heif,.png,.avif,.webp,.tif,.tiff" disabled={!album() || !storage() || running()}
-                value={pairPhoto() ? [pairPhoto()!] : []} onValueChange={(_files, details) => { if (details.added[0]) setPairPhoto(details.added[0]); }}>
-                <FileInputTrigger class={`${btnOutline} max-w-full shrink-0`}><span class="truncate">{pairPhoto()?.name ?? "选择静态照片"}</span></FileInputTrigger>
-              </FileInput>
-              <FileInput accept="video/*,.mov,.mp4,.m4v,.webm" disabled={!album() || !storage() || running()}
-                value={pairVideo() ? [pairVideo()!] : []} onValueChange={(_files, details) => { if (details.added[0]) setPairVideo(details.added[0]); }}>
-                <FileInputTrigger class={`${btnOutline} max-w-full shrink-0`}><span class="truncate">{pairVideo()?.name ?? "选择配对视频"}</span></FileInputTrigger>
-              </FileInput>
-              <Button class={`${btnPrimary} justify-self-start`} disabled={!pairPhoto() || !pairVideo() || !album() || !storage() || running()} onClick={addPair}>上传配对文件</Button>
-            </div>
-          </Show>
+            </FileInputDropzone>
+          </FileInput>
 
         <Show when={items().length > 0}>
           <div class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 text-[0.8rem] text-muted-foreground">
@@ -852,7 +757,7 @@ export function UploadView(props: {
             </span>
             <div class="ml-auto flex items-center gap-2">
               <Show when={!batch() && doneCount() > 0}>
-                <Button class={rowAction} type="button" onClick={clearDone}>
+                <Button class={rowAction} type="button" disabled={readingFiles()} onClick={clearDone}>
                   清空已上传
                 </Button>
               </Show>
@@ -860,7 +765,7 @@ export function UploadView(props: {
                 <Button
                   class={btnPrimary}
                   type="button"
-                  disabled={doneCount() === 0 || saving()}
+                  disabled={doneCount() === 0 || saving() || readingFiles()}
                   onClick={saveSingle}
                   pendingAnnouncement="保存中"
                 >
@@ -933,7 +838,7 @@ export function UploadView(props: {
                   </span>
                   <div class="flex flex-none items-center gap-1.5">
                     <Show when={item().status === "error"}>
-                      <Button class={rowAction} type="button" onClick={() => retry(item().id)}>
+                        <Button class={rowAction} type="button" disabled={readingFiles()} onClick={() => retry(item().id)}>
                         重试
                       </Button>
                     </Show>
@@ -941,7 +846,7 @@ export function UploadView(props: {
                       class={rowAction}
                       type="button"
                       aria-label="移除"
-                      disabled={isBusy(item().status)}
+                      disabled={isBusy(item().status) || readingFiles()}
                       onClick={() => removeItem(item().id)}
                     >
                       移除
@@ -962,7 +867,7 @@ export function UploadView(props: {
                 placeholder={loadingStorages() ? "正在加载存储…" : "选择存储位置"}
                 options={storages().map((item) => ({ value: item.id, label: item.name }))}
                 value={storage()}
-                disabled={running() || !storages().length}
+                disabled={running() || readingFiles() || !storages().length}
                 onChange={(value) => {
                   if (storages().some((item) => item.id === value)) setStorage(value);
                 }}
@@ -972,7 +877,7 @@ export function UploadView(props: {
                 placeholder="请选择相册"
                 options={props.albums.map((item) => ({ value: item.album_value, label: item.name }))}
                 value={album()}
-                disabled={saving() || (running() && batch())}
+                disabled={readingFiles() || saving() || (running() && batch())}
                 onChange={setAlbum}
               />
           </div>

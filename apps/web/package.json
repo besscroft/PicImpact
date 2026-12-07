@@ -35,6 +35,7 @@
     "@ui-sdk/core": "0.1.0-beta.16",
     "@ui-sdk/solid": "0.1.0-beta.16",
     "@xmldom/xmldom": "0.9.9",
+    "@zip.js/zip.js": "2.25.1",
     "better-auth": "1.7.28",
     "drizzle-orm": "0.45.4",
     "exifreader": "4.38.1",

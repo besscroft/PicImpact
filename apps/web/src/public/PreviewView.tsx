@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Image, Smartphone } from "@lucide/solid";
+import { ChevronLeft, ChevronRight, Image, Smartphone, Square, Target } from "@lucide/solid";
 import { CopyIcon, DownloadIcon, LinkIcon, MaximizeIcon, XIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
@@ -399,8 +399,11 @@ function PreviewSlide(props: {
   onPlaying: (value: boolean) => void;
 }) {
   const [ready, setReady] = createSignal(false);
+  const [playLive, setPlayLive] = createSignal(false);
   const [playing, setPlaying] = createSignal(false);
   const [error, setError] = createSignal(false);
+  const [liveError, setLiveError] = createSignal(false);
+  const [videoElement, setVideoElement] = createSignal<HTMLVideoElement>();
   const [measuredAspect, setMeasuredAspect] = createSignal<string>();
   const [displayed, setDisplayed] = createSignal<{ source: string; original?: string }>();
   let frame!: HTMLDivElement;
@@ -424,9 +427,27 @@ function PreviewSlide(props: {
     setError(true);
   }
 
+  function stopLive() {
+    videoElement()?.pause();
+    setPlayLive(false);
+    setPlaying(false);
+  }
+
+  function failLive() {
+    stopLive();
+    setLiveError(true);
+  }
+
+  createEffect(() => props.requested && playLive() && videoElement(), (element) => {
+    if (!element) return;
+    let active = true;
+    void element.play().catch(() => { if (active) failLive(); });
+    return () => { active = false; };
+  });
+
   createEffect(() => [props.requested, ready() || error() || missing(), aspect(), playing(), error(), displayed()] as const,
     ([requested, canReveal, ratio, isPlaying, failed, loaded]) => {
-      if (!requested) { frame.querySelector("video")?.pause(); return; }
+      if (!requested) { stopLive(); return; }
       props.onPlaying(isPlaying);
       props.onMediaError(failed);
       props.onDisplayed(loaded?.source, loaded?.original);
@@ -437,12 +458,7 @@ function PreviewSlide(props: {
     <div ref={frame} class="preview-slide" data-phase={props.phase}
       inert={props.phase === "pending" || props.phase === "outgoing"}
       style={{ "--preview-media-aspect": aspect() }}>
-      <Show when={!video() || (!playing() && still())} fallback={
-        <video class="preview-media" src={video()!} poster={still() ?? undefined} preload="auto" controls autoplay={playing()} playsinline
-          muted={Boolean(still())} loop={Boolean(still())}
-          onLoadedData={({ currentTarget }) => mediaReady(currentTarget.videoWidth, currentTarget.videoHeight)}
-          onError={fail} />
-      }>
+      <Show when={!video() || still()}>
         <Show when={original()} keyed fallback={
           <BlurhashImage class="preview-media" src={still()} blurhash={props.photo.blurhash} alt={photoTitle(props.photo)}
             fit="contain" loading="eager" fadeIn={false} onLoad={(source, image) => { setDisplayed({ source }); imageReady(image); }} onError={fail} />
@@ -453,14 +469,31 @@ function PreviewSlide(props: {
             onError={fail} />}
         </Show>
       </Show>
-      <Show when={error() || missing()}>
-        <span class="preview-status" role="status">{error() ? "无法预览此媒体，可尝试下载原文件" : photoProcessingLabel(props.photo.processing_status) || "暂无可预览的媒体"}</span>
+      <Show when={(!still() || (props.requested && playLive())) && video()} keyed>
+        {(src) => <video ref={setVideoElement} class="preview-media" src={src} preload="auto" controls={!still()}
+          playsinline muted={Boolean(still())} aria-hidden={still() ? "true" : undefined}
+          style={{ visibility: still() && !playing() ? "hidden" : undefined, "pointer-events": still() ? "none" : undefined }}
+          onPlaying={() => { if (still()) setPlaying(true); }}
+          onEnded={() => { if (still()) stopLive(); }}
+          onLoadedData={({ currentTarget }) => { if (!still()) mediaReady(currentTarget.videoWidth, currentTarget.videoHeight); }}
+          onError={() => still() ? failLive() : fail()} />}
+      </Show>
+      <Show when={error() || liveError() || missing()}>
+        <span class="preview-status" role="status">{error() ? "无法预览此媒体，可尝试下载原文件" : liveError() ? "无法播放 Live Photo" : photoProcessingLabel(props.photo.processing_status) || "暂无可预览的媒体"}</span>
       </Show>
       <Show when={video() && still()}>
-        <button class="preview-live" type="button" aria-pressed={playing() ? "true" : "false"}
-          onClick={() => { setError(false); setMeasuredAspect(undefined); setDisplayed(undefined); setPlaying(!playing()); }}>
-          {playing() ? "查看静态照片" : "播放 Live Photo"}
-        </button>
+        <div class="preview-live-controls">
+          <button class="preview-live" type="button" aria-label={playLive() ? "停止播放 Live Photo" : "播放 Live Photo"}
+            onClick={() => {
+              if (playLive()) stopLive();
+              else { setLiveError(false); setPlayLive(true); }
+            }}>
+            <Show when={playLive()} fallback={<Target size={16} aria-hidden="true" />}>
+              <Square size={16} aria-hidden="true" />
+            </Show>
+            Live
+          </button>
+        </div>
       </Show>
     </div>
   );

@@ -62,6 +62,7 @@
 
 .preview-stage > .preview-media,
 .preview-slide > .preview-media,
+.preview-live-controls,
 .preview-navigation {
   position: absolute;
   inset: 0;
@@ -238,12 +239,25 @@
   color: var(--gallery-ink);
 }
 
+.preview-live-controls {
+  z-index: 2;
+  pointer-events: none;
+}
+
 .preview-live {
   position: absolute;
-  z-index: 2;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
   border-radius: 999px;
   background: rgb(0 0 0 / 62%);
   color: white;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 .preview-live:hover {
@@ -278,11 +292,9 @@
 
 @media (hover: hover) and (pointer: fine) {
   .preview-icon.preview-arrow { opacity: 0; pointer-events: none; }
-  .preview-stage:has(.preview-slide[data-phase="visible"] > .preview-media:hover, .preview-arrow:hover) .preview-arrow,
+  .preview-stage:has(.preview-slide[data-phase="visible"] > .preview-media:hover, .preview-live:hover, .preview-arrow:hover) .preview-arrow,
   .preview-icon.preview-arrow:focus-visible { opacity: 1; pointer-events: auto; }
 }
-
-.preview-live { top: 8px; left: 8px; padding: 6px 12px; font-size: 0.8125rem; cursor: pointer; }
 
 .preview-filmstrip {
   display: flex;

@@ -351,6 +351,11 @@ function exposureDetails(photo: PublicImage) {
 }
 
 function GalleryPhotoImage(props: { photo: PublicImage; priority: boolean; hoverZoom?: boolean; singleColumn?: boolean }) {
+  const [hovered, setHovered] = createSignal(false);
+  const liveVideo = () => {
+    const { type, url, video_url } = props.photo;
+    return type === 2 && url && video_url !== url ? video_url : null;
+  };
   const thumbnail = () => {
     const { preview_url, url, video_url } = props.photo;
     return preview_url && preview_url !== url && preview_url !== video_url ? preview_url : null;
@@ -365,7 +370,15 @@ function GalleryPhotoImage(props: { photo: PublicImage; priority: boolean; hover
   };
 
   return (
-    <>
+    <div
+      class="relative size-full"
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse" && liveVideo() && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          setHovered(true);
+        }
+      }}
+      onPointerLeave={() => setHovered(false)}
+    >
       <Show when={!source() && photoProcessingLabel(props.photo.processing_status)}>
         {(label) => (
           <span class="absolute bottom-2 left-2 z-10 rounded-full bg-black/55 px-2 py-1 text-[0.68rem] text-white backdrop-blur-sm">
@@ -383,14 +396,33 @@ function GalleryPhotoImage(props: { photo: PublicImage; priority: boolean; hover
         blurhash={props.photo.blurhash}
         loading={props.priority ? "eager" : "lazy"}
       />
-    </>
+      <Show when={hovered() && !previewRoute() && liveVideo()} keyed>
+        {(src) => <GalleryLiveVideo src={src} />}
+      </Show>
+    </div>
+  );
+}
+
+function GalleryLiveVideo(props: { src: string }) {
+  const [playing, setPlaying] = createSignal(false);
+  let video!: HTMLVideoElement;
+  createEffect(() => props.src, () => {
+    void video.play().catch(() => setPlaying(false));
+    return () => video.pause();
+  });
+
+  return (
+    <video ref={video} class="pointer-events-none absolute inset-0 size-full object-cover"
+      style={{ visibility: playing() ? "visible" : "hidden" }}
+      src={props.src} muted playsinline aria-hidden="true"
+      onPlaying={() => setPlaying(true)} onEnded={() => setPlaying(false)} onError={() => setPlaying(false)} />
   );
 }
 
 function LiveBadge(props: { photo: PublicImage }) {
   return (
     <Show when={props.photo.type === 2}>
-      <span class="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs leading-4 text-white backdrop-blur-sm">
+      <span class="pointer-events-none absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-1 text-xs leading-4 text-white backdrop-blur-sm">
         <Target class="size-3.5" aria-hidden="true" /> Live
       </span>
     </Show>

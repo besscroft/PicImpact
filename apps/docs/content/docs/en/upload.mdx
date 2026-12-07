@@ -9,13 +9,17 @@ Open **Upload photos (上传图片)** at `/admin/upload`. Have an [enabled stora
 
 1. Select **Storage destination (存储位置)** and **Album (相册)**, then drop or select files. The default limit is 200 MiB per file; a reverse proxy or CDN may impose a lower limit.
 2. For a single photo, you can enter a title, description, and tags. In a batch, each successful upload is added individually. Add titles, descriptions, or tags afterward in [Photo management](/en/docs/photos).
-3. A single photo and video with the same base name are paired when selected together. If the names differ, or you want to select them separately, switch to **Manual pairing (手动配对)** and choose both files.
+3. All uploads use **Choose files (选择文件)**. A single supported photo and companion video with the same base name can be paired when selected together. If the names differ, put the original pair into one ZIP and import it on a computer.
 
 ## Choose a motion photo on your phone
 
-- **Android:** Under **Motion photo (动态照片)**, select one unconverted original using your gallery or Files. PicImpact reads standard Motion Photos (JPEG, HEIC, AVIF), legacy Micro Video, Samsung SEF, and JPEG with a directly appended video. Gallery selection works only when the system picker returns the complete original.
-- **iPhone and iPad:** The browser picker may return only a still. On an HTTPS site, choose **Open iOS companion (在 iOS 客户端选取)**, sign in to the same site in the installed app, and select a Live Photo from Apple Photos. The app checks the album and storage destination selected on the web before uploading both resources.
-- **Missing video:** Motion photo mode does not upload a still on its own. Select the original through Files, switch to **Manual pairing** to add the video, or use **Upload files (上传文件)** to upload only the still.
+- **Android:** Choose an original from the system gallery or Files. PicImpact automatically recognizes standard Motion Photos (JPEG, HEIC, AVIF), legacy Micro Video, Samsung SEF, and JPEG with appended video as used by some Xiaomi phones. If the gallery picker doesn't return the complete original, select the unconverted file through Files.
+- **iPhone and iPad:** Apple Live Photos need the original still and MOV. The browser may return only a still; if it also strips the motion metadata, the site cannot distinguish it from an ordinary photo. On an HTTPS site, choose **Open the PicImpact companion to select a complete Live Photo**, then select the original from Apple Photos in the app. The app checks the site, album, and storage destination before uploading both resources.
+- **Incomplete or damaged originals:** If PicImpact detects motion metadata but can't find or read the video, it reports an error rather than queuing the file as an ordinary photo.
+
+## Import a ZIP on a computer
+
+Drop a PicImpact Live Photo ZIP into the upload area or select it with **Choose files**. Each ZIP must contain one motion photo: a still and a MOV/MP4, or one original photo with embedded video. The browser extracts the resources; it doesn't upload the ZIP itself. Incomplete, damaged, or ambiguous archives are rejected. Ordinary photos and standalone videos still use the same picker.
 
 ## Download or restore to Photos
 
