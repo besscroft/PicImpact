@@ -58,9 +58,13 @@ export class ProcessingService {
     const upload: Upload = { id, provider: input.provider, location: target.location, key, filename: input.file.name, mime,
       size: input.file.size, videoKey, videoMime, videoSize: input.video?.size ?? null, expiresAt: new Date(Date.now() + ttl * 1000) };
     await this.repo.createUpload(upload);
-    const sign = async (object: string, type: string, size: number) => ({
-      url: await target.storage.presignedPutUrl!(object, type, size, ttl), headers: { "Content-Type": type },
-    });
+    const sign = async (object: string, type: string, size: number) => {
+      const url = await target.storage.presignedPutUrl!(object, type, size, ttl);
+      const signed = new URL(url).searchParams.get("X-Amz-SignedHeaders")?.split(";") ?? [];
+      const headers: Record<string, string> = { "Content-Type": type };
+      if (signed.includes("if-none-match")) headers["If-None-Match"] = "*";
+      return { url, headers };
+    };
     return { id, original: await sign(key, mime, upload.size), video: videoKey ? await sign(videoKey, videoMime!, upload.videoSize!) : null };
   }
 

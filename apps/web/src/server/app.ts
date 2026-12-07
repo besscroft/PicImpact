@@ -6,6 +6,7 @@ import { type Context, type Next } from "hono";
 import { isReservedAlbumRoute } from "../album-route";
 import { AVIF_PREVIEW, hasAvifBrand } from "../avif-preview";
 import { isLibraryDimension, libraryDimensions, type LibraryGroup } from "../library";
+import { livePhotoExtension, uploadContentType } from "../live-photo-file";
 import { isNamedStorage, isStorageId, isStorageProvider, type StorageProfile, type UploadStorage } from "../storage-provider";
 import { BackupValidationError, parseBackupEnvelope } from "./backup/format";
 import type { BackupImageRecord, BackupImportMode, BackupJsonValue } from "./backup/types";
@@ -13,6 +14,7 @@ import { encodePath, StorageWriteDeniedError, type ObjectStorage } from "./stora
 import { listStorageProfiles, STORAGE_KEYS, STORAGE_LOCATION_KEYS, STORAGE_REQUIRED, storageProfileKey, storageValues, withS3LegacyFallbacks, type StorageResolver } from "./storage-config";
 import type { PicImpactStore } from "./store";
 import { exportBackup, importBackup } from "./store";
+import { compatibleLiveVideoKey, hasLegacyLivePhoto, streamLivePhotoZip } from "./live-photo";
 import { classifyUpload, isManagedKey, PROCESSING_STATUSES } from "./processing/model";
 import { batchRequest, deriveKeyFromUrl, downloadObjectKey, jobRequest, photoStorageId, ProcessingError, taskRequest, uploadConfirmation, uploadRequest, type ProcessingService } from "./processing/service";
 
@@ -48,6 +50,14 @@ const photoInputSchema = z.object({
   del: z.number().int().optional(),
 });
 const photoUpdateSchema = photoInputSchema.omit({ id: true }).partial();
+const livePhotoInput = photoInputSchema.pick({ image_name: true, preview_url: true, blurhash: true, exif: true, labels: true,
+  width: true, height: true, lon: true, lat: true, title: true, detail: true }).extend({
+  id: z.uuid(),
+  album: z.string().min(1),
+  storage: z.string().refine(isStorageId).optional(),
+  photoKey: z.string().min(1).max(1024),
+  videoKey: z.string().min(1).max(1024),
+});
 
 const albumBindSchema = z.object({
   album_value: z.string().min(1),
@@ -509,9 +519,12 @@ export function createApp(options: {
   });
 
   app.get("/api/public/download/:id/presigned", async (c) => {
+    const image = await options.store.getPublicImage(c.req.param("id"));
+    if (!image) return c.json(jsonError("Image not found", 404), 404);
+    if (hasLegacyLivePhoto(image)) return c.json(jsonError("Use Photos to save this Live Photo", 404), 404);
     if (processing) {
-      const image = await options.store.getPublicImage(c.req.param("id"));
       const source = await processing.repo.seen(c.req.param("id"));
+      if (source?.source.videoKey) return c.json(jsonError("Use Photos to save this Live Photo", 404), 404);
       if (image && source) {
         const storage = await processing.locate(source.source.provider, source.source.location);
         if (storage.presignedGetUrl) {
@@ -525,8 +538,6 @@ export function createApp(options: {
     if (selection !== undefined && !isStorageId(selection)) {
       return c.json(jsonError("Unsupported storage type", 400), 400);
     }
-    const image = await options.store.getPublicImage(c.req.param("id"));
-    if (!image) return c.json(jsonError("Image not found", 404), 404);
     const id = photoStorageId(image) ?? (isStorageProvider(selection) ? selection : undefined);
     const { storage, storageFolder, directDownload } = await resolveStorage(id);
     if (!storage?.presignedGetUrl || (isNamedStorage(id) && !directDownload)) {
@@ -542,9 +553,16 @@ export function createApp(options: {
   });
 
   app.get("/api/public/download/:id", async (c) => {
+    const selection = c.req.query("storage");
+    if (selection !== undefined && !isStorageId(selection)) {
+      return c.json(jsonError("Unsupported storage type", 400), 400);
+    }
+    const image = await options.store.getPublicImage(c.req.param("id"));
+    if (!image) return c.json(jsonError("Image not found", 404), 404);
+    if (hasLegacyLivePhoto(image)) return c.json(jsonError("Use Photos to save this Live Photo", 404), 404);
     if (processing) {
-      const image = await options.store.getPublicImage(c.req.param("id"));
       const source = await processing.repo.seen(c.req.param("id"));
+      if (source?.source.videoKey) return c.json(jsonError("Use Photos to save this Live Photo", 404), 404);
       if (image && source) {
         const storage = await processing.locate(source.source.provider, source.source.location);
         const object = await storage.stream?.(source.source.key, { signal: c.req.raw.signal });
@@ -561,12 +579,6 @@ export function createApp(options: {
         });
       }
     }
-    const selection = c.req.query("storage");
-    if (selection !== undefined && !isStorageId(selection)) {
-      return c.json(jsonError("Unsupported storage type", 400), 400);
-    }
-    const image = await options.store.getPublicImage(c.req.param("id"));
-    if (!image) return c.json(jsonError("Image not found", 404), 404);
     const { storage, storageFolder } = await resolveStorage(photoStorageId(image) ?? (isStorageProvider(selection) ? selection : undefined));
     if (!storage) return c.json(jsonError("Object storage is not configured", 503), 503);
     const key = downloadObjectKey(image, storageFolder);
@@ -584,6 +596,80 @@ export function createApp(options: {
       },
     });
   });
+
+  const nativeLivePhoto = async (c: Context) => {
+    c.header("Cache-Control", "private, no-store");
+    const notFound = () => c.json(jsonError("Live Photo resources not found", 404), 404);
+    const id = c.req.param("id")!;
+    const resource: string | undefined = c.req.param("resource") || undefined;
+    if (resource !== undefined && resource !== "photo" && resource !== "video" && resource !== "zip") return notFound();
+    let image = await options.store.getPublicImage(id);
+    if (!image) {
+      if (options.auth && !(await options.auth.api.getSession({ headers: c.req.raw.headers }))) return notFound();
+      image = (await options.store.listImages()).find((photo) => photo.id === id && photo.del === 0) ?? null;
+    }
+    if (!image) return notFound();
+    const source = (await processing?.repo.seen(id))?.source;
+    const legacyVideo = hasLegacyLivePhoto(image) ? deriveKeyFromUrl(image.video_url) : null;
+    const videoName = source?.videoKey ?? legacyVideo;
+    const photoName = source?.filename || image.image_name || image.image_key || deriveKeyFromUrl(image.url);
+    if (!videoName || !photoName) return notFound();
+    if (source && classifyUpload(source.filename, source.mime) !== "image") return notFound();
+    const resolveCompatible = () => resolveStorage(photoStorageId(image));
+    let compatible: ReturnType<typeof resolveCompatible> | undefined;
+    let managedStorage: ReturnType<ProcessingService["locate"]> | undefined;
+    const readPart = async (part: "photo" | "video") => {
+      const managed = source && (part === "photo" || source.videoKey);
+      const target = managed ? null : await (compatible ??= resolveCompatible());
+      const storage = managed ? await (managedStorage ??= processing!.locate(source!.provider, source!.location)) : target?.storage;
+      if (!storage) return null;
+      const key = part === "photo" ? source?.key ?? downloadObjectKey(image, target?.storageFolder ?? "")
+        : source?.videoKey ?? compatibleLiveVideoKey(image, storage, new URL(c.req.url).origin, target?.storageFolder ?? "");
+      if (!key || (!managed && isManagedKey(key))) return null;
+      return readOriginal(storage, key, c.req.raw.signal, part === "photo" ? source?.etag : undefined);
+    };
+    if (resource === "zip") {
+      const photo = await readPart("photo");
+      if (!photo?.body) return notFound();
+      let video: Response | null;
+      try {
+        video = await readPart("video");
+      } catch (error) {
+        await photo.body.cancel().catch(() => {});
+        throw error;
+      }
+      if (!video?.body) {
+        await photo.body.cancel().catch(() => {});
+        return notFound();
+      }
+      const stem = photoName.split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, "")
+        .replace(/[<>:"|?*\x00-\x1f\x7f]/g, "_").replace(/^[. ]+|[. ]+$/g, "").slice(0, 100) || "live-photo";
+      const ext = (name: string, fallback: string) => /\.([a-z\d]{1,10})$/i.exec(name)?.[1].toLowerCase() ?? fallback;
+      const stillName = `${stem}.${ext(photoName, "image")}`;
+      const motionName = `${stem}.${ext(videoName, "video")}`;
+      return new Response(streamLivePhotoZip([
+        { name: stillName, body: photo.body },
+        { name: stillName === motionName ? `${stem}-video.${ext(videoName, "video")}` : motionName, body: video.body },
+      ]), { headers: { "Content-Type": "application/zip", "Content-Disposition": buildContentDisposition(`${stem}.zip`),
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    }
+    const photoExtension = livePhotoExtension(photoName);
+    const videoExtension = livePhotoExtension(videoName);
+    if (!photoExtension || photoExtension === "mov" || videoExtension !== "mov") return notFound();
+    if (resource === undefined) return c.json({ photoExtension, videoExtension });
+    const object = await readPart(resource);
+    if (!object) return notFound();
+    const headers = new Headers({
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Type": resource === "video" ? "video/quicktime" : photoExtension === "jpg" ? "image/jpeg" : `image/${photoExtension}`,
+    });
+    const size = object.headers.get("Content-Length");
+    if (size !== null) headers.set("Content-Length", size);
+    return new Response(object.body, { headers });
+  };
+  app.get("/api/live-photos/:id", nativeLivePhoto);
+  app.get("/api/live-photos/:id/:resource", nativeLivePhoto);
 
   app.get("/api/admin/dashboard", async (c) => {
     const data = await options.store.getDashboard();
@@ -655,6 +741,30 @@ export function createApp(options: {
     return c.json({ data: await options.store.upsertImage(input) }, 201);
   });
 
+  app.post("/api/photos/live-photos", async (c) => {
+    const { id, album, storage: selection, photoKey, videoKey, ...input } = parseBody(livePhotoInput, await c.req.json().catch(() => null));
+    const { storage, storageFolder, enabled } = await resolveStorage(selection);
+    if (!storage || enabled === false) return c.json(jsonError("Object storage is not configured", 503), 503);
+    const prefix = [storageFolder, "photos"].filter(Boolean).join("/") + "/";
+    const isUpload = (key: string) => key.startsWith(prefix) && /^\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}-[\w.-]+$/.test(key.slice(prefix.length));
+    if (photoKey === videoKey || !isUpload(photoKey) || !isUpload(videoKey)) {
+      return c.json(jsonError("Invalid Live Photo object keys", 400), 400);
+    }
+    if (!(await options.store.listAlbums()).some((item) => item.album_value === album && item.del === 0)) {
+      return c.json(jsonError("找不到所选相册", 400), 400);
+    }
+    const objectType = async (key: string) => storage.head ? (await storage.head(key))?.mime : (await storage.get(key))?.contentType;
+    const [photoType, videoType] = await Promise.all([objectType(photoKey), objectType(videoKey)]);
+    if (!photoType?.startsWith("image/") || !videoType?.startsWith("video/")) {
+      return c.json(jsonError("Live Photo requires both original resources", 409), 409);
+    }
+    const origin = new URL(c.req.url).origin;
+    const url = uploadObjectUrl(storage, photoKey, origin, selection);
+    const data = await options.store.upsertImage({ ...input, id, type: 2, image_key: photoKey, storage_id: selection,
+      url, preview_url: input.preview_url ?? url, video_url: uploadObjectUrl(storage, videoKey, origin, selection) }, album);
+    return c.json({ data }, 201);
+  });
+
   app.put("/api/photos/:id", async (c) => {
     const id = c.req.param("id");
     const existing = (await options.store.listImages()).find((photo) => photo.id === id);
@@ -697,7 +807,8 @@ export function createApp(options: {
     if (file.size <= 0 || file.size > maxUploadBytes) {
       return c.json(jsonError(`File size must be between 1 and ${maxUploadBytes} bytes`), 400);
     }
-    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+    const contentType = await uploadContentType(file);
+    if (!contentType) {
       return c.json(jsonError("Only image and video files are supported"), 400);
     }
     const key = createUploadKey(file.name, undefined, storageFolder);
@@ -705,14 +816,14 @@ export function createApp(options: {
     await storage.put({
       key,
       body,
-      contentType: file.type || "application/octet-stream",
+      contentType,
       contentLength: file.size,
     });
     const origin = new URL(c.req.url).origin;
     const url = uploadObjectUrl(storage, key, origin, selection);
 
     let previewUrl = url;
-    const isVideo = file.type.startsWith("video/");
+    const isVideo = contentType.startsWith("video/");
     const previewFile = formData?.get("preview");
     if (!isVideo && previewFile instanceof File && previewFile.type === AVIF_PREVIEW.mime &&
       previewFile.size > 0 && previewFile.size <= maxUploadBytes) {
@@ -733,7 +844,7 @@ export function createApp(options: {
     // persist=0 时仅上传到对象存储，不入库；由客户端拿到对象信息后按需调用 /api/photos 保存
     if (stringField(formData?.get("persist")) === "0") {
       return c.json(
-        { object: { key, url, previewUrl, contentType: file.type, isVideo, storageId: selection } },
+        { object: { key, url, previewUrl, contentType, isVideo, storageId: selection } },
         201,
       );
     }
@@ -761,7 +872,7 @@ export function createApp(options: {
     if (album) {
       await options.store.setImageAlbum(photo.id, album);
     }
-    return c.json({ data: photo, object: { key, url, contentType: file.type } }, 201);
+    return c.json({ data: photo, object: { key, url, contentType } }, 201);
   });
 
   app.get("/api/storage/*", async (c) => {
@@ -1032,6 +1143,15 @@ function jsonField(value: FormDataEntryValue | null | undefined) {
   } catch {
     return null;
   }
+}
+
+async function readOriginal(storage: ObjectStorage, key: string, signal: AbortSignal, etag?: string) {
+  if (storage.stream) {
+    const response = await storage.stream(key, { signal, etag });
+    return response?.ok ? response : null;
+  }
+  const object = await storage.get(key);
+  return object ? new Response(object.body as unknown as BodyInit, { headers: { "Content-Length": String(object.body.byteLength) } }) : null;
 }
 
 function uploadObjectUrl(storage: ObjectStorage, key: string, origin: string, provider?: string) {

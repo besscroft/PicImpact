@@ -126,7 +126,7 @@ export interface PicImpactStore {
   listConfigs(): Promise<BackupConfigRecord[]>;
   listImageRelations(): Promise<BackupImageAlbumRelationRecord[]>;
   listAdminImages(query?: AdminImageQuery): Promise<AdminImagePage>;
-  upsertImage(input: PhotoInput): Promise<BackupImageRecord>;
+  upsertImage(input: PhotoInput, albumValue?: string): Promise<BackupImageRecord>;
   upsertAlbum(input: AlbumInput): Promise<BackupAlbumRecord>;
   updateAlbum(id: string, input: AlbumInput): Promise<BackupAlbumRecord | null>;
   updateAlbumShow(id: string, show: number): Promise<void>;
@@ -753,10 +753,10 @@ export class DrizzlePicImpactStore implements PicImpactStore {
     return rows.map((row) => asConfigRecord(row));
   }
 
-  async upsertImage(input: PhotoInput) {
+  async upsertImage(input: PhotoInput, albumValue?: string) {
     const existing = (await this.listImages()).find((item) => item.id === input.id);
     const image = normalizeImage(input, existing);
-    await this.db
+    const write = (db: Pick<Database, "insert">) => db
       .insert(images)
       .values({
         id: image.id,
@@ -810,6 +810,18 @@ export class DrizzlePicImpactStore implements PicImpactStore {
           updatedAt: new Date(),
         },
       });
+    if (albumValue === undefined) {
+      await write(this.db);
+    } else {
+      await this.db.transaction(async (tx) => {
+        const [album] = await tx.select({ id: albums.id }).from(albums)
+          .where(and(eq(albums.album_value, albumValue), eq(albums.del, 0))).for("share");
+        if (!album) throw new Error("找不到所选相册");
+        await write(tx);
+        await tx.delete(imagesAlbumsRelation).where(eq(imagesAlbumsRelation.imageId, image.id));
+        await tx.insert(imagesAlbumsRelation).values({ imageId: image.id, album_value: albumValue });
+      });
+    }
     return image;
   }
 

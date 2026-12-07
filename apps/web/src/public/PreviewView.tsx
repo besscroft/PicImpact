@@ -1,11 +1,11 @@
-import { ChevronLeft, ChevronRight, Image } from "@lucide/solid";
+import { ChevronLeft, ChevronRight, Image, Smartphone } from "@lucide/solid";
 import { CopyIcon, DownloadIcon, LinkIcon, MaximizeIcon, XIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { albumHref, exifField, formatExifDateTime, labelsOf } from "../admin/shared";
 import { BlurhashImage } from "../components/BlurhashImage";
-import { IconButton } from "../components/IconTooltip";
+import { IconButton, IconTooltip } from "../components/IconTooltip";
 import { mergeProcessing, photoProcessingLabel, useProcessingPolling } from "../media-client";
 import { closePreview, navigate } from "../router";
 import { readBlobWithProgress } from "../transfer-progress";
@@ -27,6 +27,10 @@ const photoStill = (photo?: PublicImage) => {
   return source && source !== video ? source : null;
 };
 const photoOriginal = (photo?: PublicImage) => photo?.url === photoVideo(photo) ? null : photo?.url;
+const isLivePhoto = (photo: PublicImage) => Boolean(photoOriginal(photo) && photoVideo(photo));
+
+const isAppleMobile = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const applePhotosHref = (id: string) => `picimpact://live-photo?url=${encodeURIComponent(new URL(previewHref(id), location.origin).href)}`;
 
 async function copy(value: string, label: string) {
   try {
@@ -278,10 +282,23 @@ export function PublicPreview(props: {
                 )}</Show>
                 <IconButton class="preview-icon" type="button" data-animated-icon-trigger="" aria-label="复制分享链接" onClick={() => copy(new URL(previewHref(item().id), location.origin).href, "分享链接")}><LinkIcon /></IconButton>
                 <Show when={item().url || item().video_url}>
-                  <IconButton class="preview-icon" type="button" data-animated-icon-trigger="" aria-label="下载原文件"
-                    disabled={downloadProgress() !== undefined} pendingAnnouncement="" onClick={() => startDownload(item())}>
-                    <DownloadIcon />
-                  </IconButton>
+                  <Show when={isLivePhoto(item())} fallback={
+                    <IconButton class="preview-icon" type="button" data-animated-icon-trigger="" aria-label="下载原文件"
+                      disabled={downloadProgress() !== undefined} pendingAnnouncement="" onClick={() => startDownload(item())}>
+                      <DownloadIcon />
+                    </IconButton>
+                  }>
+                    <IconTooltip label="下载 Live Photo ZIP" render={(trigger) => (
+                      <a {...trigger} class="preview-icon" data-animated-icon-trigger="" aria-label="下载 Live Photo ZIP" download
+                        href={`/api/live-photos/${encodeURIComponent(item().id)}/zip`}><DownloadIcon /></a>
+                    )} />
+                    <Show when={isAppleMobile()}>
+                      <IconTooltip label="存回苹果相册（需要 PicImpact iOS 客户端）" render={(trigger) => (
+                        <a {...trigger} class="preview-icon" aria-label="存回苹果相册（需要 PicImpact iOS 客户端）"
+                          href={applePhotosHref(item().id)}><Smartphone aria-hidden="true" /></a>
+                      )} />
+                    </Show>
+                  </Show>
                 </Show>
                 <Show when={still() || original()}>
                   <IconButton class="preview-icon" type="button" data-animated-icon-trigger="" aria-label="全屏缩放" onClick={() => setZoom(true)}><MaximizeIcon /></IconButton>

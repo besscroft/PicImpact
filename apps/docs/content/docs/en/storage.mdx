@@ -20,7 +20,7 @@ To change buckets or endpoints, add a new destination rather than editing the ad
 
 ## Originals and previews
 
-With R2 API credentials configured, the browser can upload originals directly to object storage. Configure bucket CORS to allow `PUT` from the site origin and expose the `ETag` response header. The server verifies the object before creating a photo record and scheduling processing.
+With R2 API credentials configured, the browser can upload originals directly to object storage. Configure bucket CORS to allow `PUT` from the site origin, allow the `Content-Type` and `If-None-Match` request headers, and expose the `ETag` response header. The server verifies the object before creating a photo record and scheduling processing.
 
 The processor generates a ThumbHash, an AVIF thumbnail up to 640 px on its longest edge, and a single-column gallery image up to 1536 px wide. It does not upscale or replace the original. The compatibility upload path attempts to generate the AVIF preview in the browser. If that fails, the original can still be saved.
 

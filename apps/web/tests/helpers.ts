@@ -104,9 +104,10 @@ export class MemoryPicImpactStore implements PicImpactStore {
     );
   }
 
-  async upsertImage(input: PhotoInput) {
+  async upsertImage(input: PhotoInput, albumValue?: string) {
     const image = normalizeImage(input, this.imageMap.get(input.id));
     this.imageMap.set(image.id, image);
+    if (albumValue !== undefined) await this.setImageAlbum(image.id, albumValue);
     return image;
   }
 

@@ -9,7 +9,19 @@ Open **Upload photos (上传图片)** at `/admin/upload`. Have an [enabled stora
 
 1. Select **Storage destination (存储位置)** and **Album (相册)**, then drop or select files. The default limit is 200 MiB per file; a reverse proxy or CDN may impose a lower limit.
 2. For a single photo, you can enter a title, description, and tags. In a batch, each successful upload is added individually. Add titles, descriptions, or tags afterward in [Photo management](/en/docs/photos).
-3. For a Live Photo, select the image and video with the same base filename so the app can pair them.
+3. A single photo and video with the same base name are paired when selected together. If the names differ, or you want to select them separately, switch to **Manual pairing (手动配对)** and choose both files.
+
+## Choose a motion photo on your phone
+
+- **Android:** Under **Motion photo (动态照片)**, select one unconverted original using your gallery or Files. PicImpact reads standard Motion Photos (JPEG, HEIC, AVIF), legacy Micro Video, Samsung SEF, and JPEG with a directly appended video. Gallery selection works only when the system picker returns the complete original.
+- **iPhone and iPad:** The browser picker may return only a still. On an HTTPS site, choose **Open iOS companion (在 iOS 客户端选取)**, sign in to the same site in the installed app, and select a Live Photo from Apple Photos. The app checks the album and storage destination selected on the web before uploading both resources.
+- **Missing video:** Motion photo mode does not upload a still on its own. Select the original through Files, switch to **Manual pairing** to add the video, or use **Upload files (上传文件)** to upload only the still.
+
+## Download or restore to Photos
+
+Choose **Save to Apple Photos** in the web preview on iPhone or iPad, or paste the photo’s share link into the iOS app, then confirm. Restoring requires the original paired HEIC, HEIF, or JPEG photo and MOV video, not an arbitrary image and clip.
+
+On Android, desktop, or iOS, choose **Download Live Photo ZIP** to save the photo and video without transcoding. Extracting the ZIP gives you two files; it does not create a native Android Motion Photo. Playback depends on your device’s format and codec support.
 
 ## Check the result
 

@@ -46,6 +46,7 @@ export class S3FetchObjectStorage implements ObjectStorage {
   async presignedPutUrl(key: string, mime: string, _size: number, expiresIn: number) {
     return this.presign("PUT", key, expiresIn, {
       "content-type": mime,
+      "if-none-match": "*",
     });
   }
 
