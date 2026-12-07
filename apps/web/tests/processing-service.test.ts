@@ -1,9 +1,19 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import type { ObjectStorage } from "../src/server/storage";
 import { ProcessingService } from "../src/server/processing/service";
 import { createApp } from "../src/server/app";
 import { MemoryPicImpactStore } from "./helpers";
+
+it.each(["/api/photos/upload", "/api/photos/live-photos", "/api/photos", "/api/photos/photo/processing"])("does not expose the legacy write route %s", async (path) => {
+  const store = new MemoryPicImpactStore();
+  const target = storage();
+  const service = new ProcessingService({} as never, async () => ({ storage: target, storageFolder: "", maxUploadBytes: 100 }));
+  const app = createApp({ store, storage: target, processing: service });
+  const response = await app.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "photo" }) });
+  expect(response.status).toBe(404);
+  expect(await store.listImages()).toEqual([]);
+});
 
 it("serves managed thumbnails as AVIF and keeps the original available", async () => {
   const target = { ...storage(), stream: async (key: string) => key === "original.jpg"
@@ -83,7 +93,45 @@ it("authorizes a managed original without changing its filename or bytes", async
   const result = await service.authorize({
     provider: "r2",
     file: { name: "IMG_0001.HEIC", mime: "image/heic", size: 10 },
+    previews: { thumbnail: { mime: "image/avif", size: 10, width: 640, height: 480 }, gallery: { mime: "image/avif", size: 10, width: 1200, height: 900 } },
   });
   expect(result.original.url).toContain("original.heic");
   expect(result.original.headers).toMatchObject({ "Content-Type": "image/heic" });
+  expect(result.previews?.thumbnail.url).toContain("thumbnail.avif");
+});
+
+it("publishes client previews and EXIF at confirmation without asking for compression", async () => {
+  let upload: unknown;
+  const confirmed = vi.fn(async (..._args: unknown[]) => true);
+  const head = vi.fn(async (key: string) => key.endsWith(".avif") && !galleryPresent && key.includes("gallery") ? null :
+    { size: 10, mime: key.endsWith(".avif") ? "image/avif" : "image/jpeg", etag: "etag", modified: "date" });
+  let galleryPresent = false;
+  const target = { ...storage(), head };
+  const repo = { createUpload: async (value: unknown) => { upload = value; }, seen: async () => null,
+    getUpload: async () => upload, confirm: confirmed } as never;
+  const service = new ProcessingService(repo, async () => ({ provider: "r2", storage: target, maxUploadBytes: 100, storageFolder: "photos",
+    managed: { storage: target, location: "r2-location", storageFolder: "photos" } }), false);
+  const store = new MemoryPicImpactStore();
+  await store.upsertAlbum({ name: "Photos", album_value: "photos" });
+  const app = createApp({ store, processing: service });
+  const post = (path: string, body: unknown) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const path = "/api/photos/uploads";
+  const file = { name: "photo.jpg", mime: "image/jpeg", size: 10 };
+  expect((await post(`${path}/authorize`, { provider: "r2", file })).status).toBe(400);
+  const authorized = await post(`${path}/authorize`, { provider: "r2", file, previews: {
+    thumbnail: { mime: "image/avif", size: 10, width: 640, height: 480 },
+    gallery: { mime: "image/avif", size: 10, width: 1200, height: 900 },
+  } });
+  expect(authorized.status).toBe(201);
+  const { id } = await authorized.json() as { id: string };
+  const confirmation = { album: "photos", metadata: { width: 1200, height: 900, exif: { make: "Camera" } } };
+  expect((await post(`${path}/${id}/confirm`, confirmation)).status).toBe(409);
+  expect(confirmed).not.toHaveBeenCalled();
+  galleryPresent = true;
+  const response = await post(`${path}/${id}/confirm`, confirmation);
+  expect(response.status).toBe(201);
+  expect(await response.json()).toEqual({ data: { id, processing_status: null } });
+  expect(confirmed).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ metadata: confirmation.metadata }), [
+    expect.objectContaining({ kind: "thumbnail", width: 640 }), expect.objectContaining({ kind: "gallery", width: 1200 }),
+  ]);
 });

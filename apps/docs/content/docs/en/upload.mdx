@@ -14,19 +14,17 @@ Open **Upload photos (上传图片)** at `/admin/upload`. Have an [enabled stora
 ## Choose a motion photo on your phone
 
 - **Android:** Choose an original from the system gallery or Files. PicImpact automatically recognizes standard Motion Photos (JPEG, HEIC, AVIF), legacy Micro Video, Samsung SEF, and JPEG with appended video as used by some Xiaomi phones. If the gallery picker doesn't return the complete original, select the unconverted file through Files.
-- **iPhone and iPad:** Apple Live Photos need the original still and MOV. The browser may return only a still; if it also strips the motion metadata, the site cannot distinguish it from an ordinary photo. On an HTTPS site, choose **Open the PicImpact companion to select a complete Live Photo**, then select the original from Apple Photos in the app. The app checks the site, album, and storage destination before uploading both resources.
+- **iPhone and iPad:** Apple Live Photos need the original still and MOV. The photo picker may return only a still. To upload the complete pair, select both original files together from Files, or import a ZIP containing the pair on a computer.
 - **Incomplete or damaged originals:** If PicImpact detects motion metadata but can't find or read the video, it reports an error rather than queuing the file as an ordinary photo.
 
 ## Import a ZIP on a computer
 
 Drop a PicImpact Live Photo ZIP into the upload area or select it with **Choose files**. Each ZIP must contain one motion photo: a still and a MOV/MP4, or one original photo with embedded video. The browser extracts the resources; it doesn't upload the ZIP itself. Incomplete, damaged, or ambiguous archives are rejected. Ordinary photos and standalone videos still use the same picker.
 
-## Download or restore to Photos
+## Download both originals
 
-Choose **Save to Apple Photos** in the web preview on iPhone or iPad, or paste the photo’s share link into the iOS app, then confirm. Restoring requires the original paired HEIC, HEIF, or JPEG photo and MOV video, not an arbitrary image and clip.
-
-On Android, desktop, or iOS, choose **Download Live Photo ZIP** to save the photo and video without transcoding. Extracting the ZIP gives you two files; it does not create a native Android Motion Photo. Playback depends on your device’s format and codec support.
+In the web preview, choose **Download Live Photo ZIP** to save the photo and video without transcoding. Extracting the ZIP gives you two files; it does not recreate a Live Photo in your system photo library. Playback depends on your device's format and codec support.
 
 ## Check the result
 
-Review progress and errors in the upload list, and retry failed items. If the only warning is that a preview was not generated, check that the original appears in [Photo management](/en/docs/photos). R2 direct uploads may still be processing previews in the background. See [storage troubleshooting](/en/docs/storage) if the job stays pending.
+The browser reads EXIF and generates thumbnails and gallery previews before uploading. Once the photo is saved, [Photo management](/en/docs/photos) can show its thumbnail without waiting for a background job. If the device cannot generate previews, the file is not uploaded. Check the upload list for errors and retry failed items.

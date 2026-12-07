@@ -161,11 +161,10 @@ the database integration tests are skipped.
   R2 is selected and the API credentials are incomplete.
 - Uploading to an unconfigured destination returns 503.
 
-`POST /api/photos/upload` accepts multipart `file`, `storage` (a destination ID,
-or `s3` / `r2` for legacy configurations),
-and optional `preview` fields. The upload limit defaults to 200 MiB per file. Existing
-`storage.max_upload_bytes` values are still honored. The old `storage.driver`
-value remains a fallback for uploads and proxy links without a provider.
+Uploads use `POST /api/photos/uploads/authorize`, the returned object PUT URLs,
+and `POST /api/photos/uploads/:id/confirm`. Photos and Live Photos require both
+client-generated previews and photo metadata. Standalone video is stored as-is.
+The original file upload limit defaults to 200 MiB.
 
 - S3: enter the bucket, access key ID, secret access key, and region. Supply an
   endpoint for S3-compatible services and enable path-style addressing when the
@@ -183,10 +182,13 @@ value remains a fallback for uploads and proxy links without a provider.
 
 ### Managed image derivatives
 
-When R2 API credentials are configured, the upload page uses a managed upload
-session that sends original bytes directly to object storage. The API confirms
-the object with a HEAD request before creating the photo row and its persistent
-processing job; the original file is never replaced or converted.
+The web client prepares EXIF, ThumbHash and two AVIF previews before uploading.
+The original and paired video are never replaced or converted. The API verifies
+all required objects before saving the photo and publishing its previews,
+without creating an image-processing job. Unsupported images fail before upload.
+When R2 API credentials are configured, the browser sends the image, previews
+and any paired video directly to object storage; S3 and R2 binding targets use
+the application's upload endpoint.
 The R2 bucket must allow browser `PUT` requests from the site origin and expose
 the `ETag` response header for the confirmation step.
 
@@ -198,21 +200,20 @@ database:
 pnpm --filter @picimpact/web process
 ```
 
-The processor reads the PostgreSQL-backed queue and generates ThumbHash and two
-immutable AVIF derivatives: a 640 px longest-edge thumbnail and a 1536 px wide
-single-column gallery image. Both preserve aspect ratio without upscaling.
+New uploads do not require the processor. Task Center uses it to read EXIF
+or rebuild the two immutable AVIF derivatives: a 640 px longest-edge thumbnail
+and a 1536 px wide single-column gallery image. Both preserve aspect ratio
+without upscaling.
 Node uses Sharp with quality 50, effort 2, and 4:2:0 chroma subsampling.
-Workers use the Images binding with quality 50. Originals and LivePhoto videos
-are not transcoded. In the compatibility upload path, the browser generates the
-AVIF preview, loading a WebAssembly encoder on demand when Canvas cannot
-encode AVIF. If preview generation fails, only the original is saved.
+Workers use the Images binding with quality 50. The web client loads a
+WebAssembly encoder on demand when Canvas cannot encode AVIF.
 `PICIMPACT_PROCESSING_CONCURRENCY` controls the maximum number of jobs in
 flight (default `1`); `PICIMPACT_PROCESSING_LEASE_MS` controls the job lease
 (default ten minutes).
 `PICIMPACT_PROCESSING_MAX_BYTES` bounds one source read
 (default `512 MiB`) and `PICIMPACT_PROCESSING_FETCH_TIMEOUT_MS` bounds the
-read timeout (default five minutes). If the worker is unavailable, originals remain
-available to authorized viewers and new photos stay in a pending state.
+read timeout (default five minutes). If the worker is unavailable, manual jobs
+wait, but this does not block new uploads.
 
 A browser that cannot decode an AVIF preview falls back to the original when
 it can display that format. Formats such as camera RAW may require downloading

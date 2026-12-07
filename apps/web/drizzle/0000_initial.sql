@@ -157,6 +157,7 @@ CREATE TABLE "photo_uploads" (
 	"video_key" text,
 	"video_mime" text,
 	"video_size" bigint,
+	"previews" jsonb,
 	"expires_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint

@@ -132,6 +132,7 @@ export const photoUploads = pgTable("photo_uploads", {
   videoKey: text("video_key"),
   videoMime: text("video_mime"),
   videoSize: bigint("video_size", { mode: "number" }),
+  previews: jsonb("previews").$type<import("../processing/model").UploadPreviews>(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 

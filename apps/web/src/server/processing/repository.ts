@@ -46,7 +46,8 @@ export class ProcessingRepository {
     return upload;
   }
 
-  async confirm(upload: Upload, source: Source, photo: { album: string; title?: string; detail?: string; labels?: string[]; videoOnly: boolean }) {
+  async confirm(upload: Upload, source: Source, photo: { album: string; title?: string; detail?: string; labels?: string[]; videoOnly: boolean;
+    metadata?: Pick<typeof images.$inferInsert, "width" | "height" | "lat" | "lon" | "blurhash"> & { exif?: Record<string, string> | null } }, resources: Resource[]) {
     return this.db.transaction(async (tx) => {
       const [locked] = await tx.select().from(photoUploads).where(eq(photoUploads.id, upload.id)).for("update");
       if (!locked) {
@@ -56,14 +57,11 @@ export class ProcessingRepository {
       if (locked.expiresAt <= new Date()) return false;
       await tx.insert(images).values({
         id: upload.id, image_name: upload.filename, title: photo.title, detail: photo.detail, labels: photo.labels,
-        type: photo.videoOnly || upload.videoKey ? 2 : 1,
+        type: photo.videoOnly || upload.videoKey ? 2 : 1, ...photo.metadata,
       });
       await tx.insert(imagesAlbumsRelation).values({ imageId: upload.id, album_value: photo.album });
       await tx.insert(photoSources).values(source);
-      if (!photo.videoOnly) {
-        const resources = [...RESOURCE_KINDS];
-        await tx.insert(photoJobs).values({ imageId: upload.id, revision: source.revision, resources, requestedResources: resources });
-      }
+      if (resources.length) await tx.insert(photoResources).values(resources);
       await tx.delete(photoUploads).where(eq(photoUploads.id, upload.id));
       return true;
     });
@@ -174,15 +172,6 @@ export class ProcessingRepository {
       await tx.insert(photoJobs).values({ imageId: source.imageId, ...values }).onConflictDoUpdate({ target: photoJobs.imageId, set: values });
       return true;
     });
-  }
-
-  async control(id: string, action: "pause" | "resume") {
-    const statuses: Job["status"][] = action === "pause" ? ["processing", "pending", "partial"] : ["paused"];
-    const result = await this.db.update(photoJobs).set({ status: action === "pause" ? "paused" : "pending",
-      token: null, leaseUntil: null, availableAt: new Date(), updatedAt: new Date(),
-      ...(action === "pause" ? { attempts: sql`greatest(0, ${photoJobs.attempts} - case when ${photoJobs.status} = 'processing' then 1 else 0 end)` } : {}),
-    }).where(and(eq(photoJobs.imageId, id), inArray(photoJobs.status, statuses))).returning({ id: photoJobs.imageId });
-    return result.length > 0;
   }
 
   async enqueue(ids: string[], kinds: ResourceKind[], resolveOriginal: (image: typeof images.$inferSelect) => Promise<Source | null>, batch?: BatchClaim) {

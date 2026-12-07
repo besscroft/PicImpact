@@ -31,6 +31,10 @@ import type {
   BackupSource,
 } from "../src/server/backup/types";
 import { encodePath, type ObjectStorage, type StoredObject } from "../src/server/storage";
+import type { ProcessingRepository, Resource, Source, Upload } from "../src/server/processing/repository";
+import { ProcessingService } from "../src/server/processing/service";
+import type { StorageResolver } from "../src/server/storage-config";
+import type { createApp } from "../src/server/app";
 
 /**
  * 测试专用内存实现：源码中的 memory 存储层已移除，这里仅为单测提供隔离环境。
@@ -64,6 +68,77 @@ export class MemoryObjectStorage implements ObjectStorage {
   url(key: string, requestOrigin: string) {
     return `${requestOrigin}/api/storage/${encodePath(key)}`;
   }
+}
+
+export function createUploadProcessing(store: MemoryPicImpactStore, resolve: StorageResolver) {
+  const uploads = new Map<string, Upload>();
+  const sources = new Map<string, Source>();
+  const resources = new Map<string, Resource[]>();
+  const repo = {
+    createUpload: async (upload: Upload) => { uploads.set(upload.id, upload); },
+    getUpload: async (id: string) => uploads.get(id),
+    seen: async (id: string) => sources.has(id) ? { source: sources.get(id), job: null } : undefined,
+    confirm: async (upload: Upload, source: Source, photo: Parameters<ProcessingRepository["confirm"]>[2], previews: Resource[]) => {
+      await store.upsertImage({ id: upload.id, image_name: upload.filename, title: photo.title, detail: photo.detail, labels: photo.labels,
+        type: photo.videoOnly || upload.videoKey ? 2 : 1, ...photo.metadata }, photo.album);
+      sources.set(upload.id, source);
+      resources.set(upload.id, previews);
+      uploads.delete(upload.id);
+      return true;
+    },
+    presentation: async (ids: string[], publicOnly: boolean) => (await store.listImages())
+      .filter((image) => ids.includes(image.id) && sources.has(image.id) && (!publicOnly || image.show === 0))
+      .map((image) => ({ image, job: null, source: sources.get(image.id), thumbnail: resources.get(image.id)?.find(({ kind }) => kind === "thumbnail"),
+        gallery: resources.get(image.id)?.find(({ kind }) => kind === "gallery") })),
+  };
+  return { processing: new ProcessingService(repo as unknown as ProcessingRepository, resolve), uploads, sources };
+}
+
+export function memoryUploadStorage(storage = new MemoryObjectStorage()) {
+  return Object.assign(storage, {
+    head: async (key: string) => {
+      const object = await storage.get(key);
+      return object ? { size: object.body.length, mime: object.contentType, etag: '"test"', modified: "2026-12-07T00:00:00.000Z" } : null;
+    },
+    stream: async (key: string) => {
+      const object = await storage.get(key);
+      return object ? new Response(Uint8Array.from(object.body), { headers: { "Content-Length": String(object.body.length), "Content-Type": object.contentType } }) : null;
+    },
+  });
+}
+
+export function postJson(app: ReturnType<typeof createApp>, path: string, data: unknown) {
+  return app.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+}
+
+export async function authorizePhoto(app: ReturnType<typeof createApp>, provider: string, original: File,
+  preview = new Blob([Uint8Array.of(255, 216, 255, 217)], { type: "image/jpeg" }), video?: File) {
+  const describe = (file: File) => ({ name: file.name, mime: file.type, size: file.size });
+  const metadata = { mime: preview.type, size: preview.size, width: 4, height: 4 };
+  return postJson(app, "/api/photos/uploads/authorize", { provider, file: describe(original),
+    previews: { thumbnail: metadata, gallery: metadata }, ...(video ? { video: describe(video) } : {}) });
+}
+
+export type TestUploadTarget = { url: string; headers: HeadersInit };
+export type TestUpload = { id: string; original: TestUploadTarget; video?: TestUploadTarget; previews: Record<"thumbnail" | "gallery", TestUploadTarget> };
+
+export function putUploadPart(app: ReturnType<typeof createApp>, target: TestUploadTarget, body: Blob) {
+  return app.request(target.url, { method: "PUT", headers: target.headers, body });
+}
+
+export async function testPhotoUpload(app: ReturnType<typeof createApp>, store: MemoryPicImpactStore, provider: string, original: File,
+  preview = new Blob([Uint8Array.of(255, 216, 255, 217)], { type: "image/jpeg" }), metadata: Record<string, unknown> = {}) {
+  const response = await authorizePhoto(app, provider, original, preview);
+  if (response.status !== 201) throw new Error(`Upload authorization failed ${response.status}: ${await response.text()}`);
+  const upload = await response.json() as TestUpload;
+  for (const [target, body] of [[upload.original, original], [upload.previews.thumbnail, preview], [upload.previews.gallery, preview]] as const) {
+    const put = await putUploadPart(app, target, body);
+    if (put.status !== 204) throw new Error(`Upload failed ${put.status}: ${await put.text()}`);
+  }
+  await store.upsertAlbum({ album_value: "/uploads", name: "Uploads" });
+  const confirmed = await postJson(app, `/api/photos/uploads/${upload.id}/confirm`, { album: "/uploads", metadata: { width: 4, height: 4, ...metadata } });
+  if (confirmed.status !== 201) throw new Error(`Upload confirmation failed ${confirmed.status}: ${await confirmed.text()}`);
+  return upload.id;
 }
 
 function nowIso() {

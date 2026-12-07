@@ -294,16 +294,14 @@ export function PhotosView(props: {
 
   async function retryProcessing(photo: Photo) {
     try {
-      const response = await fetch(`/api/photos/${encodeURIComponent(photo.id)}/processing`, {
+      const response = await fetch("/api/admin/tasks/batches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "retry", priority: 10 }),
+        body: JSON.stringify({ kind: "compression", ids: [photo.id] }),
       });
-      if (!response.ok) throw new Error("重新处理失败");
-      const next = { ...photo, processing_status: "pending" as const };
-      setPhotos((list) => list.map((item) => item.id === photo.id ? next : item));
-      setViewing(next);
-      toast.success("已提交重新处理");
+      const body = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(body.message ?? "重新处理失败");
+      toast.success("已在任务中心提交压缩图重建");
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "重新处理失败");
     }

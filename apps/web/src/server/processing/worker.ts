@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { AVIF_GALLERY_MAX_WIDTH, AVIF_PREVIEW } from "../../avif-preview";
 import type { ObjectStorage } from "../storage";
 import type { generateDerivatives } from "./derive";
-import { IMAGE_DERIVATIVE_KINDS, MANAGED_FOLDER, PROCESSING_VERSIONS, RESOURCE_KINDS, type ResourceKind } from "./model";
+import { IMAGE_DERIVATIVE_KINDS, MANAGED_FOLDER, PROCESSING_VERSIONS, RESOURCE_KINDS, uploadPreviewKey, type ResourceKind } from "./model";
 import type { ProcessingRepository } from "./repository";
 import { sourceRevision, type ProcessingService } from "./service";
 
@@ -180,6 +180,9 @@ export class ProcessingWorker {
         const storage = await service.locate(upload.provider, upload.location);
         await storage.delete?.(upload.key);
         if (upload.videoKey) await storage.delete?.(upload.videoKey);
+        if (upload.previews) {
+          for (const kind of IMAGE_DERIVATIVE_KINDS) await storage.delete?.(uploadPreviewKey(upload.key, kind, upload.previews[kind].mime));
+        }
       } catch (error) {
         this.logger.error("Expired upload cleanup failed", { uploadId: upload.id, error });
       } finally {

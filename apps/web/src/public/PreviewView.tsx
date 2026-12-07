@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Image, Smartphone, Square, Target } from "@lucide/solid";
+import { ChevronLeft, ChevronRight, Image, Square, Target } from "@lucide/solid";
 import { CopyIcon, DownloadIcon, LinkIcon, MaximizeIcon, XIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
@@ -28,9 +28,6 @@ const photoStill = (photo?: PublicImage) => {
 };
 const photoOriginal = (photo?: PublicImage) => photo?.url === photoVideo(photo) ? null : photo?.url;
 const isLivePhoto = (photo: PublicImage) => Boolean(photoOriginal(photo) && photoVideo(photo));
-
-const isAppleMobile = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const applePhotosHref = (id: string) => `picimpact://live-photo?url=${encodeURIComponent(new URL(previewHref(id), location.origin).href)}`;
 
 async function copy(value: string, label: string) {
   try {
@@ -290,12 +287,6 @@ export function PublicPreview(props: {
                       <a {...trigger} class="preview-icon" data-animated-icon-trigger="" aria-label="下载 Live Photo ZIP" download
                         href={`/api/live-photos/${encodeURIComponent(item().id)}/zip`}><DownloadIcon /></a>
                     )} />
-                    <Show when={isAppleMobile()}>
-                      <IconTooltip label="存回苹果相册（需要 PicImpact iOS 客户端）" render={(trigger) => (
-                        <a {...trigger} class="preview-icon" aria-label="存回苹果相册（需要 PicImpact iOS 客户端）"
-                          href={applePhotosHref(item().id)}><Smartphone aria-hidden="true" /></a>
-                      )} />
-                    </Show>
                   </Show>
                 </Show>
                 <Show when={still() || original()}>

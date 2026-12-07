@@ -104,6 +104,57 @@ describe.skipIf(!databaseUrl)("task processing with PostgreSQL", () => {
     }
   });
 
+  it("publishes both local previews with the original without a queued job", async () => {
+    const db = createPostgresDb(pool);
+    const repository = new ProcessingRepository(db);
+    const store = new DrizzlePicImpactStore(db);
+    const memory = new MemoryObjectStorage();
+    const storage = Object.assign(memory, {
+      head: async (key: string) => {
+        const object = await memory.get(key);
+        return object && { size: object.body.length, mime: object.contentType, etag: "original-etag", modified: "date" };
+      },
+      stream: async (key: string) => {
+        const object = await memory.get(key);
+        return object && new Response(Uint8Array.from(object.body));
+      },
+    });
+    const resolve = async () => ({ provider: "s3" as const, storage, maxUploadBytes: 1000, storageFolder: "",
+      managed: { storage, location: "client-upload-bucket", storageFolder: "" } });
+    const processing = new ProcessingService(repository, resolve, false, store);
+    const app = createApp({ store, storageResolver: resolve, processing });
+    await store.upsertAlbum({ name: "Client uploads", album_value: "client-uploads" });
+    const image = Uint8Array.of(255, 216, 255, 217);
+    const body = { provider: "s3", file: { name: "original.jpg", mime: "image/jpeg", size: image.length }, previews: {
+      thumbnail: { mime: "image/jpeg", size: image.length, width: 640, height: 480 },
+      gallery: { mime: "image/jpeg", size: image.length, width: 1200, height: 900 },
+    } };
+    const post = (path: string, value: unknown) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+    const authorized = await post("/api/photos/uploads/authorize", body);
+    expect(authorized.status).toBe(201);
+    type Target = { url: string; headers: HeadersInit };
+    const { id, original, previews } = await authorized.json() as { id: string; original: Target; previews: Record<string, Target> };
+    const put = (target: Target, bytes = image) => app.request(target.url, { method: "PUT", headers: target.headers, body: bytes });
+    expect((await put(previews.thumbnail, Uint8Array.of(0, 0, 0, 0))).status).toBe(400);
+    for (const target of [original, previews.thumbnail, previews.gallery]) expect((await put(target)).status).toBe(204);
+    const confirmation = { album: "client-uploads", metadata: { width: 1200, height: 900, exif: { make: "PicImpact" } } };
+    const confirmPath = `/api/photos/uploads/${id}/confirm`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await post(confirmPath, confirmation);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ data: { id, processing_status: null } });
+    }
+    const [photo] = await processing.presentation([id], false);
+    expect(photo).toMatchObject({ preview_width: 640, gallery_width: 1200, width: 1200, exif: { make: "PicImpact" }, processing_status: null });
+    expect((await repository.seen(id))?.job).toBeNull();
+    expect(await repository.getUpload(id)).toBeUndefined();
+    for (const url of [photo.url, photo.preview_url, photo.gallery_url]) {
+      const response = await app.request(url!);
+      expect(response.headers.get("content-type")).toBe("image/jpeg");
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(image);
+    }
+  });
+
   it("refreshes legacy photo EXIF and publishes two freshly versioned AVIF sizes", async () => {
     const db = createPostgresDb(pool);
     const repository = new ProcessingRepository(db);

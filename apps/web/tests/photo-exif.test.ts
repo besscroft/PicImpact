@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../src/server/app";
 import { readImageExif } from "../src/photo-client";
-import { MemoryObjectStorage, MemoryPicImpactStore } from "./helpers";
+import { createUploadProcessing, memoryUploadStorage, MemoryPicImpactStore, testPhotoUpload } from "./helpers";
 
 /**
  * 构造带 GPS IFD 的最小 JPEG（LE TIFF：IFD0 -> GPS IFD），用于回归测试
@@ -65,45 +65,15 @@ describe("readImageExif GPS 经纬度", () => {
   });
 
   it("解析 → 上传 → 入库全链路保存经纬度", async () => {
-    const app = createApp({
-      store: new MemoryPicImpactStore(),
-      storage: new MemoryObjectStorage(),
-    });
-
-    // 1. 客户端解析（与 UploadView.parseItemMeta 同一函数）
-    const { gpsLat, gpsLon } = await readImageExif(buildGpsJpeg("N", "E"));
+    const store = new MemoryPicImpactStore();
+    const storage = memoryUploadStorage();
+    const { processing } = createUploadProcessing(store, async () => ({ storage, maxUploadBytes: 10_000, storageFolder: "",
+      managed: { storage, location: "exif", storageFolder: "" } }));
+    const app = createApp({ store, processing });
+    const original = buildGpsJpeg("N", "E");
+    const { gpsLat, gpsLon, exif } = await readImageExif(original);
     expect(gpsLat).toBe("33.865");
-
-    // 2. persist=0 直传对象存储（与 UploadView.uploadItem 相同的表单结构）
-    const form = new FormData();
-    form.set("file", new File([buildGpsJpeg("N", "E")], "gps.jpg", { type: "image/jpeg" }));
-    form.set("storage", "r2");
-    form.set("persist", "0");
-    const uploadRes = await app.request("/api/photos/upload", { method: "POST", body: form });
-    expect(uploadRes.status).toBe(201);
-    const { object } = await uploadRes.json() as { object: { key: string; url: string; previewUrl: string } };
-    expect(object.key).toBeTruthy();
-
-    // 3. 入库（与 UploadView.saveUploaded 相同的请求体结构）
-    const saveRes = await app.request("/api/photos", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: crypto.randomUUID(),
-        image_name: "gps.jpg",
-        url: object.url,
-        preview_url: object.previewUrl,
-        image_key: object.key,
-        type: 1,
-        width: 0,
-        height: 0,
-        lat: gpsLat,
-        lon: gpsLon,
-      }),
-    });
-    expect(saveRes.status).toBe(201);
-
-    // 4. 管理端读回
+    await testPhotoUpload(app, store, "s3", new File([original], "gps.jpg", { type: "image/jpeg" }), undefined, { lat: gpsLat, lon: gpsLon, exif });
     const listRes = await app.request("/api/photos");
     const { data } = await listRes.json() as { data: Array<{ lat: string; lon: string }> };
     expect(data).toHaveLength(1);

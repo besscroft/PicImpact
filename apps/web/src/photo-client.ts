@@ -1,6 +1,6 @@
 import ExifReader from "exifreader";
 import { rgbaToThumbHash } from "thumbhash";
-import { AVIF_PREVIEW } from "./avif-preview";
+import { AVIF_GALLERY_MAX_WIDTH, AVIF_PREVIEW } from "./avif-preview";
 
 export type ExifInfo = {
   make: string;
@@ -92,47 +92,23 @@ function signedGps(value: string, ref: unknown): string {
   return hemisphere === "S" || hemisphere === "W" ? `-${value}` : value;
 }
 
-/**
- * 通过 Image 加载获取宽高。
- */
-export function readImageSize(file: Blob) {
-  return new Promise<{ width: number; height: number }>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-      img.onerror = () => reject(new Error("无法解析图片尺寸"));
-      img.src = event.target?.result as string;
-    };
-    reader.onerror = () => reject(new Error("无法读取文件"));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function loadToCanvas(file: Blob, maxSize: number) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
+function drawPreview(bitmap: ImageBitmap, maxWidth: number, maxHeight: number) {
+  const scale = Math.min(1, maxWidth / bitmap.width, maxHeight / bitmap.height);
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) {
-    bitmap.close();
-    throw new Error("Canvas 不可用");
-  }
+  if (!context) throw new Error("Canvas 不可用");
   context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
   return { canvas, context, width, height };
 }
 
-/**
- * 生成缩略图 hash（thumbhash，与 v3 的 encodeBrowserThumbHash 行为一致）。
- */
-export async function encodeThumbHash(file: Blob) {
-  const { context, width, height } = await loadToCanvas(file, 100);
+function encodeThumbHash(bitmap: ImageBitmap) {
+  const { canvas, context, width, height } = drawPreview(bitmap, 100, 100);
   const { data } = context.getImageData(0, 0, width, height);
+  canvas.width = 0;
   const hash = rgbaToThumbHash(width, height, new Uint8ClampedArray(data));
   let binary = "";
   for (const byte of hash) {
@@ -141,30 +117,54 @@ export async function encodeThumbHash(file: Blob) {
   return btoa(binary);
 }
 
-export async function compressPreviewImage(file: Blob) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, AVIF_PREVIEW.maxEdge / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) {
-    bitmap.close();
-    throw new Error("Canvas 不可用");
-  }
+async function compressPreviewImage(bitmap: ImageBitmap, maxWidth: number, maxHeight: number) {
+  const { canvas, context, width, height } = drawPreview(bitmap, maxWidth, maxHeight);
   try {
-    context.drawImage(bitmap, 0, 0, width, height);
+    let blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, AVIF_PREVIEW.mime, AVIF_PREVIEW.quality / 100),
+    );
+    if (blob?.type !== AVIF_PREVIEW.mime || !blob.size) {
+      const { encodeAvifPreview } = await import("./avif-encoder");
+      blob = await encodeAvifPreview(context.getImageData(0, 0, width, height));
+    }
+    if (!blob.size) throw new Error("无法生成预览图");
+    return { blob, mime: AVIF_PREVIEW.mime, size: blob.size, width, height };
+  } finally {
+    canvas.width = 0;
+  }
+}
+
+export async function prepareImageUpload(file: File) {
+  const bytes = await file.arrayBuffer();
+  const source = isHeicFile(file) ? await convertHeicToJpeg(file) : embeddedRawPreview(bytes, file.name) ?? file;
+  const bitmap = await createImageBitmap(source).catch(() => { throw new Error("此设备无法解码图片或生成预览"); });
+  try {
+    const metadata = await readImageExif(bytes).catch(() => null);
+    const thumbnail = await compressPreviewImage(bitmap, AVIF_PREVIEW.maxEdge, AVIF_PREVIEW.maxEdge);
+    const gallery = await compressPreviewImage(bitmap, AVIF_GALLERY_MAX_WIDTH, 8192);
+    return { thumbnail, gallery, width: bitmap.width, height: bitmap.height, exif: metadata?.exif ?? null,
+      gpsLat: metadata?.gpsLat ?? "", gpsLon: metadata?.gpsLon ?? "", blurhash: encodeThumbHash(bitmap) };
   } finally {
     bitmap.close();
   }
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, AVIF_PREVIEW.mime, AVIF_PREVIEW.quality / 100),
-  );
-  if (blob?.type === AVIF_PREVIEW.mime && blob.size > 0) return blob;
-  const { encodeAvifPreview } = await import("./avif-encoder");
-  return encodeAvifPreview(context.getImageData(0, 0, width, height));
+}
+
+function embeddedRawPreview(bytes: ArrayBuffer, name: string) {
+  if (!/\.(?:raf|cr2|cr3|nef|arw|dng|rw2|orf|pef|srw)$/i.test(name)) return null;
+  if (bytes.byteLength >= 92 && new TextDecoder().decode(new Uint8Array(bytes, 0, 16)) === "FUJIFILMCCD-RAW ") {
+    const view = new DataView(bytes);
+    const offset = view.getUint32(84);
+    const length = view.getUint32(88);
+    if (length > 2 && offset + length <= bytes.byteLength && view.getUint16(offset) === 0xffd8) {
+      return new Blob([new Uint8Array(bytes, offset, length)], { type: "image/jpeg" });
+    }
+  }
+  try {
+    const thumbnail = ExifReader.load(bytes, { expanded: true }).Thumbnail?.base64;
+    return thumbnail ? new Blob([Uint8Array.from(atob(thumbnail), (character) => character.charCodeAt(0))], { type: "image/jpeg" }) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function createUploadThumbnail(file: Blob) {

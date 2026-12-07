@@ -20,13 +20,13 @@ To change buckets or endpoints, add a new destination rather than editing the ad
 
 ## Originals and previews
 
-With R2 API credentials configured, the browser can upload originals directly to object storage. Configure bucket CORS to allow `PUT` from the site origin, allow the `Content-Type` and `If-None-Match` request headers, and expose the `ETag` response header. The server verifies the object before creating a photo record and scheduling processing.
+With R2 API credentials configured, clients can upload originals and previews directly to object storage. Configure bucket CORS to allow `PUT` from the site origin, allow the `Content-Type` and `If-None-Match` request headers, and expose the `ETag` response header. The server verifies that all required objects arrived before saving the photo. It does not schedule image processing for new uploads.
 
-The processor generates a ThumbHash, an AVIF thumbnail up to 640 px on its longest edge, and a single-column gallery image up to 1536 px wide. It does not upscale or replace the original. The compatibility upload path attempts to generate the AVIF preview in the browser. If that fails, the original can still be saved.
+The browser generates AVIF previews and a ThumbHash locally. Thumbnails are at most 640 px on the longest edge; gallery previews are at most 1536 px wide. The original and any paired video are not replaced. Task Center can rebuild AVIF previews for older photos.
 
 ## Troubleshooting
 
 - **Upload returns 503:** check that the selected destination is configured and enabled.
 - **Direct R2 upload fails:** check bucket permissions, the allowed CORS origin and `PUT` method, and whether `ETag` is exposed.
-- **The original works but the preview stays pending:** check the image processor or Workers schedule described in [deployment](/en/docs/deployment), then look for errors in Task Center.
+- **An older photo is missing its preview:** rebuild it in [Task Center](/en/docs/tasks). If the task does not progress, check the image processor or Workers schedule.
 - **The photo displays but the histogram is missing:** check whether public storage or the CDN allows anonymous cross-origin reads from your PicImpact site.

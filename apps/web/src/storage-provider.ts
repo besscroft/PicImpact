@@ -27,4 +27,4 @@ export type StorageProfile = {
   values: Record<string, string>;
 };
 
-export type UploadStorage = Pick<StorageProfile, "id" | "provider" | "name"> & { managed: boolean };
+export type UploadStorage = Pick<StorageProfile, "id" | "provider" | "name">;

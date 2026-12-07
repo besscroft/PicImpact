@@ -1,5 +1,16 @@
 export const IMAGE_DERIVATIVE_KINDS = ["thumbnail", "gallery"] as const;
 export type ImageDerivativeKind = (typeof IMAGE_DERIVATIVE_KINDS)[number];
+export type UploadPreview = { mime: "image/avif" | "image/jpeg"; size: number; width: number; height: number };
+export type UploadPreviews = Record<ImageDerivativeKind, UploadPreview>;
+export type UploadPart = "original" | "video" | ImageDerivativeKind;
+
+export function uploadPreviewType(key: string) {
+  return key.endsWith(".jpg") ? "image/jpeg" : "image/avif";
+}
+
+export function uploadPreviewKey(originalKey: string, kind: ImageDerivativeKind, mime: UploadPreview["mime"]) {
+  return `${originalKey.slice(0, originalKey.lastIndexOf("/") + 1)}${kind}.${mime === "image/jpeg" ? "jpg" : "avif"}`;
+}
 export const RESOURCE_KINDS = [...IMAGE_DERIVATIVE_KINDS, "thumbhash", "metadata"] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 export const PROCESSING_STATUSES = ["pending", "processing", "completed", "partial", "failed", "paused", "cancelled"] as const;

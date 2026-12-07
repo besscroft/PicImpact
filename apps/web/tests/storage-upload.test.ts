@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { createApp } from "../src/server/app";
 import { S3FetchObjectStorage } from "../src/server/storage-s3-fetch";
 import { S3ObjectStorage } from "../src/server/storage-s3";
-import { MemoryPicImpactStore } from "./helpers";
+import { authorizePhoto, createUploadProcessing, MemoryPicImpactStore, putUploadPart, type TestUpload } from "./helpers";
 
 vi.mock("@aws-sdk/client-s3", () => {
   class S3ServiceException extends Error {
@@ -45,13 +45,18 @@ it.each(["Node original", "Worker preview"])(
     );
     const config = { ...options, endpoint: "https://s3.example.test" };
     const storage = isNode ? new S3ObjectStorage(config) : new S3FetchObjectStorage(config);
-    const app = createApp({ store: new MemoryPicImpactStore(), storage });
-    const body = new FormData();
-    body.set("file", new File(["original"], "original.jpg", { type: "image/jpeg" }));
+    const store = new MemoryPicImpactStore();
+    const { processing } = createUploadProcessing(store, async () => ({ storage, maxUploadBytes: 10_000, storageFolder: "",
+      managed: { storage, location: "auth", storageFolder: "" } }));
+    const app = createApp({ store, processing });
+    const original = new File(["original"], "original.jpg", { type: "image/jpeg" });
     const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: "red" } }).avif().toBuffer();
-    body.set("preview", new File([new Uint8Array(bytes)], "preview.avif", { type: "image/avif" }));
-
-    const response = await app.request("/api/photos/upload", { method: "POST", body });
+    const preview = new Blob([new Uint8Array(bytes)], { type: "image/avif" });
+    const authorized = await authorizePhoto(app, "s3", original, preview);
+    expect(authorized.status).toBe(201);
+    const upload = await authorized.json() as TestUpload;
+    if (!isNode) expect((await putUploadPart(app, upload.original, original)).status).toBe(204);
+    const response = isNode ? await putUploadPart(app, upload.original, original) : await putUploadPart(app, upload.previews.thumbnail, preview);
 
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({
