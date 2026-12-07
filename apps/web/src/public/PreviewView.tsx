@@ -102,7 +102,6 @@ export function PublicPreview(props: {
   const [error, setError] = createSignal(false);
   const [attempt, setAttempt] = createSignal(0);
   const [zoom, setZoom] = createSignal(false);
-  const [playing, setPlaying] = createSignal(false);
   const [strip, setStrip] = createSignal<HTMLDivElement>();
   const [closeButton, setCloseButton] = createSignal<HTMLButtonElement>();
   const [mediaError, setMediaError] = createSignal(false);
@@ -218,7 +217,6 @@ export function PublicPreview(props: {
   createEffect(() => [props.id, props.album, attempt(), Boolean(galleryDetail())] as const, ([id, album, , inFeed]) => {
     setError(false);
     setZoom(false);
-    setPlaying(false);
     setMediaError(false);
     setDisplayed(undefined);
     if (inFeed) { setRemote(undefined); return; }
@@ -338,7 +336,6 @@ export function PublicPreview(props: {
                 <PreviewSlide photo={item()} requested={props.id === item().id}
                   phase={visiblePhoto()?.id === item().id ? "visible" : outgoingPhoto()?.id === item().id ? "outgoing" : visiblePhoto() ? "pending" : "initial"}
                   onReady={showFrame}
-                  onPlaying={(value) => { if (props.id === item().id) setPlaying(value); }}
                   onMediaError={(value) => { if (props.id === item().id) setMediaError(value); }}
                   onDisplayed={(source, original) => {
                     if (props.id === item().id) setDisplayed(source ? { id: item().id, source, original } : undefined);
@@ -376,7 +373,7 @@ export function PublicPreview(props: {
           </Show>}>{(item) => (
             <>
               <PreviewFacts photo={item()} source={analysisSource()}
-                analysisVisible={Boolean(video() ? !playing() && still() : original() || still())}
+                analysisVisible={Boolean(video() ? still() : original() || still())}
                 mediaError={mediaError()} />
               <Show when={zoom() && (original() || still())}>
                 {(source) => <PreviewZoom title={photoTitle(item())} source={reusableOriginal() || source()} fallback={still()} onClose={() => setZoom(false)} />}
@@ -396,7 +393,6 @@ function PreviewSlide(props: {
   onReady: (item: PublicImage, frame: HTMLDivElement, aspect?: string) => void;
   onDisplayed: (source?: string, original?: string) => void;
   onMediaError: (value: boolean) => void;
-  onPlaying: (value: boolean) => void;
 }) {
   const [ready, setReady] = createSignal(false);
   const [playLive, setPlayLive] = createSignal(false);
@@ -445,10 +441,9 @@ function PreviewSlide(props: {
     return () => { active = false; };
   });
 
-  createEffect(() => [props.requested, ready() || error() || missing(), aspect(), playing(), error(), displayed()] as const,
-    ([requested, canReveal, ratio, isPlaying, failed, loaded]) => {
+  createEffect(() => [props.requested, ready() || error() || missing(), aspect(), error(), displayed()] as const,
+    ([requested, canReveal, ratio, failed, loaded]) => {
       if (!requested) { stopLive(); return; }
-      props.onPlaying(isPlaying);
       props.onMediaError(failed);
       props.onDisplayed(loaded?.source, loaded?.original);
       if (canReveal) props.onReady(props.photo, frame, ratio);
