@@ -1,0 +1,62 @@
+<doc ryugi-attribution="eyJjcmVhdGVkQnkiOiJDb2RleCIsIm1vZGlmaWVkQnkiOiJDb2RleCIsIm1vZGVsIjoiZ3JvdXAvZ3JvdXAtMiIsImRpZ2VzdCI6ImYxYTYyYmU3ZTgyYmJiZjIzNDA3MDkyMGM4NzgwNTJkMjdkZjE5MTkzMGUzZWI2MmM1YzIzNDc3MDE4MTcyNjQifQ">
+  <h1>PicImpact v4 图片衍生资源：第一轮实施决策</h1>
+  <p>请选择适合你的选项，或直接在对应段落留言，然后提交。本轮只确认会影响部署、隐私或兼容性的决定；未另行修改的推荐项会按推荐方案整理。</p>
+
+  <h2>现有系统与改造目标</h2>
+  <p>这次改造落在 v4 的 <code>apps/web</code>，不修改已归档的 v3。v4 已有 Solid 2 / UI-SDK、共享 Hono API、Drizzle/PostgreSQL、R2/S3 适配器、原图下载端点和 ThumbHash 占位组件。现状是浏览器生成 WebP 预览并通过应用服务上传；HEIC 转换成功时，上传的是 JPEG 而不是原始 HEIC。v3 有 Sharp 和后台处理的实现可参考，但它的 Prisma、任务执行方式和多格式尺寸梯度不适合直接移植。</p>
+  <p>目标是让照片保存与缩略图处理相互独立：原始字节先进入私有 R2，照片随后入库，缩略图与 ThumbHash 异步生成。列表、瀑布流、地图、仪表盘和管理详情优先显示 320px WebP；待处理或失败时显示占位，不为新照片偷偷下载原图。公开查看器仅在用户打开照片后请求原图；原格式浏览器不支持时，可用已生成的缩略图辅助识别并提供原始文件下载。独立视频不进图片解码队列，Live Photo 仍保留静态照片和关联视频。</p>
+  <p>我建议第一阶段以前端页面能自动拿到处理结果、私有资源无法通过旧代理绕行、失败任务不影响原图为验收重点。部署上，新进程应只消费任务，不接管 Web 或身份认证；不新增 Redis、SSE 或 WebSocket。后续的 Tiles、AVIF 衍生图和完整 LibRaw 转码不进入本阶段。</p>
+
+  <h2>已确定的要求</h2>
+  <ul>
+    <li>你的要求：永久保留原图，不覆盖、不转码替换；按长边生成 WebP，默认 320px、Quality 80，可配置，不裁剪、不放大。</li>
+    <li>你的要求：使用 Sharp 和 exifreader；先正确处理 EXIF 方向，再生成缩略图与 ThumbHash，索引记录实际输出尺寸。</li>
+    <li>你的要求：衍生资源持久化到 R2，支持增量、指定资源重建、幂等重试、优先级、暂停恢复、失败留档和进度。</li>
+    <li>我的建议：保留现有 API、备份格式和组件，增加独立来源与衍生资源索引。内部对象 key、队列错误或签名地址不进入公开照片 DTO。</li>
+    <li>我的建议：沿用当前单张手动保存、批量自动保存的操作习惯；只有完成入库和相册绑定后，才视为照片发布流程已成功。资源状态与相册可见性互不改变。</li>
+  </ul>
+
+  <h2>建议的处理链路</h2>
+  <mermaid><![CDATA[flowchart LR
+    A[浏览器] -->|申请短期上传授权| B[Hono API / Better Auth]
+    A -->|直传原始字节| C[私有 Cloudflare R2]
+    A -->|确认上传并保存| B
+    B -->|核验对象并提交照片与任务| D[Drizzle / PostgreSQL]
+    E[独立 Node.js 处理进程] -->|领取有租约的任务| D
+    E -->|流式读取及写入 WebP| C
+    E -->|提交资源索引及状态| D
+    A -->|轮询可见照片状态| B
+    B -->|按照片权限读取媒体| C]]></mermaid>
+  <ul>
+    <li>上传：复用存储配置和签名封装，增加私有直传。服务端创建稳定照片 ID 和受限上传会话，确认阶段用对象存储 HEAD 核验 key、大小、MIME 和 ETag；禁止已确认对象被旧签名覆盖，若桶不支持所需的写入条件则使用暂存后提交。入库和入队同事务，重复确认不产生重复照片。单独考虑附属视频和未确认暂存对象的清理，不清理已提交原图。</li>
+    <li>索引：来源记录关联照片 ID、存储位置、key、大小、MIME、ETag、LastModified；衍生索引按资源种类记录实际宽高、版本和对象 key。ETag 是不透明标识，不假定为 MD5。原图变更、处理器版本和配置变化区分处理；缺缩略图只补缩略图，缺 ThumbHash 只补 ThumbHash。</li>
+    <li>执行：采用数据库持久队列；按优先级领取任务，使用锁、租约和执行令牌防止过期任务提交。下载受大小、时间和磁盘限制；单次原图读取供元数据解析和处理复用。解码设置输入像素上限、独立进程超时和退出清理。任务可重试，超限留档，结构化日志不记录签名或凭据。</li>
+    <li>输出：原图与 WebP 采用同一照片目录下的不同路径。衍生 key 带版本及内容摘要，在重试或同内容重建时复用对象；不同内容从不覆盖旧缓存。通过对象索引更新与检查点保留已成功的资源，允许 partial 状态与后续补齐。</li>
+    <li>前端：保留当前占位过渡和查看器交互，新增按照片 ID 的轻量轮询，只查询当前可见、仍在处理的照片，隐藏页面时暂停，完成或失败即停止。继续支持历史预览；新照片无可用缩略图时不使用原图作为列表回退。</li>
+  </ul>
+
+  <h2>第一轮：请确认</h2>
+
+  <h3>1. 部署分岔：Node.js 处理进程如何运行？</h3>
+  <p><ask id="worker-hosting" recommend="sidecar"><option value="sidecar">独立 Node.js 容器，Cloudflare 继续托管 Web/API</option><option value="cloudflare-container">处理进程也部署到 Cloudflare Containers</option></ask></p>
+  <p>推荐独立容器：Sharp 使用原生扩展，现有 Cloudflare Worker 不宜直接加载；复用 PostgreSQL 作为队列能避免引入另一套队列服务。</p>
+
+  <h3>2. 现有 S3 和 R2 binding 上传怎么保留？</h3>
+  <p><ask id="upload-compatibility" recommend="keep-compat"><option value="keep-compat">保留 S3 和旧上传入口；新 R2 直传要求 API 凭据</option><option value="r2-only">新上传统一使用 R2 直传；旧记录仍可读</option></ask></p>
+  <p>推荐兼容模式：保留已有安装的上传选项。不论原图在 R2 还是已配置的 S3，新增流水线的衍生资源都写入私有 R2；仅有 R2 binding 时，独立 Node 进程无法直接访问该 binding，不能宣称已启用新流水线。旧入口也不应再转换后覆盖用户选中的原图。</p>
+
+  <h3>3. 从公开改为隐藏的照片，需要多快撤销媒体访问？</h3>
+  <p><ask id="cache-visibility" recommend="revalidate"><option value="revalidate">每次公开请求先验权；边缘缓存字节，浏览器重验</option><option value="immutable-public">明确永久公开的照片可给浏览器一年不可变缓存</option></ask></p>
+  <p>推荐重验：R2 保持私有，管理员资源和签名响应不进共享缓存；公开路由校验当前可见性与资源版本后才读取边缘缓存。现有按任意 key 读取的 <code>/api/storage/*</code> 不能绕过权限。已发布的直链和已下载副本无法靠新路由收回；仍须在部署时关闭对应公开桶域名，或迁移这些对象。限制一年缓存的是可撤销的访问地址，不是底层衍生字节。</p>
+
+  <h3>4. 已有相册是否上线即回填？</h3>
+  <p><ask id="backfill-rollout" recommend="on-demand"><option value="on-demand">先处理新图，旧图按批次手动回填</option><option value="automatic">上线后低优先级自动扫描可识别的旧图</option></ask></p>
+  <p>推荐手动分批：旧图保留可用预览；只登记可可靠匹配已配置存储的来源，不抓取任意外链。失败、无法映射或当年已被 JPEG 替代的 HEIC 记录单独统计，不猜原图 key，也不覆盖旧数据。</p>
+
+  <h3>5. 第一阶段优先保证哪些特殊格式？</h3>
+  <p><ask id="format-support" recommend="sample-gate"><option value="sample-gate">验证常见格式及可提取预览的 RAW；无预览可报告失败</option><option value="heic-raw-release">常见 HEIC 与指定相机 RAW 样张全部通过才发布</option></ask></p>
+  <p>推荐分阶段：JPEG、PNG、WebP、AVIF、TIFF 用部署镜像实测；HEIC/HEIF 需实测 HEVC 解码支持，不能从 Sharp 包名推断。RAW 优先提取嵌入 JPEG，首期不承诺 RAF、CR2、CR3、NEF、ARW、DNG 的完整传感器解码。格式不可解码时仍可保存和下载原件；有需要优先保证的相机型号或样张，可在这里留言。</p>
+
+  <h2>验收重点</h2>
+  <p>在真实 R2 和 PostgreSQL 环境验证直接上传、重复确认、私有及隐藏照片拒绝访问、公开缓存命中；验证大文件、异常重启、任务超时与暂停恢复、缺少单项衍生资源的增量补齐，以及照片从占位自动切换到缩略图。用含 EXIF 方向、透明通道、竖图、小图及异常编码的测试样本检查最终尺寸与 ThumbHash，并证明上传和处理前后原图字节一致。</p>
+</doc>

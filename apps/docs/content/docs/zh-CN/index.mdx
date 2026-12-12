@@ -1,0 +1,20 @@
+---
+title: PicImpact 文档
+description: 部署 PicImpact v4，管理照片与相册，并发布自己的图库。
+---
+
+PicImpact 是一个可以自行部署的照片图库。访客可以浏览已公开的图片和相册；管理员可以上传照片、配置存储、管理可见性和备份数据。
+
+## 部署 PicImpact
+
+- [Cloudflare Workers](/docs/cloudflare)：通过 Workers Builds 从 Git 部署，使用 PostgreSQL 和 `DATABASE_URL`。
+- [Docker](/docs/docker)：拉取发布镜像，迁移数据库并在自己的服务器上运行容器。
+- [Docker + 1Panel](/docs/1panel)：用 1Panel 的 OpenResty（Nginx）将 HTTPS 域名反代到容器。
+
+## 上线之后
+
+按[部署后初始化](/docs/getting-started)创建管理员、配置对象存储并验证上传。然后查看[功能模块总览](/docs/modules)，按后台菜单找到对应指南。如果已有 v3 站点，请在部署前阅读[备份与迁移](/docs/backup)。
+
+## 本文档适用范围
+
+本文档针对 PicImpact v4。v4 使用 PostgreSQL 保存应用数据，原始媒体文件存放在单独的对象存储中。项目源码和问题反馈见 [GitHub](https://github.com/VoidLumi/PicImpact)。

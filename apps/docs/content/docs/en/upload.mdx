@@ -1,0 +1,30 @@
+---
+title: Upload photos
+description: Choose storage and an album, then upload single photos, batches, or paired Live Photos.
+---
+
+Open **Upload photos (上传图片)** at `/admin/upload`. Have an [enabled storage destination](/en/docs/storage) and an [album](/en/docs/albums) ready.
+
+## Choose storage, an album, and files
+
+1. Select **Storage destination (存储位置)** and **Album (相册)**, then drop or select files. The default limit is 200 MiB per file; a reverse proxy or CDN may impose a lower limit.
+2. For a single photo, you can enter a title, description, and tags. In a batch, each successful upload is added individually. Add titles, descriptions, or tags afterward in [Photo management](/en/docs/photos).
+3. All uploads use **Choose files (选择文件)**. A single supported photo and companion video with the same base name can be paired when selected together. If the names differ, put the original pair into one ZIP and import it on a computer.
+
+## Choose a motion photo on your phone
+
+- **Android:** Choose an original from the system gallery or Files. PicImpact automatically recognizes standard Motion Photos (JPEG, HEIC, AVIF), legacy Micro Video, Samsung SEF, and JPEG with appended video as used by some Xiaomi phones. If the gallery picker doesn't return the complete original, select the unconverted file through Files.
+- **iPhone and iPad:** Apple Live Photos need the original still and MOV. The photo picker may return only a still. To upload the complete pair, select both original files together from Files, or import a ZIP containing the pair on a computer.
+- **Incomplete or damaged originals:** If PicImpact detects motion metadata but can't find or read the video, it reports an error rather than queuing the file as an ordinary photo.
+
+## Import a ZIP on a computer
+
+Drop a PicImpact Live Photo ZIP into the upload area or select it with **Choose files**. Each ZIP must contain one motion photo: a still and a MOV/MP4, or one original photo with embedded video. The browser extracts the resources; it doesn't upload the ZIP itself. Incomplete, damaged, or ambiguous archives are rejected. Ordinary photos and standalone videos still use the same picker.
+
+## Download both originals
+
+In the web preview, choose **Download Live Photo ZIP** to save the photo and video without transcoding. Extracting the ZIP gives you two files; it does not recreate a Live Photo in your system photo library. Playback depends on your device's format and codec support.
+
+## Check the result
+
+The browser reads EXIF and generates thumbnails and gallery previews before uploading. Once the photo is saved, [Photo management](/en/docs/photos) can show its thumbnail without waiting for a background job. If the device cannot generate previews, the file is not uploaded. Check the upload list for errors and retry failed items.

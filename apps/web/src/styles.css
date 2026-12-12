@@ -1,0 +1,294 @@
+@layer ui-sdk, theme, base, components, utilities;
+@import "tailwindcss";
+@import "@ui-sdk/core/web.css" layer(components);
+@import "@fontsource-variable/inter";
+
+@theme {
+  --font-sans: "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+.app-shell {
+  background: #f9f9f9;
+  color: var(--foreground);
+}
+
+.public-shell {
+  --public-nav-height: 3rem;
+  min-height: 100dvh;
+  padding-top: var(--public-nav-height);
+  background: var(--gallery-bg);
+  color: var(--gallery-ink);
+  line-height: 1.5;
+}
+
+.public-shell:has(> .photo-preview) {
+  padding-top: 0;
+}
+
+.public-nav {
+  --gallery-muted: var(--gallery-ink);
+}
+
+.public-map-dock {
+  top: auto;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex;
+  height: auto;
+  justify-content: center;
+  padding-inline: 1rem;
+  pointer-events: none;
+}
+
+.public-map-dock::before {
+  display: none;
+}
+
+.public-map-dock .public-nav-inner {
+  width: auto;
+  max-width: none;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.375rem;
+  pointer-events: auto;
+  border: 1px solid rgb(255 255 255 / 78%);
+  border-radius: 1.25rem;
+  background: rgb(255 255 255 / 72%);
+  box-shadow: 0 8px 28px rgb(26 26 25 / 14%), 0 1px 3px rgb(26 26 25 / 8%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
+}
+
+.public-map-dock .public-nav-brand {
+  display: grid;
+  width: var(--glass-control-height);
+  height: var(--glass-control-height);
+  flex: none;
+  place-items: center;
+  border-radius: 0.625rem;
+  color: var(--gallery-muted);
+}
+
+.public-map-dock .public-nav-brand:hover {
+  background: var(--gallery-accent);
+  color: var(--gallery-primary);
+}
+
+.public-map-dock .public-nav-brand-label,
+.public-map-dock .public-nav-brand-skeleton {
+  display: none;
+}
+
+.public-map-canvas {
+  height: 100dvh;
+  margin-top: calc(-1 * var(--public-nav-height));
+}
+
+.public-nav::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -0.5rem;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--gallery-bg) 94%, transparent);
+  mask-image: linear-gradient(to bottom, black 45%, rgb(0 0 0 / 75%) 65%, transparent);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .public-nav::before {
+    background: color-mix(in oklab, var(--gallery-bg) 64%, transparent);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+}
+
+.public-nav-brand-skeleton,
+.public-nav-brand[data-loading] .public-nav-brand-label {
+  opacity: 0;
+}
+
+.public-nav-brand[data-loading] .public-nav-brand-skeleton {
+  opacity: 1;
+}
+
+.public-nav-brand-skeleton::before {
+  content: "";
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-xs);
+  background: var(--gallery-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .public-nav-brand-label,
+  .public-nav-brand-skeleton {
+    transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .public-nav-brand[data-loading] .public-nav-brand-skeleton::before {
+    animation: var(--animate-pulse);
+  }
+}
+
+@theme inline {
+  /* 后台语义映射 */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-danger-soft: var(--danger-soft);
+  --color-success-soft: var(--success-soft);
+  --color-success-ink: var(--success-ink);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-ink: var(--warning-ink);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-icon: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  /* 前台画廊语义映射 */
+  --color-gallery-bg: var(--gallery-bg);
+  --color-gallery-ink: var(--gallery-ink);
+  --color-gallery-muted: var(--gallery-muted);
+  --color-gallery-accent: var(--gallery-accent);
+  --color-gallery-primary: var(--gallery-primary);
+  --color-gallery-border: var(--gallery-border);
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ===== 机制段：依赖 ui-sdk 注入 CSS 变量，无法 utilities 化 ===== */
+
+/* Button 异步 pending 文案切换（data-pending 由 @ui-sdk/solid Button 注入） */
+[data-show="pending"] {
+  display: none;
+}
+
+[data-pending] [data-show="idle"] {
+  display: none;
+}
+
+[data-pending] [data-show="pending"] {
+  display: inline;
+}
+
+/* SegmentedControl 指示器 —— 滑动定位依赖 ui-sdk 注入变量 */
+[data-slot="segmented-control-indicator"] {
+  position: absolute;
+  z-index: -1;
+  top: var(--segmented-control-indicator-top);
+  left: var(--segmented-control-indicator-left);
+  width: var(--segmented-control-indicator-width);
+  height: var(--segmented-control-indicator-height);
+  border-radius: 0;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.10);
+  transition-property: top, left, width, height;
+  transition-duration: 220ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-slot="segmented-control-indicator"][data-activation-direction="none"] {
+  transition: none;
+}
+
+/* ===== 全局小规则 ===== */
+
+/* 后台 .app-shell 为 h-dvh 固定布局，页面本身不需要文档滚动。
+   锁定视口滚动，防止浏览器扩展注入 body 的元素（如翻译插件的弹层容器）
+   把文档撑出可滚动高度，导致底部多出一块空带。 */
+html:has(.app-shell) {
+  overflow: hidden;
+}
+
+/* 预览浮层挂载时锁定文档滚动：背景图库保持原滚动位置，关闭浮层后原位恢复。 */
+html:has(.preview-overlay) {
+  overflow: hidden;
+}
+
+:root {
+  color: var(--foreground);
+  background: var(--background);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+html {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100dvh;
+}
+
+/* 前台聚焦样式（画廊与预览页共用，强调色走中性 token） */
+.public-shell :focus-visible {
+  outline: 2px solid var(--gallery-primary);
+  outline-offset: -2px;
+}
+
+.public-shell .masonry-item:focus-visible {
+  outline-offset: 0;
+  z-index: 1;
+}
+
+/* 地图弹窗：去掉 maplibre 默认容器外观，卡片样式由内容自带（对齐 v3） */
+.map-popup .maplibregl-popup-content {
+  padding: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.map-popup .maplibregl-popup-tip {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

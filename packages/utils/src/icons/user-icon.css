@@ -1,0 +1,30 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="user"] > circle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation:
+      picimpact-user-trace 400ms ease-out,
+      picimpact-user-head-grow 400ms ease-out;
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="user"] > path {
+    animation:
+      picimpact-user-trace 400ms ease-out 200ms backwards,
+      picimpact-user-shoulder-reveal 400ms ease-out 200ms backwards;
+  }
+
+  @keyframes picimpact-user-trace {
+    from { stroke-dasharray: 0 1; stroke-dashoffset: -1; }
+    to { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+  }
+
+  @keyframes picimpact-user-head-grow {
+    from { transform: scale(0.5); }
+    to { transform: scale(1); }
+  }
+
+  @keyframes picimpact-user-shoulder-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}

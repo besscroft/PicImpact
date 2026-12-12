@@ -1,0 +1,40 @@
+---
+title: Cloudflare Workers 部署
+description: 通过 Workers Builds 从 Git 发布 PicImpact，连接 PostgreSQL 并绑定 HTTPS 域名。
+---
+
+## 准备 PostgreSQL 数据库
+
+先完成[部署准备](/docs/deployment)，并将 PicImpact v4 fork 到自己的 GitHub 仓库。准备一个 Worker 可通过公网访问的 PostgreSQL 数据库，并使用数据库提供方推荐的直连或 session-mode 连接地址。当前 Worker 使用 `DATABASE_URL` 直接连接数据库，暂不使用 Hyperdrive。
+
+保留已有的 `ASSETS`、`IMAGES` 和每分钟运行的 Cron Trigger；它们分别用于静态资源、图片处理和队列调度。
+
+## 连接 Git 并发布
+
+在 Cloudflare 控制台通过 **Workers & Pages → 创建应用 → 导入 Git 仓库** 创建 Worker，然后在 Worker 的 [Build 设置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)中核对：
+
+| 设置        | 值                                                                    |
+| ----------- | --------------------------------------------------------------------- |
+| Worker 名称 | `picimpact-web`，或修改 `apps/web/wrangler.toml` 的 `name` 使两处一致 |
+| 生产分支    | `v4`，或包含上述配置的部署分支                                        |
+| 根目录      | `/`（仓库根目录）                                                     |
+| 构建命令    | `pnpm run web:build:cloudflare`                                       |
+| 部署命令    | `pnpm run web:deploy:cloudflare`                                      |
+| 构建密钥    | `DATABASE_URL`，使用能执行迁移的 PostgreSQL 直连或会话模式连接串      |
+
+部署命令会先迁移数据库，再运行 Wrangler；迁移失败时不会发布新版本。构建环境和 Worker 运行时都要分别设置 `DATABASE_URL`：前者供迁移使用，后者供应用连接数据库。不要让预览分支对生产数据库执行迁移。
+
+| 变量                 | 作用                                      | 设置位置与要求                                                               |
+| -------------------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `DATABASE_URL`       | PostgreSQL 数据库连接地址                 | 构建密钥和 Worker 运行时 Secret 都必填，分别供迁移和应用连接数据库使用       |
+| `BETTER_AUTH_SECRET` | 用于签名和保护登录会话的密钥              | Worker 的 **Settings → Variables and Secrets**，设为长随机 Secret           |
+| `BETTER_AUTH_URL`    | 站点对外访问地址，供认证流程生成回调和链接 | Worker 的 **Settings → Variables and Secrets**，填写完整 HTTPS 地址         |
+
+## 设置正式域名和运行时变量
+
+1. 确认域名已添加到同一 Cloudflare 账户且站点状态为 Active。在 Worker 的 **Settings → Domains & Routes** 添加 [Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)，例如 `photos.example.com`。Cloudflare 会为该 Worker 创建 DNS 记录并签发证书。
+2. 在 **Settings → Variables and Secrets** 设置 `BETTER_AUTH_URL=https://photos.example.com`，并将长随机值 `BETTER_AUTH_SECRET` 添加为 Secret。这些是运行时配置，不能只填在 Build 设置中。
+3. 将 `DATABASE_URL` 设置为 Worker 运行时 Secret，指向 Worker 可公网访问的 PostgreSQL 端点。
+4. 打开正式域名，完成[部署后初始化](/docs/getting-started)。使用 R2 时，按[对象存储指南](/docs/storage)设置凭证和直传 CORS。
+
+> **提示：** PicImpact 不支持部署到 Vercel，因为 Vercel 的函数请求体大小限制为 5 MB；Cloudflare Workers 免费计划支持最大 100 MB 的请求体，更适合上传图片。

@@ -1,0 +1,23 @@
+{
+  "title": "PicImpact Docs",
+  "pages": [
+    "index",
+    "deployment",
+    "cloudflare",
+    "docker",
+    "1panel",
+    "getting-started",
+    "---Feature guides---",
+    "modules",
+    "dashboard",
+    "upload",
+    "photos",
+    "albums",
+    "tasks",
+    "storage",
+    "settings",
+    "account",
+    "gallery",
+    "backup"
+  ]
+}

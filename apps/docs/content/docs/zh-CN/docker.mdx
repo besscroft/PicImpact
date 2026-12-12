@@ -1,0 +1,35 @@
+---
+title: Docker 部署
+description: 拉取 PicImpact 发布镜像，自动迁移 PostgreSQL 并启动生产容器。
+---
+
+## 准备配置
+
+在部署服务器上安装 Docker Engine 28 或更高版本，并准备[部署所需的 PostgreSQL 和域名](/docs/deployment)。较旧的 Docker 版本存在同一局域网内的机器可以访问回环映射端口的[已知限制](https://docs.docker.com/engine/network/port-publishing/)。
+
+| 变量                 | 作用                                      | 填写要求                                                   |
+| -------------------- | ----------------------------------------- | ---------------------------------------------------------- |
+| `DATABASE_URL`       | PostgreSQL 数据库连接地址                 | 使用容器可访问的地址；启动迁移和应用都需要                 |
+| `BETTER_AUTH_SECRET` | 用于签名和保护登录会话的密钥              | 设置为长随机字符串，并妥善保密                             |
+| `BETTER_AUTH_URL`    | 站点对外访问地址，供认证流程生成回调和链接 | 填写访客使用的完整 HTTPS 地址，例如 `https://photos.example.com` |
+
+在下方 Docker 命令中直接填写这些环境变量。数据库地址必须从容器内可达：容器里的 `127.0.0.1` 指的是容器自己，不是宿主机。如果 PostgreSQL 也在 Docker 中，将应用容器接入数据库所在的自定义网络，并将连接串主机名设置为数据库的服务名或网络别名。不要为了让容器访问数据库而把 PostgreSQL 端口公开到互联网。
+
+## 启动容器
+
+直接运行下面的命令即可。容器启动时会先自动应用数据库迁移，迁移成功后再启动服务；迁移失败时服务不会启动。
+
+```sh
+docker run -d --name picimpact --restart unless-stopped \
+  -e DATABASE_URL='postgresql://picimpact:REPLACE_ME@db.example.com:5432/picimpact' \
+  -e BETTER_AUTH_SECRET='REPLACE_WITH_A_LONG_RANDOM_SECRET' \
+  -e BETTER_AUTH_URL='https://photos.example.com' \
+  -p 127.0.0.1:8787:8787 \
+  zzzvoid/picimpact:latest
+```
+
+首次运行时 Docker 会自动拉取镜像。升级前先备份数据库，然后停止并删除旧容器，使用相同命令启动新容器；启动时会自动运行所需迁移。多副本部署时，先启动一个实例完成迁移，再启动其他实例。若 PostgreSQL 位于自定义 Docker 网络中，在 `-p` 前添加 `--network <网络名>`。
+
+生产镜像同时运行 Web 服务和图片处理器。这里把容器的 `8787` 只映射到宿主机回环地址，供同机反向代理访问。若宿主机端口已被占用，可改成 `127.0.0.1:18787:8787`，并同步修改反代目标。
+
+在部署服务器上运行 `curl -fsS http://127.0.0.1:8787/api/health` 检查容器响应；排错时查看 `docker logs picimpact`。接着配置 HTTPS 反向代理；使用 1Panel 的请继续阅读 [1Panel + Nginx 反向代理](/docs/1panel)。正式域名可用后，完成[部署后初始化](/docs/getting-started)。

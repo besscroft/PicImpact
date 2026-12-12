@@ -1,0 +1,31 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon="layout-grid"] > rect:nth-child(1) {
+    --layout-grid-shift: 11px, 0;
+  }
+
+  [data-animated-icon="layout-grid"] > rect:nth-child(2) {
+    --layout-grid-shift: 0, 11px;
+  }
+
+  [data-animated-icon="layout-grid"] > rect:nth-child(3) {
+    --layout-grid-shift: -11px, 0;
+  }
+
+  [data-animated-icon="layout-grid"] > rect:nth-child(4) {
+    --layout-grid-shift: 0, -11px;
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="layout-grid"] > rect {
+    animation: picimpact-layout-grid-shift 800ms ease-in-out;
+  }
+
+  @keyframes picimpact-layout-grid-shift {
+    0%, 100% {
+      transform: translate(0, 0);
+    }
+
+    40%, 60% {
+      transform: translate(var(--layout-grid-shift));
+    }
+  }
+}

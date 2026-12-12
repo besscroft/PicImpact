@@ -1,0 +1,15 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon="search"] {
+    overflow: visible;
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="search"] > g {
+    animation: picimpact-search-scan 1s ease-in-out;
+  }
+
+  @keyframes picimpact-search-scan {
+    0%, 100% { transform: translate(0, 0); }
+    33.333% { transform: translateY(-4px); }
+    66.667% { transform: translateX(-3px); }
+  }
+}

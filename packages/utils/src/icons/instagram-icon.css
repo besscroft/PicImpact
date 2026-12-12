@@ -1,0 +1,17 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="instagram"] > * {
+    animation:
+      picimpact-instagram-trace 600ms linear,
+      picimpact-instagram-reveal 100ms linear;
+  }
+
+  @keyframes picimpact-instagram-trace {
+    from { stroke-dasharray: 0 1; stroke-dashoffset: -1; }
+    to { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+  }
+
+  @keyframes picimpact-instagram-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}

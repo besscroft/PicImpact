@@ -1,0 +1,19 @@
+---
+title: 部署概览
+description: 在 Cloudflare Workers 或 Docker 上部署 PicImpact v4。
+---
+
+## 选择部署方式
+
+| 方式                                   | 适用场景                                                         |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| [Cloudflare Workers](/docs/cloudflare) | 不维护自己的应用服务器，通过 Git 自动发布。                      |
+| [Docker](/docs/docker)                 | 使用自己的服务器，已有或计划设置 HTTPS 反向代理。                |
+| [Docker + 1Panel](/docs/1panel)        | Docker 和 1Panel 在同一台服务器上，由 OpenResty 处理域名和证书。 |
+
+## 部署前准备
+
+- [Docker 部署](/docs/docker)直接使用已发布镜像，无需下载源码。[Cloudflare Workers](/docs/cloudflare)通过 [PicImpact v4 仓库](https://github.com/VoidLumi/PicImpact/tree/v4)部署。
+- 初次部署使用空的 PostgreSQL 数据库。迁移角色需要能创建 schema、表和索引。已有 v3 站点请走[备份迁移](/docs/backup)，不要直接将 v4 初始迁移应用到 v3 数据库。
+- 准备访问地址和长随机认证密钥。在运行环境中将 `BETTER_AUTH_URL` 设置为访客使用的完整 HTTPS 地址，例如 `https://photos.example.com`；将 `BETTER_AUTH_SECRET` 作为私密变量保存。
+- PostgreSQL 保存应用记录，媒体文件另存于[对象存储](/docs/storage)。上线后按[初始化清单](/docs/getting-started)检查站点。

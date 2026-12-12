@@ -1,0 +1,24 @@
+.maplibregl-ctrl button .maplibregl-ctrl-icon:has(> .lucide) {
+  display: grid;
+  place-items: center;
+  background-image: none !important;
+}
+
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:has(> .lucide) {
+  background-image: none;
+}
+
+.maplibregl-ctrl-attrib-button > .lucide {
+  margin: 4px;
+}
+
+.maplibregl-ctrl-fullscreen .map-exit-fullscreen,
+.maplibregl-ctrl-shrink .map-enter-fullscreen,
+.maplibregl-ctrl-geolocate:not(:disabled, .maplibregl-ctrl-geolocate-active-error, .maplibregl-ctrl-geolocate-background-error) .map-location-off,
+.maplibregl-ctrl-geolocate:is(:disabled, .maplibregl-ctrl-geolocate-active-error, .maplibregl-ctrl-geolocate-background-error) .map-location {
+  display: none;
+}
+
+.maplibregl-ctrl-geolocate:is(.maplibregl-ctrl-geolocate-active, .maplibregl-ctrl-geolocate-background) .map-location {
+  color: #0678be;
+}

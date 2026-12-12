@@ -1,0 +1,15 @@
+[data-animated-icon="monitor-cog"] {
+  overflow: visible;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon="monitor-cog"] > g {
+    transform-box: view-box;
+    transform-origin: 18px 6px;
+    transition: transform 450ms ease-out;
+  }
+
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="monitor-cog"] > g {
+    transform: rotate(180deg);
+  }
+}

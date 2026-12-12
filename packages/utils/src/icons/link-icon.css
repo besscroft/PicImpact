@@ -1,0 +1,27 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icon-trigger]:hover:not(:disabled, [aria-disabled="true"]) [data-animated-icon="link"] > path {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation:
+      picimpact-link-stroke 1s ease-in-out,
+      picimpact-link-rotate 500ms ease-in-out;
+  }
+
+  @keyframes picimpact-link-stroke {
+    0%, 40%, 100% {
+      stroke-dasharray: 1 1;
+      stroke-dashoffset: 0;
+    }
+
+    20%, 60% {
+      stroke-dasharray: 0.97 1;
+      stroke-dashoffset: -0.05;
+    }
+  }
+
+  @keyframes picimpact-link-rotate {
+    50% {
+      transform: rotate(-5deg);
+    }
+  }
+}
