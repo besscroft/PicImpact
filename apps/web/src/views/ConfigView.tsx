@@ -299,13 +299,14 @@ function StorageDetailRow(props: { label: string; value: string }) {
 
 export function ConfigView(props: { onImported: () => Promise<void> }) {
   const [siteRevision, setSiteRevision] = createSignal(0);
+  const onImported = (mode: BackupImportMode) => {
+    if (mode === "current") setSiteRevision((revision) => revision + 1);
+    return props.onImported();
+  };
   return (
-    <section class="grid max-w-[900px] gap-5">
+    <section class="@container grid min-h-full content-start items-start gap-5 @min-[900px]:grid-cols-[minmax(0,min(900px,66%))_minmax(0,1fr)] @min-[900px]:grid-rows-[auto_1fr]">
       <SiteConfigPanel revision={siteRevision()} />
-      <BackupPanel onImported={(mode) => {
-        if (mode === "current") setSiteRevision((revision) => revision + 1);
-        return props.onImported();
-      }} />
+      <BackupPanel onImported={onImported} />
     </section>
   );
 }
@@ -574,40 +575,42 @@ function BackupPanel(props: { onImported: (mode: BackupImportMode) => Promise<vo
   }
 
   return (
-    <section class={`${cardCls} grid gap-4 p-5`}>
-      <div>
-        <h2 class="m-0 mb-1.5 text-lg font-semibold text-foreground">备份与迁移</h2>
-        <p class="m-0 text-sm leading-relaxed text-muted-foreground">
-          v3 迁移仅保留相册、图片和绑定关系。新版备份另含配置及照片存储索引，不包含图片文件。
-        </p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2.5">
-        <Button class={btnPrimary} disabled={busy()} onClick={downloadBackup}>
-          <Download class="size-4" aria-hidden="true" />备份数据
-        </Button>
-        <For each={backupImportOptions}>
-          {(option) => (
-            <FileInput
-              class="w-auto"
-              accept="application/json,.json"
-              value={[]}
-              disabled={busy()}
-              onReject={() => toast.error("请选择 JSON 备份文件")}
-              onValueChange={(_files, details) => {
-                const file = details.added[0];
-                if (file) void previewBackup(file, option);
-              }}
-            >
-              <FileInputTrigger class={btnOutline}>
-                <option.icon class="size-4" aria-hidden="true" />{option.label}
-              </FileInputTrigger>
-            </FileInput>
-          )}
-        </For>
-      </div>
+    <>
+      <section class={`${cardCls} grid gap-4 p-5 @min-[900px]:col-start-1`}>
+        <div>
+          <h2 class="m-0 mb-1.5 text-lg font-semibold text-foreground">备份与迁移</h2>
+          <p class="m-0 text-sm leading-relaxed text-muted-foreground">
+            v3 迁移仅保留相册、图片和绑定关系。新版备份另含配置及照片存储索引，不包含图片文件。
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <Button class={btnPrimary} disabled={busy()} onClick={downloadBackup}>
+            <Download class="size-4" aria-hidden="true" />备份数据
+          </Button>
+          <For each={backupImportOptions}>
+            {(option) => (
+              <FileInput
+                class="w-auto"
+                accept="application/json,.json"
+                value={[]}
+                disabled={busy()}
+                onReject={() => toast.error("请选择 JSON 备份文件")}
+                onValueChange={(_files, details) => {
+                  const file = details.added[0];
+                  if (file) void previewBackup(file, option);
+                }}
+              >
+                <FileInputTrigger class={btnOutline}>
+                  <option.icon class="size-4" aria-hidden="true" />{option.label}
+                </FileInputTrigger>
+              </FileInput>
+            )}
+          </For>
+        </div>
+      </section>
       <Show when={selection()}>
         {(selected) => (
-          <div class="grid min-w-0 gap-3 border-t border-border pt-4">
+          <aside class={`${cardCls} @container grid min-w-0 content-start gap-4 p-5 @min-[900px]:col-start-2 @min-[900px]:row-start-1 @min-[900px]:row-span-2 @min-[900px]:self-stretch`} aria-label="备份导入预览">
             <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <strong class="text-sm font-medium">{selected().option.label}</strong>
               <span class="min-w-0 max-w-full wrap-anywhere text-xs text-muted-foreground">{selected().name}</span>
@@ -617,7 +620,7 @@ function BackupPanel(props: { onImported: (mode: BackupImportMode) => Promise<vo
               {(preview) => (
                 <>
                   <Show when={preview().valid}>
-                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div class="grid grid-cols-2 gap-3 @min-[320px]:grid-cols-4">
                       <PreviewMetric label="相册" value={preview().counts.albums} />
                       <PreviewMetric label="图片" value={preview().counts.images} />
                       <PreviewMetric label="绑定关系" value={preview().counts.imageAlbumRelations} />
@@ -649,10 +652,10 @@ function BackupPanel(props: { onImported: (mode: BackupImportMode) => Promise<vo
                 <Button class={btnOutline} disabled={busy()} onClick={() => setSelection(undefined)}>取消</Button>
               </div>
             </Show>
-          </div>
+          </aside>
         )}
       </Show>
-    </section>
+    </>
   );
 }
 

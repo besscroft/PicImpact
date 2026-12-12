@@ -41,7 +41,7 @@ export function PublicMap() {
   );
 
   return (
-    <main class="h-[calc(100dvh-var(--public-nav-height))] overflow-hidden">
+    <main class="public-map-canvas overflow-hidden">
       <Show when={!loading()} fallback={<div class="size-full bg-gallery-accent/60 motion-safe:animate-pulse" />}>
         <MapCanvas photos={photos()} />
       </Show>

@@ -250,7 +250,7 @@ function App() {
       <Show when={!adminRoute()} fallback={<AdminApp />}>
         <div class="public-shell">
           <Show when={!previewRoute()}>
-            <PublicNav singleColumn={singleColumn()} onToggleLayout={isHomePage() ? toggleHomeLayout : undefined} />
+            <PublicNav singleColumn={singleColumn()} mapDock={Boolean(mapRoute())} onToggleLayout={isHomePage() ? toggleHomeLayout : undefined} />
           </Show>
           <Show when={homeRoute()}>
             {(gallery) => <PublicHome album={gallery().album} singleColumn={isHomePage() && singleColumn()} />}

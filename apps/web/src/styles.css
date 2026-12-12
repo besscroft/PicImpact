@@ -29,6 +29,60 @@
   --gallery-muted: var(--gallery-ink);
 }
 
+.public-map-dock {
+  top: auto;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex;
+  height: auto;
+  justify-content: center;
+  padding-inline: 1rem;
+  pointer-events: none;
+}
+
+.public-map-dock::before {
+  display: none;
+}
+
+.public-map-dock .public-nav-inner {
+  width: auto;
+  max-width: none;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.375rem;
+  pointer-events: auto;
+  border: 1px solid rgb(255 255 255 / 78%);
+  border-radius: 1.25rem;
+  background: rgb(255 255 255 / 72%);
+  box-shadow: 0 8px 28px rgb(26 26 25 / 14%), 0 1px 3px rgb(26 26 25 / 8%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
+}
+
+.public-map-dock .public-nav-brand {
+  display: grid;
+  width: var(--glass-control-height);
+  height: var(--glass-control-height);
+  flex: none;
+  place-items: center;
+  border-radius: 0.625rem;
+  color: var(--gallery-muted);
+}
+
+.public-map-dock .public-nav-brand:hover {
+  background: var(--gallery-accent);
+  color: var(--gallery-primary);
+}
+
+.public-map-dock .public-nav-brand-label,
+.public-map-dock .public-nav-brand-skeleton {
+  display: none;
+}
+
+.public-map-canvas {
+  height: 100dvh;
+  margin-top: calc(-1 * var(--public-nav-height));
+}
+
 .public-nav::before {
   content: "";
   position: absolute;

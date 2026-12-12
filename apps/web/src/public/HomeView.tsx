@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
-import { exifField } from "../admin/shared";
+import { exifField, NavIcon } from "../admin/shared";
 import { getJson } from "../api";
 import { BlurhashImage } from "../components/BlurhashImage";
 import { IconButton, IconTooltip } from "../components/IconTooltip";
@@ -120,16 +120,19 @@ export function PublicHome(props: { album?: string; library?: LibraryFilter; sin
   );
 }
 
-export function PublicNav(props: { singleColumn: boolean; onToggleLayout?: () => void }) {
+export function PublicNav(props: { singleColumn: boolean; mapDock?: boolean; onToggleLayout?: () => void }) {
   return (
-    <header class="public-nav fixed inset-x-0 top-0 z-[70] h-(--public-nav-height) w-full">
-      <div class="mx-auto flex h-full w-full items-center justify-between gap-2 px-3 min-[1024px]:px-4 md:max-w-[80%] lg:max-w-[75%]">
+    <header class={["public-nav fixed inset-x-0 top-0 z-[70] h-(--public-nav-height) w-full", { "public-map-dock": props.mapDock }]}>
+      <div class="public-nav-inner mx-auto flex h-full w-full items-center justify-between gap-2 px-3 min-[1024px]:px-4 md:max-w-[80%] lg:max-w-[75%]">
         <a
-          class="public-nav-brand grid min-h-6 min-w-0 items-center text-base font-semibold text-gallery-ink no-underline transition-opacity hover:opacity-80"
+          class={["public-nav-brand grid min-h-6 min-w-0 items-center text-base font-semibold text-gallery-ink no-underline transition-opacity hover:opacity-80", { "public-map-home": props.mapDock }]}
           href="/"
-          aria-label={siteConfigReady() ? undefined : "首页"}
+          aria-label={props.mapDock ? "回到首页" : siteConfigReady() ? undefined : "首页"}
           data-loading={siteConfigReady() ? undefined : ""}
         >
+          <Show when={props.mapDock}>
+            <NavIcon view="home" />
+          </Show>
           <span class="public-nav-brand-label col-start-1 row-start-1 truncate">
             {siteConfigReady() ? siteConfig().title : ""}
           </span>
@@ -168,17 +171,19 @@ export function PublicNav(props: { singleColumn: boolean; onToggleLayout?: () =>
               <TelescopeIcon size={18} />
             </a>
           )} />
-          <IconTooltip label="地图" side="bottom" render={(trigger) => (
-            <a
-              {...trigger}
-              class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
-              href="/map"
-              aria-label="地图"
-              data-animated-icon-trigger=""
-            >
-              <MapPinIcon size={18} />
-            </a>
-          )} />
+          <Show when={!props.mapDock}>
+            <IconTooltip label="地图" side="bottom" render={(trigger) => (
+              <a
+                {...trigger}
+                class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
+                href="/map"
+                aria-label="地图"
+                data-animated-icon-trigger=""
+              >
+                <MapPinIcon size={18} />
+              </a>
+            )} />
+          </Show>
           <IconButton
             class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted shadow-none transition-colors hover:bg-gallery-accent hover:text-gallery-primary"
             type="button"
@@ -190,7 +195,7 @@ export function PublicNav(props: { singleColumn: boolean; onToggleLayout?: () =>
           <IconTooltip label="管理" side="bottom" render={(trigger) => (
             <a
               {...trigger}
-              class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary max-[760px]:hidden"
+              class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted no-underline transition-colors duration-200 hover:bg-gallery-accent hover:text-gallery-primary"
               href="/admin"
               aria-label="管理"
               data-animated-icon-trigger=""
