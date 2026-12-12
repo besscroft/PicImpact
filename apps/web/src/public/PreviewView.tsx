@@ -13,6 +13,7 @@ import type { PublicImage, PublicImageDetail, PublicImagePage } from "../types";
 import { PreviewAnalysis } from "./PreviewAnalysis";
 import { PreviewOriginal } from "./PreviewOriginal";
 import { PreviewProgress } from "./PreviewProgress";
+import { PreviewInfoPopover } from "./PreviewInfoPopover";
 import { PreviewZoom } from "./PreviewZoom";
 import "./preview.css";
 
@@ -487,13 +488,16 @@ function PreviewSlide(props: {
 
 function PreviewFacts(props: { photo: PublicImage; source: string | null; analysisVisible: boolean; mediaError: boolean }) {
   const exif = (key: string) => exifField(props.photo, key);
+  const camera = [exif("make"), exif("model")].filter(Boolean).join(" ");
+  const cameraModel = exif("model");
+  const lens = exif("lens_model");
+  const labels = labelsOf(props.photo);
   const groups = () => {
     const { width, height, album_name, album_license } = props.photo;
     const date = exif("dateTime");
     return {
       basic: [["名称", photoTitle(props.photo)], ["尺寸", width && height ? `${width} × ${height}` : null], ["像素", width && height ? `${(width * height / 1_000_000).toFixed(1)} MP` : null], ["拍摄时间", date && formatExifDateTime(date)], ["色彩空间", exif("color_space")], ["相册", album_name], ["许可协议", album_license]],
       capture: [["焦段", exif("focal_length")], ["光圈", exif("f_number")], ["快门", exif("exposure_time")], ["ISO", exif("iso_speed_rating")]],
-      gear: [["相机", [exif("make"), exif("model")].filter(Boolean).join(" ")], ["镜头", exif("lens_model")]],
       mode: [["曝光程序", exif("exposure_program")], ["曝光模式", exif("exposure_mode")], ["白平衡", exif("white_balance")]],
       technical: [["位深", exif("bits")], ["CFA 阵列", exif("cfa_pattern")]],
     };
@@ -505,11 +509,28 @@ function PreviewFacts(props: { photo: PublicImage; source: string | null; analys
       <Show when={props.analysisVisible}>
         <PreviewAnalysis source={props.source} mediaError={props.mediaError} />
       </Show>
-      <FactGroup title="设备信息" rows={groups().gear} />
+      <Show when={camera || lens}>
+        <section>
+          <h2 class="preview-section-title">设备信息</h2>
+          <dl class="preview-fact-rows preview-gear-rows">
+            <Show when={camera}>{(value) => <div><dt>相机</dt><dd>
+              <Show when={cameraModel} fallback={<span>{value()}</span>}>
+                {(model) => <PreviewInfoPopover dimension="camera" value={model()}>{value()}</PreviewInfoPopover>}
+              </Show>
+            </dd></div>}</Show>
+            <Show when={lens}>{(value) => <div><dt>镜头</dt><dd><PreviewInfoPopover dimension="lens" value={value()}>{value()}</PreviewInfoPopover></dd></div>}</Show>
+          </dl>
+        </section>
+      </Show>
       <FactGroup title="拍摄模式" rows={groups().mode} />
       <FactGroup title="技术参数" rows={groups().technical} />
-      <Show when={labelsOf(props.photo).length > 0}>
-        <section><h2 class="preview-section-title">标签</h2><ul class="preview-tags"><For each={labelsOf(props.photo)}>{(label) => <li>{label}</li>}</For></ul></section>
+      <Show when={labels.length > 0}>
+        <section>
+          <h2 class="preview-section-title">标签</h2>
+          <ul class="preview-tags"><For each={labels}>{(label) => (
+            <li><PreviewInfoPopover dimension="tag" value={label}>{label}</PreviewInfoPopover></li>
+          )}</For></ul>
+        </section>
       </Show>
       <Show when={props.photo.detail}><p class="preview-description">{props.photo.detail}</p></Show>
       <Show when={props.photo.exif && Object.keys(props.photo.exif).length > 0}>
