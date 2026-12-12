@@ -9,4 +9,4 @@ export function getHomeUrl(locale: string) {
   return locale === i18n.defaultLanguage ? "/" : `/${locale}`;
 }
 
-export const repositoryUrl = "https://github.com/besscroft/PicImpact";
+export const repositoryUrl = "https://github.com/VoidLumi/PicImpact";
