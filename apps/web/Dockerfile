@@ -1,4 +1,4 @@
-FROM node:24-alpine AS build
+FROM node:24-bookworm-slim AS build
 
 WORKDIR /app
 RUN corepack enable
@@ -12,7 +12,7 @@ RUN pnpm install --frozen-lockfile --filter @picimpact/web...
 COPY . .
 RUN pnpm --filter @picimpact/web run build
 
-FROM node:24-alpine AS runtime
+FROM node:24-bookworm-slim AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production
