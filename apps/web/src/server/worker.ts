@@ -13,7 +13,6 @@ import { S3FetchObjectStorage } from "./storage-s3-fetch";
 import { createStorageResolver } from "./storage-config";
 
 type Env = {
-  HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
   DATABASE_URL?: string;
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_URL?: string;
@@ -43,10 +42,10 @@ export default {
       return env.ASSETS?.fetch(request) ?? new Response("Not found", { status: 404 });
     }
 
-    const connectionString = env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
+    const connectionString = env.DATABASE_URL;
     if (!connectionString) {
       return Response.json(
-        { code: 503, message: "Configure HYPERDRIVE or DATABASE_URL" },
+        { code: 503, message: "Configure DATABASE_URL" },
         { status: 503 },
       );
     }
@@ -83,8 +82,8 @@ export default {
     }
   },
   async scheduled(_event: ScheduledController, env: Env, _context: ExecutionContext) {
-    const connectionString = env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
-    if (!connectionString) throw new Error("Configure HYPERDRIVE or DATABASE_URL");
+    const connectionString = env.DATABASE_URL;
+    if (!connectionString) throw new Error("Configure DATABASE_URL");
     const client = new Client({ connectionString, connectionTimeoutMillis: 10_000 });
     client.on("error", () => console.error("The Worker PostgreSQL connection failed."));
     try {

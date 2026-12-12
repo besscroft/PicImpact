@@ -31,4 +31,4 @@ Create a separate Worker for the docs site and connect its Git repository in Wor
 
 For manual deployment from the repository root, run `pnpm run docs:build` and then `pnpm run docs:deploy:cloudflare`.
 
-The docs Worker serves prerendered pages from `build/client` and handles runtime requests such as `/api/search`. It does not use the web application's PostgreSQL database or Hyperdrive binding.
+The docs Worker serves prerendered pages from `build/client` and handles runtime requests such as `/api/search`. It does not use the web application's PostgreSQL database.

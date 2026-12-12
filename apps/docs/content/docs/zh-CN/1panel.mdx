@@ -14,7 +14,15 @@ description: 在 1Panel 中通过 OpenResty 创建反向代理，让 HTTPS 域�
 
 1. 将 `photos.example.com` 的 DNS 记录指向部署服务器，确保防火墙和云安全组允许访问网站的 `80`、`443`。
 2. 如果尚未安装 OpenResty，先从 1Panel [应用商店安装并启动](https://1panel-dev.github.io/docs/v2/user_manual/appstore/openresty/)。进入 **网站 → 创建网站 → 反向代理**。主域名填 `photos.example.com`，代理地址填上一步选定的 HTTP 地址。使用根路径 `/` 代理整个站点，不要只代理首页或 `/api`。保持这个代理的缓存关闭，避免缓存后台或认证请求。
-3. 在该站点的 **HTTPS** 设置选择或申请域名证书。证书生效后开启 HTTP 跳转 HTTPS。将容器的 `BETTER_AUTH_URL` 设为 `https://photos.example.com`；若修改了环境文件，需用新配置重建容器。
+3. 在该站点的 **HTTPS** 设置选择或申请域名证书。证书生效后开启 HTTP 跳转 HTTPS。将容器的 `BETTER_AUTH_URL` 设为 `https://photos.example.com`；修改环境变量后需用新配置重建容器。
+
+下表列出此部署方式使用的环境变量。按 [Docker 部署](/docs/docker)指南，将它们作为 `docker run` 命令的 `-e` 参数传入；修改后需重建容器。
+
+| 变量                 | 作用                                      | 填写要求                                                   |
+| -------------------- | ----------------------------------------- | ---------------------------------------------------------- |
+| `DATABASE_URL`       | PostgreSQL 数据库连接地址                 | 使用容器可访问的地址；迁移和应用容器都需要                 |
+| `BETTER_AUTH_SECRET` | 用于签名和保护登录会话的密钥              | 设置为长随机字符串，并妥善保密                             |
+| `BETTER_AUTH_URL`    | 站点对外访问地址，供认证流程生成回调和链接 | 填写访客使用的完整 HTTPS 地址，例如 `https://photos.example.com` |
 
 界面字段以 [1Panel 创建网站文档](https://1panel-dev.github.io/docs/v2/user_manual/websites/website_create/)为准。
 

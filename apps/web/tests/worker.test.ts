@@ -23,7 +23,7 @@ vi.mock("pg", () => ({
 }));
 
 const env = {
-  HYPERDRIVE: { connectionString: "postgresql://test:sample@database.example:5432/picimpact" },
+  DATABASE_URL: "postgresql://test:sample@database.example:5432/picimpact",
   BETTER_AUTH_URL: "https://photos.example",
   BETTER_AUTH_SECRET: "test-secret-not-used-in-production-1234",
 };
@@ -54,7 +54,7 @@ describe("Worker PostgreSQL", () => {
     query.mockReset().mockResolvedValue({ rows: [] });
   });
 
-  it("serves a database-backed endpoint through Hyperdrive and closes the client", async () => {
+  it("serves a database-backed endpoint through DATABASE_URL and closes the client", async () => {
     const { context, pending } = createContext();
     const request = new Request("https://photos.example/api/public/albums");
 
@@ -63,13 +63,15 @@ describe("Worker PostgreSQL", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: [] });
-    expect(createClient).toHaveBeenCalledWith(expect.objectContaining(env.HYPERDRIVE));
+    expect(createClient).toHaveBeenCalledWith(
+      expect.objectContaining({ connectionString: env.DATABASE_URL }),
+    );
     expect(connect).toHaveBeenCalledTimes(1);
     expect(query).toHaveBeenCalledTimes(1);
     expect(end).toHaveBeenCalledTimes(1);
   });
 
-  it("returns a service-unavailable response when Hyperdrive is not configured", async () => {
+  it("returns a service-unavailable response when DATABASE_URL is not configured", async () => {
     const { context } = createContext();
     const response = await worker.fetch(
       new Request("https://photos.example/api/health"),
@@ -82,7 +84,7 @@ describe("Worker PostgreSQL", () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
-  it("connects directly with DATABASE_URL when Hyperdrive is not configured", async () => {
+  it("connects directly with DATABASE_URL", async () => {
     const { context, pending } = createContext();
     const response = await worker.fetch(
       new Request("https://photos.example/api/public/albums"),

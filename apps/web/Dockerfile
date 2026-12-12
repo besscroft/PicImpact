@@ -29,4 +29,4 @@ COPY --from=build /app/apps/web/drizzle apps/web/drizzle
 
 WORKDIR /app/apps/web
 EXPOSE 8787
-CMD ["node", "dist/server/server.js"]
+CMD ["sh", "-c", "node dist/server/migrate.js && exec node dist/server/server.js"]

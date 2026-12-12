@@ -29,8 +29,8 @@ const deploymentGuides = [
     icon: Cloud,
     title: { "zh-CN": "Cloudflare Workers", en: "Cloudflare Workers" },
     description: {
-      "zh-CN": "从 Git 部署，通过 Hyperdrive 连接 PostgreSQL。",
-      en: "Deploy from Git and connect to PostgreSQL through Hyperdrive.",
+      "zh-CN": "从 Git 部署，通过 DATABASE_URL 连接 PostgreSQL。",
+      en: "Deploy from Git and connect to PostgreSQL with DATABASE_URL.",
     },
     color: "text-orange-700 dark:text-orange-400",
   },
@@ -195,6 +195,12 @@ export default function Home({ loaderData: { lang } }: Route.ComponentProps) {
             alt=""
             fetchPriority="high"
           />
+          <p className="picimpact-photo-credit">
+            {text.photo}: {" "}
+            <a href="https://unsplash.com/photos/aerial-view-of-cliffs-and-ocean-JSv9uK-9ZUg">
+              Thomas Marban / Unsplash
+            </a>
+          </p>
           <div className="picimpact-shell relative py-20 sm:py-24">
             <h1
               id="picimpact-title"
@@ -309,15 +315,6 @@ export default function Home({ loaderData: { lang } }: Route.ComponentProps) {
         <a href={repositoryUrl} className="picimpact-text-link">
           GitHub
         </a>
-        <span>
-          {text.photo}:{" "}
-          <a
-            className="underline-offset-4 hover:underline"
-            href="https://unsplash.com/photos/aerial-view-of-cliffs-and-ocean-JSv9uK-9ZUg"
-          >
-            Thomas Marban / Unsplash
-          </a>
-        </span>
       </footer>
     </HomeLayout>
   );

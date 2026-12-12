@@ -27,6 +27,26 @@
   object-position: 64% 55%;
 }
 
+.picimpact-photo-credit {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1;
+  margin: 0;
+  color: rgb(255 255 255 / 88%);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 85%);
+}
+
+.picimpact-photo-credit a {
+  text-underline-offset: 0.2em;
+}
+
+.picimpact-photo-credit a:hover {
+  text-decoration: underline;
+}
+
 .picimpact-hero::after {
   content: "";
   background: linear-gradient(

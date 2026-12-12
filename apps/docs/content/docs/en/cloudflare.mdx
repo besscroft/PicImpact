@@ -3,17 +3,9 @@ title: Deploy to Cloudflare Workers
 description: Publish PicImpact from Git with Workers Builds, PostgreSQL, and a custom HTTPS domain.
 ---
 
-## Prepare PostgreSQL and Hyperdrive
+## Prepare PostgreSQL
 
-Complete the [deployment prerequisites](/en/docs/deployment) and fork PicImpact v4 to your GitHub account. In Cloudflare, create a [Hyperdrive configuration](https://developers.cloudflare.com/hyperdrive/get-started/) for the PostgreSQL database. Disable query caching so reads immediately after admin updates do not return stale data.
-
-Uncomment and fill in the binding in your fork's `apps/web/wrangler.toml`, then commit it to the deployment branch. Commit the Hyperdrive ID, not the database connection string.
-
-```toml
-[[hyperdrive]]
-binding = "HYPERDRIVE"
-id = "YOUR_HYPERDRIVE_ID"
-```
+Complete the [deployment prerequisites](/en/docs/deployment) and fork PicImpact v4 to your GitHub account. Prepare a PostgreSQL database that the Worker can reach over the public internet, and use the direct or session-mode connection string recommended by your provider. The Worker currently connects through `DATABASE_URL` and does not use Hyperdrive.
 
 Keep the existing `ASSETS` and `IMAGES` bindings and the every-minute Cron Trigger. They serve static files, process images, and run the queue, respectively.
 
@@ -30,11 +22,19 @@ In Cloudflare, create a Worker via **Workers & Pages → Create application → 
 | Deploy command    | `pnpm run web:deploy:cloudflare`                                                                 |
 | Build secret      | `DATABASE_URL`, a direct or session-mode PostgreSQL connection string with migration permissions |
 
-The deploy command runs migrations before Wrangler. It does not publish a new version if migrations fail. Set `DATABASE_URL` in the build environment even when the running Worker uses `HYPERDRIVE`. Do not run preview-branch migrations against the production database.
+The deploy command runs migrations before Wrangler. It does not publish a new version if migrations fail. Set `DATABASE_URL` separately in both the build environment and the Worker runtime: the first is used for migrations and the second for application database access. Do not run preview-branch migrations against the production database.
+
+| Variable             | Purpose                                                | Where to set it and requirements                                           |
+| -------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `DATABASE_URL`       | PostgreSQL database connection string                 | Required as both a build secret and a Worker runtime secret for migrations and application access             |
+| `BETTER_AUTH_SECRET` | Secret used to sign and protect authentication sessions | In the Worker's **Settings → Variables and Secrets**, as a long random secret |
+| `BETTER_AUTH_URL`    | Public site URL used to create authentication links and callbacks | In the Worker's **Settings → Variables and Secrets**, using the full HTTPS address |
 
 ## Configure the public domain and runtime variables
 
 1. Make sure your domain is an active zone in the same Cloudflare account. Under the Worker's **Settings → Domains & Routes**, add a [Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) such as `photos.example.com`. Cloudflare creates the DNS record and issues a certificate.
 2. Under **Settings → Variables and Secrets**, set `BETTER_AUTH_URL=https://photos.example.com` and add a long, random `BETTER_AUTH_SECRET` as a secret. Build-only variables are not available at runtime.
-3. Without Hyperdrive, also set `DATABASE_URL` as a Worker runtime secret pointing to a PostgreSQL endpoint the Worker can reach. With Hyperdrive, no runtime `DATABASE_URL` is needed.
+3. Set `DATABASE_URL` as a Worker runtime secret pointing to a publicly reachable PostgreSQL endpoint.
 4. Open the public domain and follow the [post-deployment checklist](/en/docs/getting-started). For R2, follow the [storage guide](/en/docs/storage) for credentials and direct-upload CORS.
+
+> **Tip:** PicImpact does not support Vercel deployments because Vercel Functions have a 5 MB request body limit. The Cloudflare Workers Free plan allows request bodies up to 100 MB, making it a better fit for image uploads.

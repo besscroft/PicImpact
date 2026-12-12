@@ -36,11 +36,6 @@ persist = true
 enabled = false
 
 # Set BETTER_AUTH_URL and BETTER_AUTH_SECRET in the deployment environment.
-# For Wrangler deployments, uncomment this block and enter your Hyperdrive ID:
-# [[hyperdrive]]
-# binding = "HYPERDRIVE"
-# id = "<your-hyperdrive-id>"
-
 # Configure an R2 binding in the deployment environment:
 # [[r2_buckets]]
 # binding = "R2"

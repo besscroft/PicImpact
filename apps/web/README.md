@@ -59,9 +59,8 @@ For Node, build with `pnpm run web:build`, apply pending migrations with
 variables in the shell or service environment. The Node build does not need
 a database connection.
 
-For Docker, follow the [release image guide](../docs/content/docs/en/docker.mdx).
-Use the same published v4 image to run `node dist/server/migrate.js` against the
-target database before starting the application container.
+For Docker, follow the [image guide](../docs/content/docs/en/docker.mdx). The
+container applies pending migrations on startup before it starts the server.
 
 Docker starts the image processor alongside the web server. To run a separate
 processor container, set `PICIMPACT_PROCESSING_INLINE=false` on the web
@@ -69,30 +68,21 @@ container and run the same image with `node dist/processor/processor.js`.
 
 ### Cloudflare Workers
 
-1. Create a Cloudflare Hyperdrive configuration targeting the same PostgreSQL
-   database you migrated. Use the provider's recommended origin connection
-   (for Supabase, use a direct connection or its session pooler if IPv4 is
-   needed). The database must be reachable by Hyperdrive; private origins
-   require [private database connectivity](https://developers.cloudflare.com/hyperdrive/configuration/connect-to-private-database/).
-   Disable Hyperdrive query caching for this application so authentication and
-   admin reads see writes immediately.
-2. Bind that configuration to the Worker as `HYPERDRIVE`. For Wrangler or
-   Workers Builds, configure the `[[hyperdrive]]` block in `wrangler.toml` with
-   its ID. This is the recommended mode. Alternatively, omit Hyperdrive and set
-   `DATABASE_URL` as a Worker Secret to connect directly to a publicly reachable
-   PostgreSQL endpoint. Set `BETTER_AUTH_URL` to your public site URL and
+1. Set `DATABASE_URL` as a Worker Secret to connect directly to a publicly
+   reachable PostgreSQL endpoint. Use the provider's direct or session-mode
+   connection string. Set `BETTER_AUTH_URL` to your public site URL and
    `BETTER_AUTH_SECRET` to a random Worker secret. Do not put database
    credentials in `wrangler.toml`.
-3. In Cloudflare Workers Builds, set the root directory to `/`, the build
+2. In Cloudflare Workers Builds, set the root directory to `/`, the build
    command to `pnpm run web:build:cloudflare`, and the deploy command to
    `pnpm run web:deploy:cloudflare`. The build only compiles client assets.
    The deploy command applies pending migrations before uploading the Worker
    and stops if migration fails. Set `DATABASE_URL` in the build environment
-   so the deploy command can run migrations; a Worker runtime Secret or
-   Hyperdrive binding does not supply it to that command. For a manual
+   so the deploy command can run migrations; the Worker runtime Secret does
+   not supply it to that command. For a manual
    deployment, run the same two commands from the repository root. Check
    `/api/health` and `/api/public/albums` after deployment.
-4. The checked-in Wrangler configuration runs image tasks every minute and
+3. The checked-in Wrangler configuration runs image tasks every minute and
    binds Cloudflare Images as `IMAGES`. Transformations use the account's
    Cloudflare Images quota. The binding accepts up to 20 MB of image input
    and applies Cloudflare's supported format and output limits. The Worker

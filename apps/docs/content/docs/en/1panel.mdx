@@ -14,7 +14,15 @@ Follow [Docker deployment](/en/docs/docker) to pull the release image, apply mig
 
 1. Point the DNS record for `photos.example.com` to the server. Allow website traffic on ports `80` and `443` in the firewall and cloud security group.
 2. If OpenResty is not installed, [install and start it from the 1Panel App Store](https://1panel-dev.github.io/docs/v2/user_manual/appstore/openresty/). Open **Websites → Create Website → Reverse Proxy**. Set the primary domain to `photos.example.com` and the proxy address to the HTTP target above. Proxy `/` so the site, admin pages, and API all use the same domain. Leave proxy caching off so admin and authentication requests are not cached.
-3. In the site's **HTTPS** settings, select or issue a certificate for the domain. Once the certificate works, enable HTTP-to-HTTPS redirection. Set the container's `BETTER_AUTH_URL` to `https://photos.example.com`. Recreate the container with the updated environment file if you changed it.
+3. In the site's **HTTPS** settings, select or issue a certificate for the domain. Once the certificate works, enable HTTP-to-HTTPS redirection. Set the container's `BETTER_AUTH_URL` to `https://photos.example.com`. Recreate the container with the updated environment variable if you changed it.
+
+The table below lists the environment variables used by this deployment method. Pass them as `-e` arguments to `docker run`, as shown in the [Docker deployment](/en/docs/docker) guide. Recreate the container after making changes.
+
+| Variable             | Purpose                                                | Requirement                                                  |
+| -------------------- | ------------------------------------------------------ | ------------------------------------------------------------ |
+| `DATABASE_URL`       | PostgreSQL database connection string                 | Use an address reachable from the containers; needed by both migration and app containers |
+| `BETTER_AUTH_SECRET` | Secret used to sign and protect authentication sessions | Use a long random string and keep it private                 |
+| `BETTER_AUTH_URL`    | Public site URL used to create authentication links and callbacks | Set the full HTTPS address visitors use, such as `https://photos.example.com` |
 
 See the [1Panel website creation guide](https://1panel-dev.github.io/docs/v2/user_manual/websites/website_create/) for the panel fields.
 
