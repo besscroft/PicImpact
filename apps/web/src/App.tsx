@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup } from "solid-js";
 
 import { AdminLayout, adminPathForView, adminViewFromPath } from "./admin/AdminLayout";
 import { LoadingState } from "./admin/shared";
@@ -162,7 +162,16 @@ function AdminApp() {
         </main>
       </Show>
 
-      <Show when={authReady() && (!authConfigured() || authenticated())}>
+      <Show when={authReady() && !authConfigured()}>
+        <main class="grid min-h-dvh place-items-center px-[5vw] py-12">
+          <section class="admin-panel w-[min(440px,100%)] p-8 text-center">
+            <h1 class="mb-2 text-xl font-semibold">后台暂不可用</h1>
+            <p class="text-sm text-muted-foreground">管理员认证尚未配置，请联系站点管理员。</p>
+          </section>
+        </main>
+      </Show>
+
+      <Show when={authReady() && authenticated()}>
         <AdminLayout
           view={view}
           sidebarOpen={sidebarOpen}
@@ -229,11 +238,18 @@ function AdminApp() {
 }
 
 function App() {
-  const [singleColumn, setSingleColumn] = createSignal(false);
+  const mobileViewport = window.matchMedia("(width < 640px)");
+  const [mobile, setMobile] = createSignal(mobileViewport.matches);
+  const [layoutPreference, setLayoutPreference] = createSignal<boolean>();
+  const singleColumn = () => layoutPreference() ?? mobile();
   const isHomePage = () => homeRoute()?.album === "/";
 
+  const updateViewport = (event: MediaQueryListEvent) => setMobile(event.matches);
+  mobileViewport.addEventListener("change", updateViewport);
+  onCleanup(() => mobileViewport.removeEventListener("change", updateViewport));
+
   function toggleHomeLayout() {
-    setSingleColumn((previous) => !previous);
+    setLayoutPreference(!singleColumn());
     window.scrollTo(0, 0);
   }
 

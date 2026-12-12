@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import { type Context, type Next } from "hono";
+import { type Context } from "hono";
 
 import { isReservedAlbumRoute } from "../album-route";
 import { isLibraryDimension, libraryDimensions, type LibraryGroup } from "../library";
@@ -186,37 +186,33 @@ export function createApp(options: {
     return options.auth.handler(c.req.raw);
   });
 
-  const requireAuth = async (c: Context, next: Next) => {
-    if (!options.auth) {
+  app.use("/api/storage-profiles", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
+  app.use("/api/storage-profiles/*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
+
+  app.use("/api/*", async (c, next) => {
+    const path = c.req.path;
+    const isPublicEndpoint =
+      path === "/api/session" ||
+      path === "/api/health" ||
+      path === "/api/auth" ||
+      path.startsWith("/api/auth/") ||
+      path.startsWith("/api/public/") ||
+      path.startsWith("/api/media/") ||
+      path.startsWith("/api/live-photos/") ||
+      path.startsWith("/api/storage/");
+    if (isPublicEndpoint) {
       await next();
       return;
     }
+    if (!options.auth) {
+      return c.json(jsonError("Authentication is not configured", 503), 503);
+    }
     const session = await options.auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) {
-      c.res = c.json(jsonError("Authentication required", 401), 401);
-      return;
+      return c.json(jsonError("Authentication required", 401), 401);
     }
     await next();
-  };
-
-  app.use("/api/photos", requireAuth);
-  app.use("/api/photos/*", requireAuth);
-  app.use("/api/albums", requireAuth);
-  app.use("/api/albums/*", requireAuth);
-  app.use("/api/config", requireAuth);
-  app.use("/api/config/*", requireAuth);
-  app.use("/api/storage-config", requireAuth);
-  app.use("/api/storage-config/*", requireAuth);
-  app.use("/api/storage-profiles", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
-  app.use("/api/storage-profiles/*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
-  app.use("/api/storage-profiles", requireAuth);
-  app.use("/api/storage-profiles/*", requireAuth);
-  app.use("/api/site", requireAuth);
-  app.use("/api/site/*", requireAuth);
-  app.use("/api/backup", requireAuth);
-  app.use("/api/backup/*", requireAuth);
-  app.use("/api/admin", requireAuth);
-  app.use("/api/admin/*", requireAuth);
+  });
 
   const processing = options.processing;
   const decorate = async <T extends { id: string }>(items: T[], publicOnly: boolean) =>
@@ -312,7 +308,7 @@ export function createApp(options: {
       const [row] = await processing.repo.presentation([id], false);
       if (!row) return notFound();
       const publicPhoto = row.image.show === 0;
-      if (!publicPhoto && options.auth && !(await options.auth.api.getSession({ headers: c.req.raw.headers }))) return notFound();
+      if (!publicPhoto && (!options.auth || !(await options.auth.api.getSession({ headers: c.req.raw.headers })))) return notFound();
       const { source } = row;
       const videoOnly = classifyUpload(source.filename, source.mime) === "video";
       const isDerivative = kind === "thumbnail" || kind === "gallery";
@@ -351,7 +347,7 @@ export function createApp(options: {
     if (!options.auth) {
       return c.json({
         configured: false,
-        authenticated: true,
+        authenticated: false,
         registrationOpen: false,
         session: null,
       });
@@ -590,7 +586,7 @@ export function createApp(options: {
     const id = c.req.param("id");
     let image = await options.store.getPublicImage(id);
     if (!image) {
-      if (options.auth && !(await options.auth.api.getSession({ headers: c.req.raw.headers }))) return notFound();
+      if (!options.auth || !(await options.auth.api.getSession({ headers: c.req.raw.headers }))) return notFound();
       image = (await options.store.listImages()).find((photo) => photo.id === id && photo.del === 0) ?? null;
     }
     if (!image) return notFound();
@@ -753,8 +749,7 @@ export function createApp(options: {
       return isNamedStorage(selection) || isNamedStorage(id) ? selection === id : true;
     });
     if (image?.del !== undefined && image.del !== 0) return c.json(jsonError("Object not found", 404), 404);
-    if (image && image.show !== 0 && options.auth && !session) return c.json(jsonError("Object not found", 404), 404);
-    if (!image && options.auth && !session) return c.json(jsonError("Object not found", 404), 404);
+    if ((!image || image.show !== 0) && !session) return c.json(jsonError("Object not found", 404), 404);
     const object = await storage.get(key);
     if (!object) return c.json(jsonError("Object not found", 404), 404);
     return new Response(object.body as unknown as BodyInit, {

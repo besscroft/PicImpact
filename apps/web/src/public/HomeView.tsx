@@ -1,5 +1,5 @@
 import { Target } from "@lucide/solid";
-import { LayoutGridIcon, LayoutPanelTopIcon, MapPinIcon, MonitorCogIcon, SearchIcon, TelescopeIcon } from "@picimpact/utils/icons";
+import { LayoutGridIcon, LayoutPanelTopIcon, MapPinIcon, MonitorCogIcon, TelescopeIcon } from "@picimpact/utils/icons";
 import { Button } from "@ui-sdk/solid/button";
 import { toast } from "../notifications";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
@@ -16,6 +16,7 @@ import type { PublicImage, PublicImagePage } from "../types";
 import { PublicPreview } from "./PreviewView";
 
 const galleryGap = 4;
+const publicGalleryPageSize = 50;
 const singleColumnClass = "mx-auto flex w-full max-w-3xl flex-col gap-10 px-3 sm:px-4";
 const singleColumnSizes = "(min-width: 784px) 736px, (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)";
 const skeletonRatios = [
@@ -29,10 +30,12 @@ export function PublicHome(props: { album?: string; library?: LibraryFilter; sin
   const [loading, setLoading] = createSignal(true);
   const [loadingMore, setLoadingMore] = createSignal(false);
   const [loadFailed, setLoadFailed] = createSignal(false);
+  let moreSentinel: HTMLDivElement | undefined;
+  let moreObserver: IntersectionObserver | undefined;
   let request = 0;
   const feedUrl = (page: number) => {
     const filters = props.library ?? { album: props.album ?? "/" };
-    return `/api/public/images?${new URLSearchParams({ ...filters, page: String(page), pageSize: "60" })}`;
+    return `/api/public/images?${new URLSearchParams({ ...filters, page: String(page), pageSize: String(publicGalleryPageSize) })}`;
   };
 
   useProcessingPolling(photos, true, (patches) => {
@@ -64,9 +67,25 @@ export function PublicHome(props: { album?: string; library?: LibraryFilter; sin
       if (currentRequest === request) {
         setLoading(false);
         setLoadingMore(false);
+        if (!reset && moreSentinel && moreObserver) {
+          moreObserver.unobserve(moreSentinel);
+          moreObserver.observe(moreSentinel);
+        }
       }
     }
   }
+
+  const observeMoreSentinel = (element: HTMLDivElement) => {
+    moreSentinel = element;
+    moreObserver?.disconnect();
+    moreObserver = new IntersectionObserver(
+      (entries) => {
+        if (!props.singleColumn && entries.some((entry) => entry.isIntersecting)) void load(false);
+      },
+      { rootMargin: "600px 0px" },
+    );
+    moreObserver.observe(element);
+  };
 
   createEffect(
     () => feedUrl(1),
@@ -75,7 +94,10 @@ export function PublicHome(props: { album?: string; library?: LibraryFilter; sin
     },
   );
 
-  onCleanup(() => { request += 1; });
+  onCleanup(() => {
+    request += 1;
+    moreObserver?.disconnect();
+  });
   const hasMore = () => (feed()?.page ?? 0) < (feed()?.pages ?? 0);
 
   return (
@@ -99,14 +121,23 @@ export function PublicHome(props: { album?: string; library?: LibraryFilter; sin
               <SingleColumnGallery photos={photos()} />
             </Show>
             <Show when={hasMore()}>
-              <Button
-                class="action-outline mx-auto my-4 flex cursor-pointer text-sm text-gallery-ink disabled:opacity-60"
-                type="button"
-                disabled={loadingMore()}
-                onClick={() => void load(false)}
-              >
-                {loadingMore() ? "加载中…" : "加载更多"}
-              </Button>
+              <Show when={props.singleColumn || loadFailed()} fallback={
+                <>
+                  <div ref={observeMoreSentinel} class="h-px" aria-hidden="true" />
+                  <Show when={loadingMore()}>
+                    <p class="my-4 text-center text-sm text-gallery-muted" role="status" aria-live="polite">加载中…</p>
+                  </Show>
+                </>
+              }>
+                <Button
+                  class="action-outline mx-auto my-4 flex cursor-pointer text-sm text-gallery-ink disabled:opacity-60"
+                  type="button"
+                  disabled={loadingMore()}
+                  onClick={() => void load(false)}
+                >
+                  {loadingMore() ? "加载中…" : loadFailed() ? "重试加载" : "加载更多"}
+                </Button>
+              </Show>
             </Show>
           </Show>
         </Show>
@@ -184,14 +215,6 @@ export function PublicNav(props: { singleColumn: boolean; mapDock?: boolean; onT
               </a>
             )} />
           </Show>
-          <IconButton
-            class="grid size-(--glass-control-height) cursor-pointer place-items-center rounded-icon border-0 bg-transparent p-0 text-gallery-muted shadow-none transition-colors hover:bg-gallery-accent hover:text-gallery-primary"
-            type="button"
-            aria-label="搜索"
-            data-animated-icon-trigger=""
-          >
-            <SearchIcon size={18} />
-          </IconButton>
           <IconTooltip label="管理" side="bottom" render={(trigger) => (
             <a
               {...trigger}
@@ -310,7 +333,7 @@ function MasonryGallery(props: { photos: PublicImage[] }) {
                 height: `${position()?.height ?? 0}px`,
               }}
             >
-              <MasonryPhoto photo={photo} priority={index() < 5} />
+          <MasonryPhoto photo={photo} priority={index() < 2} />
             </a>
           );
         }}

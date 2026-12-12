@@ -17,6 +17,32 @@ afterEach(() => {
 });
 
 describe("PicImpact web API", () => {
+  it("requires authentication for admin APIs and keeps public endpoints available", async () => {
+    const store = new MemoryPicImpactStore();
+    const paths = ["/api/photos", "/api/albums", "/api/config", "/api/storage-profiles", "/api/site", "/api/backup/export", "/api/admin/dashboard"];
+    const unconfiguredApp = createApp({ store });
+    for (const path of paths) {
+      expect((await unconfiguredApp.request(path)).status, path).toBe(503);
+    }
+    expect(await (await unconfiguredApp.request("/api/session")).json()).toMatchObject({
+      configured: false,
+      authenticated: false,
+    });
+
+    const auth = {
+      handler: () => new Response(),
+      isRegistrationOpen: async () => false,
+      api: { getSession: async ({ headers }: { headers: Headers }) => headers.get("Authorization") === "Bearer admin" ? { user: { id: "admin" } } : null },
+    };
+    const app = createApp({ store, auth });
+    for (const path of paths) {
+      expect((await app.request(path)).status, path).toBe(401);
+    }
+    expect((await app.request("/api/public/albums")).status).toBe(200);
+    expect((await app.request("/api/health")).status).toBe(200);
+    expect((await app.request("/api/photos", { headers: { Authorization: "Bearer admin" } })).status).toBe(200);
+  });
+
   it.each(["image/webp", "image/avif"])("rejects a non-AVIF preview declared as %s", async (mime) => {
     const store = new MemoryPicImpactStore();
     const storage = memoryUploadStorage();
