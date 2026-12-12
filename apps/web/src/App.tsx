@@ -243,6 +243,7 @@ function App() {
   const [layoutPreference, setLayoutPreference] = createSignal<boolean>();
   const singleColumn = () => layoutPreference() ?? mobile();
   const isHomePage = () => homeRoute()?.album === "/";
+  const isPhotoGallery = () => isHomePage() || libraryRoute()?.value !== undefined;
 
   const updateViewport = (event: MediaQueryListEvent) => setMobile(event.matches);
   mobileViewport.addEventListener("change", updateViewport);
@@ -266,13 +267,13 @@ function App() {
       <Show when={!adminRoute()} fallback={<AdminApp />}>
         <div class="public-shell">
           <Show when={!previewRoute()}>
-            <PublicNav singleColumn={singleColumn()} mapDock={Boolean(mapRoute())} onToggleLayout={isHomePage() ? toggleHomeLayout : undefined} />
+            <PublicNav singleColumn={singleColumn()} mapDock={Boolean(mapRoute())} onToggleLayout={isPhotoGallery() ? toggleHomeLayout : undefined} />
           </Show>
           <Show when={homeRoute()}>
             {(gallery) => <PublicHome album={gallery().album} singleColumn={isHomePage() && singleColumn()} />}
           </Show>
           <Show when={libraryRoute()}>
-            {(archive) => <PublicLibrary dimension={archive().dimension} value={archive().value} />}
+            {(archive) => <PublicLibrary dimension={archive().dimension} value={archive().value} singleColumn={isPhotoGallery() && singleColumn()} />}
           </Show>
           <Show when={mapRoute()}>
             <PublicMap />

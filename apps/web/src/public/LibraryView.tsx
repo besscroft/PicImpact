@@ -1,9 +1,9 @@
-import { Aperture, ArrowLeft, CalendarDays, Camera, Images, Tags } from "@lucide/solid";
+import { Aperture, CalendarDays, Camera, Images, Tags } from "@lucide/solid";
 import { Button } from "@ui-sdk/solid/button";
 import { For, Show, createEffect, createSignal } from "solid-js";
 
 import { BlurhashImage } from "../components/BlurhashImage";
-import { libraryDimensions, libraryHref, libraryPath, type LibraryCover, type LibraryDimension, type LibraryGroup, type LibraryOverview } from "../library";
+import { libraryDimensions, libraryHref, type LibraryCover, type LibraryDimension, type LibraryGroup, type LibraryOverview } from "../library";
 import { PublicHome } from "./HomeView";
 import "./library.css";
 
@@ -86,11 +86,10 @@ function LibrarySection(props: { dimension: LibraryDimension; groups: LibraryGro
   );
 }
 
-export function PublicLibrary(props: { dimension: LibraryDimension; value?: string }) {
+export function PublicLibrary(props: { dimension: LibraryDimension; value?: string; singleColumn?: boolean }) {
   const [overview, setOverview] = createSignal<LibraryOverview>();
   const [failed, setFailed] = createSignal(false);
   const [attempt, setAttempt] = createSignal(0);
-  const group = () => overview()?.[props.dimension].find((item) => item.value === props.value);
 
   createEffect(attempt, () => {
     const controller = new AbortController();
@@ -111,12 +110,12 @@ export function PublicLibrary(props: { dimension: LibraryDimension; value?: stri
 
   return (
     <>
-      <div class="library-index">
-        <header class="library-header">
-          <h1 class="sr-only">照片档案</h1>
-          <Show when={!props.value}><p>按拍摄时间、器材或主题浏览照片。</p></Show>
-        </header>
-        <Show when={props.value} fallback={
+      <Show when={!props.value}>
+        <div class="library-index">
+          <header class="library-header">
+            <h1 class="sr-only">照片档案</h1>
+            <p>按拍摄时间、器材或主题浏览照片。</p>
+          </header>
           <main id="main-content" class="library-body" aria-busy={!overview() && !failed() ? "true" : undefined}>
             <Show when={!failed()} fallback={
               <div class="library-message" role="status">
@@ -137,24 +136,10 @@ export function PublicLibrary(props: { dimension: LibraryDimension; value?: stri
               </Show>
             </Show>
           </main>
-        }>
-          {(value) => (
-            <div class="library-body library-detail">
-              <a class="library-back" href={libraryPath}>
-                <ArrowLeft size={15} aria-hidden="true" /> 返回档案
-              </a>
-              <div class="library-section-heading">
-                <h2>{group()?.label ?? value()}</h2>
-                <Show when={group()}>
-                  {(item) => <span class="library-count">{countFormat.format(item().count)} 张</span>}
-                </Show>
-              </div>
-            </div>
-          )}
-        </Show>
-      </div>
+        </div>
+      </Show>
       <Show when={props.value}>
-        {(value) => <PublicHome library={{ dimension: props.dimension, value: value() }} />}
+        {(value) => <PublicHome library={{ dimension: props.dimension, value: value() }} singleColumn={props.singleColumn} />}
       </Show>
     </>
   );
