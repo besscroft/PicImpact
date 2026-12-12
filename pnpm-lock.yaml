@@ -196,6 +196,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@emnapi/runtime':
+        specifier: 1.11.3
+        version: 1.11.3
       '@solidjs/vite-plugin':
         specifier: 3.0.1
         version: 3.0.1(@babel/core@7.29.17)(@solidjs/web@2.0.3(solid-js@2.0.3))(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.39.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(solid-js@2.0.3)

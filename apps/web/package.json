@@ -54,6 +54,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@emnapi/runtime": "1.11.3",
     "@solidjs/vite-plugin": "3.0.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "catalog:",
