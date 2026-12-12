@@ -4,6 +4,7 @@ WORKDIR /app
 RUN corepack enable
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY .npmrc .npmrc
 COPY apps/web/package.json apps/web/package.json
 COPY packages/utils/package.json packages/utils/package.json
 RUN pnpm install --frozen-lockfile --filter @picimpact/web...
@@ -19,6 +20,7 @@ ENV PICIMPACT_PROCESSING_INLINE=true
 RUN corepack enable
 
 COPY --from=build /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
+COPY --from=build /app/.npmrc .npmrc
 COPY --from=build /app/apps/web/package.json apps/web/package.json
 COPY --from=build /app/packages/utils/package.json packages/utils/package.json
 RUN pnpm install --prod --frozen-lockfile --filter @picimpact/web...
